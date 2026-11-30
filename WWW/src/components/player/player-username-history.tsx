@@ -4,7 +4,7 @@ import SimpleTooltip from "@/components/simple-tooltip";
 import TimeAgo from "@/components/time-ago";
 import Card, { CardContent, CardHeader } from "@/components/ui/card";
 import { StateBlock } from "@/components/ui/state-block";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Table, TableBody, TableCell, TableRow } from "@/components/ui/table";
 import type { FullPlayer } from "mcutils-js-api";
 
 export interface PlayerUsernameHistoryProps {
@@ -29,15 +29,6 @@ export default function PlayerUsernameHistory({ player }: PlayerUsernameHistoryP
           />
         ) : (
           <Table>
-            <TableHeader className="bg-card">
-              <TableRow className="hover:bg-transparent">
-                <TableHead className="pl-4">Name</TableHead>
-                <TableHead>Seen</TableHead>
-                <TableHead className="w-12 pr-4">
-                  <span className="sr-only">Copy</span>
-                </TableHead>
-              </TableRow>
-            </TableHeader>
             <TableBody>
               {sorted.map((entry, index) => {
                 const seenAt = new Date(entry.timestamp);
