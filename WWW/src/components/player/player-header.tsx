@@ -41,6 +41,14 @@ export default function PlayerHeader({ player }: PlayerHeaderProps) {
           label: "Capes",
           value: formatNumberWithCommas(player.capeHistory?.length ?? 0),
         },
+        {
+          label: "Monthly views",
+          value: formatNumberWithCommas(player.monthlyViews),
+        },
+        {
+          label: "Submitted UUIDs",
+          value: formatNumberWithCommas(player.submittedUuids),
+        },
       ]}
     />
   );
