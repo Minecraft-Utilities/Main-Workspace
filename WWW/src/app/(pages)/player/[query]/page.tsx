@@ -124,7 +124,7 @@ export default async function PlayerPage({ params }: PageProps<"/player/[query]"
           <SelectedCapeProvider initialCape={player.cape ?? null}>
             <SelectedSkinProvider key={player.skin.textureId} initialSkin={player.skin}>
               <div className="flex w-full min-w-0 flex-col gap-4 lg:flex-row lg:items-start lg:gap-6">
-                <aside className="flex w-full flex-col gap-4 lg:w-90 lg:shrink-0">
+                <aside className="flex w-full flex-col gap-4 lg:w-96 lg:shrink-0">
                   <PlayerSkin player={player} />
                 </aside>
 
