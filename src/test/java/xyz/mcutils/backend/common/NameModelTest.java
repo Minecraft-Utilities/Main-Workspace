@@ -162,7 +162,7 @@ class NameModelTest {
         NameRanking ranking = model.ranking(6);
         NameModelTables tables = model.tables();
         NameRanking.Page page = ranking.next(ranking.start(), 300);
-        double[] probabilities = new double[NameModelTables.OUTPUTS];
+        int[] costs = new int[NameModelTables.OUTPUTS];
 
         int previousCost = -1;
         for (String name : page.names()) {
@@ -170,8 +170,8 @@ class NameModelTest {
             int expected = 0;
             for (int i = 0; i <= name.length(); i++) {
                 int symbol = i < name.length() ? NameModel.ALPHABET.indexOf(name.charAt(i)) : NameModel.END;
-                tables.probabilities(context, probabilities);
-                expected += NameModelTables.cost(probabilities[symbol]);
+                tables.costs(context, costs);
+                expected += costs[symbol];
                 context = (context % NameModelTables.C4) * NameModel.CONTEXT_SYMBOLS + symbol;
             }
             int cost = ranking.costOf(name);
@@ -184,18 +184,16 @@ class NameModelTest {
     }
 
     @Test
-    void stepBoundsEncloseEveryCost() {
-        NameModelTables tables = trained(20_000, 1, 6).tables();
-        double[] probabilities = new double[NameModelTables.OUTPUTS];
-        int context = padContext();
-        for (int symbol : new int[]{3, 7, 11, 2, 9, 4}) {
-            tables.probabilities(context, probabilities);
-            int cost = NameModelTables.cost(probabilities[symbol]);
-            int context3 = context % NameModelTables.C3;
-            assertTrue(tables.cheapestStep(context3, symbol) <= cost);
-            assertTrue(tables.dearestStep(context3, symbol) >= cost);
-            context = (context % NameModelTables.C4) * NameModel.CONTEXT_SYMBOLS + symbol;
-        }
+    void restBoundsAreTheCheapestAndDearestName() {
+        NameModel model = trained(20_000, 1, 4);
+        NameRanking ranking = model.ranking(4);
+        List<String> names = drain(ranking, 5000);
+        NameModelTables tables = model.tables();
+        int root = tables.state(padContext());
+
+        assertEquals(ranking.costOf(names.getFirst()), tables.minRest(4, root));
+        assertEquals(ranking.costOf(names.getLast()), tables.maxRest(4, root));
+        assertEquals(ranking.costOf(names.getFirst()), ranking.start().cost());
     }
 
     private static int padContext() {

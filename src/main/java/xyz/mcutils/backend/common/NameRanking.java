@@ -13,23 +13,16 @@ import java.util.List;
  * ordered by alphabet index. Cursors are only meaningful for the model they came from.
  */
 public final class NameRanking {
-    private static final int C2 = NameModelTables.C2;
-    private static final int C3 = NameModelTables.C3;
     private static final int C4 = NameModelTables.C4;
     private static final int START_CONTEXT = padded(5);
 
     private final int length;
     private final NameModelTables tables;
-    // Bounds on the cost of the symbols from a position to the end of the name, over every older context.
-    private final short[][] minRest;
-    private final short[][] maxRest;
 
     NameRanking(int length, NameModelTables tables) {
         this.length = length;
         this.tables = tables;
-        this.minRest = new short[length + 1][C3];
-        this.maxRest = new short[length + 1][C3];
-        computeBounds();
+        tables.prepareRest(length);
     }
 
     public int length() {
@@ -37,7 +30,7 @@ public final class NameRanking {
     }
 
     public Cursor start() {
-        return new Cursor(this.minRest[0][START_CONTEXT % C3], null);
+        return new Cursor(this.tables.minRest(this.length, this.tables.state(START_CONTEXT)), null);
     }
 
     /**
@@ -45,7 +38,7 @@ public final class NameRanking {
      * is shorter than {@code limit} only when the model has no further names.
      */
     public Page next(Cursor from, int limit) {
-        int lastBand = this.maxRest[0][START_CONTEXT % C3];
+        int lastBand = this.tables.maxRest(this.length, this.tables.state(START_CONTEXT));
         List<String> names = new ArrayList<>(limit);
         int band = from.cost();
         String after = from.lastName();
@@ -71,16 +64,15 @@ public final class NameRanking {
     }
 
     int costOf(String name) {
-        double[] scratch = new double[NameModelTables.OUTPUTS];
         int[] costs = new int[NameModelTables.OUTPUTS];
         int context = START_CONTEXT;
         int total = 0;
         for (int symbol : symbolsOf(name)) {
-            this.tables.costs(context, scratch, costs);
+            this.tables.costs(context, costs);
             total += costs[symbol];
             context = nextContext(context, symbol);
         }
-        this.tables.costs(context, scratch, costs);
+        this.tables.costs(context, costs);
         return total + costs[NameModel.END];
     }
 
@@ -111,30 +103,6 @@ public final class NameRanking {
     }
 
     /**
-     * The step bounds do not depend on the position, so the rest-of-name bounds follow from one
-     * backwards pass; position {@code length} only has the end of the name left to emit.
-     */
-    private void computeBounds() {
-        for (int context3 = 0; context3 < C3; context3++) {
-            this.minRest[this.length][context3] = this.tables.cheapestStep(context3, NameModel.END);
-            this.maxRest[this.length][context3] = this.tables.dearestStep(context3, NameModel.END);
-        }
-        for (int position = this.length - 1; position >= 0; position--) {
-            for (int context3 = 0; context3 < C3; context3++) {
-                int lowest = Integer.MAX_VALUE;
-                int highest = Integer.MIN_VALUE;
-                for (int symbol = 0; symbol < NameModel.SYMBOLS; symbol++) {
-                    int next = (context3 % C2) * NameModel.CONTEXT_SYMBOLS + symbol;
-                    lowest = Math.min(lowest, this.tables.cheapestStep(context3, symbol) + this.minRest[position + 1][next]);
-                    highest = Math.max(highest, this.tables.dearestStep(context3, symbol) + this.maxRest[position + 1][next]);
-                }
-                this.minRest[position][context3] = (short) lowest;
-                this.maxRest[position][context3] = (short) highest;
-            }
-        }
-    }
-
-    /**
      * A position in the ranked name list: the band being walked and the last name returned from
      * it, or {@code null} at the start of the band.
      */
@@ -143,7 +111,7 @@ public final class NameRanking {
     public record Page(List<String> names, Cursor next, boolean exhausted) {}
 
     /**
-     * Depth-first walk over the names of exactly one cost band, pruned by the cheapest and
+     * Depth-first walk over the names of exactly one cost band, pruned by the exact cheapest and
      * costliest way to finish a prefix. When a seek is given, names up to and including it are
      * skipped.
      */
@@ -152,7 +120,6 @@ public final class NameRanking {
         private final List<String> out;
         private final char[] name = new char[length];
         private final int[][] costs = new int[length + 1][NameModelTables.OUTPUTS];
-        private final double[] scratch = new double[NameModelTables.OUTPUTS];
         private int[] seek;
 
         Walk(int limit, List<String> out) {
@@ -162,16 +129,17 @@ public final class NameRanking {
 
         void run(int band, int[] seek) {
             this.seek = seek;
-            int startContext3 = START_CONTEXT % C3;
-            if (band < minRest[0][startContext3] || band > maxRest[0][startContext3]) {
-                return;
-            }
             descend(0, START_CONTEXT, band, seek != null);
         }
 
         private boolean descend(int position, int context, int budget, boolean seeking) {
+            int state = tables.state(context);
+            int steps = length - position;
+            if (budget < tables.minRest(steps, state) || budget > tables.maxRest(steps, state)) {
+                return false;
+            }
             int[] stepCosts = this.costs[position];
-            tables.costs(context, this.scratch, stepCosts);
+            tables.costs(context, stepCosts);
             if (position == length) {
                 if (budget == stepCosts[NameModel.END] && !seeking) {
                     this.out.add(new String(this.name));
@@ -185,10 +153,6 @@ public final class NameRanking {
                     continue;
                 }
                 int next = nextContext(context, symbol);
-                int nextContext3 = next % C3;
-                if (left < minRest[position + 1][nextContext3] || left > maxRest[position + 1][nextContext3]) {
-                    continue;
-                }
                 this.name[position] = NameModel.ALPHABET.charAt(symbol);
                 boolean onSeekPath = seeking && symbol == this.seek[position];
                 if (descend(position + 1, next, left, onSeekPath)) {
