@@ -193,9 +193,9 @@ mc-utils:
     continuous-requests-per-second: 10
     # Lengths too long to enumerate, swept most-likely-name first using a model of the tracked names.
     model:
-      lengths: 6,7,8,9
+      lengths: 6,7,8,9,10,11,12,13,14,15,16
       candidates-per-length: 1000000000
-      # Shared by every model length, unlike the per-length enumeration rates above.
+      # Shared by every model length, unlike the per-length enumeration rates above; each length gets an equal share of it.
       requests-per-second: 320
 
   # Background jobs. Every job runs unless switched off here by name.

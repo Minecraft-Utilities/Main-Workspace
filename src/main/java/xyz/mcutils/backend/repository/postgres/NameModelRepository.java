@@ -3,6 +3,7 @@ package xyz.mcutils.backend.repository.postgres;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import xyz.mcutils.backend.common.NameModel;
+import xyz.mcutils.backend.common.NameRanking;
 
 import java.sql.Types;
 import java.util.ArrayList;
@@ -16,15 +17,15 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * Access to the trained username models and the sweep cursors that point into them.
+ * Access to the trained username model and the sweep cursors that point into it.
  */
 @Repository
 public class NameModelRepository {
-    public record Progress(NameModel.Cursor cursor, long consumed, int passes) {}
+    public record Progress(NameRanking.Cursor cursor, long consumed, int passes) {}
 
     public record StoredModel(NameModel model, long trainedOn) {}
 
-    private static final int TRAINING_PARTITIONS = 16;
+    private static final int TRAINING_PARTITIONS = 64;
     private static final int TRAINING_PARALLELISM = 2;
 
     private final JdbcClient jdbc;
@@ -35,23 +36,24 @@ public class NameModelRepository {
     }
 
     /**
-     * Feeds the tracked names of {@code length} to {@code trainer}.
+     * Feeds every tracked name of {@link NameModel#MIN_LENGTH} to {@link NameModel#MAX_LENGTH}
+     * symbols to {@code trainer}.
      *
      * <p>The table is split into {@link #TRAINING_PARTITIONS} uuid ranges that are read
-     * concurrently, so no single result holds more than a sixteenth of the names. At most
-     * {@link #TRAINING_PARALLELISM} run at once across all lengths, because each holds a pooled
-     * connection for minutes and training must not starve the API.
+     * concurrently, so no single result holds more than a sixty-fourth of the names. At most
+     * {@link #TRAINING_PARALLELISM} run at once, because each holds a pooled connection for minutes
+     * and training must not starve the API.
      *
      * @return the number of names the model was trained on
      */
-    public long train(int length, NameModel.Trainer trainer) {
+    public long train(NameModel.Trainer trainer) {
         AtomicLong names = new AtomicLong();
         try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
             List<Future<?>> partitions = new ArrayList<>();
             for (int partition = 0; partition < TRAINING_PARTITIONS; partition++) {
                 int index = partition;
                 partitions.add(pool.submit(() -> {
-                    trainPartition(length, index, trainer, names);
+                    trainPartition(index, trainer, names);
                     return null;
                 }));
             }
@@ -67,20 +69,19 @@ public class NameModelRepository {
         return names.get();
     }
 
-    private void trainPartition(int length, int partition, NameModel.Trainer trainer, AtomicLong names) throws InterruptedException {
+    private void trainPartition(int partition, NameModel.Trainer trainer, AtomicLong names) throws InterruptedException {
         this.trainingPermits.acquire();
         try {
-            String low = Integer.toHexString(partition) + "0000000-0000-0000-0000-000000000000";
-            String high = partition + 1 < TRAINING_PARTITIONS
-                    ? Integer.toHexString(partition + 1) + "0000000-0000-0000-0000-000000000000"
-                    : null;
+            String low = partitionBound(partition);
+            String high = partition + 1 < TRAINING_PARTITIONS ? partitionBound(partition + 1) : null;
             List<String> usernames = this.jdbc.sql("""
                             SELECT lower(username)
                             FROM players
                             WHERE id >= CAST(:low AS uuid) AND (CAST(:high AS uuid) IS NULL OR id < CAST(:high AS uuid))
-                              AND char_length(username) = :length AND username ~ '^[A-Za-z0-9_]+$'
+                              AND char_length(username) BETWEEN :minLength AND :maxLength AND username ~ '^[A-Za-z0-9_]+$'
                             """)
-                    .param("length", length)
+                    .param("minLength", NameModel.MIN_LENGTH)
+                    .param("maxLength", NameModel.MAX_LENGTH)
                     .param("low", low)
                     .param("high", high, Types.VARCHAR)
                     .query(String.class)
@@ -94,20 +95,22 @@ public class NameModelRepository {
         }
     }
 
-    public Optional<StoredModel> findModel(int length) {
-        return this.jdbc.sql("SELECT model, trained_on FROM name_model WHERE length = :length")
-                .param("length", length)
+    private static String partitionBound(int partition) {
+        return String.format("%02x000000-0000-0000-0000-000000000000", partition * 256 / TRAINING_PARTITIONS);
+    }
+
+    public Optional<StoredModel> findModel() {
+        return this.jdbc.sql("SELECT model, trained_on FROM name_model WHERE id = 1")
                 .query((rs, row) -> new StoredModel(NameModel.fromBytes(rs.getBytes("model")), rs.getLong("trained_on")))
                 .optional();
     }
 
-    public void saveModel(int length, NameModel model, long trainedOn) {
+    public void saveModel(NameModel model, long trainedOn) {
         this.jdbc.sql("""
-                        INSERT INTO name_model (length, model, trained_on)
-                        VALUES (:length, :model, :trainedOn)
-                        ON CONFLICT (length) DO NOTHING
+                        INSERT INTO name_model (id, model, trained_on)
+                        VALUES (1, :model, :trainedOn)
+                        ON CONFLICT (id) DO NOTHING
                         """)
-                .param("length", length)
                 .param("model", model.toBytes())
                 .param("trainedOn", trainedOn)
                 .update();
@@ -117,7 +120,7 @@ public class NameModelRepository {
         return this.jdbc.sql("SELECT cost, last_name, consumed, passes FROM name_model_progress WHERE length = :length")
                 .param("length", length)
                 .query((rs, row) -> new Progress(
-                        new NameModel.Cursor(rs.getInt("cost"), rs.getString("last_name")),
+                        new NameRanking.Cursor(rs.getInt("cost"), rs.getString("last_name")),
                         rs.getLong("consumed"),
                         rs.getInt("passes")))
                 .optional();

@@ -5,6 +5,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import xyz.mcutils.backend.common.AdaptiveRateLimiter;
 import xyz.mcutils.backend.common.NameModel;
+import xyz.mcutils.backend.common.NameRanking;
 import xyz.mcutils.backend.job.Job;
 import xyz.mcutils.backend.job.JobContext;
 import xyz.mcutils.backend.job.JobProvider;
@@ -25,7 +26,8 @@ import java.util.List;
  * at a small fraction of the cost of a full enumeration. When a length's budget is spent its
  * ranking restarts to pick up names claimed since.
  *
- * <p>All lengths draw from one rate limiter, so the model sweeps together stay within a single
+ * <p>One model, trained on the names of every length, is loaded once and shared by every length's
+ * sweep. All lengths draw from one rate limiter, so the model sweeps together stay within a single
  * request budget however many lengths are configured.
  */
 @Component
@@ -39,6 +41,7 @@ public class NameModelSweepJob implements JobProvider {
     private final List<Integer> lengths;
     private final long candidatesPerLength;
     private final AdaptiveRateLimiter rateLimiter;
+    private NameModelRepository.StoredModel storedModel;
 
     public NameModelSweepJob(
             NameModelRepository nameModelRepository,
@@ -60,12 +63,32 @@ public class NameModelSweepJob implements JobProvider {
     }
 
     /**
+     * Loads the shared model, or trains and stores it on first use. Synchronized so the lengths
+     * that start together train it once rather than once each.
+     */
+    private synchronized NameModelRepository.StoredModel sharedModel() {
+        if (this.storedModel == null) {
+            this.storedModel = nameModelRepository.findModel().orElseGet(this::train);
+        }
+        return this.storedModel;
+    }
+
+    private NameModelRepository.StoredModel train() {
+        log.info("Training name model");
+        NameModel.Trainer trainer = new NameModel.Trainer();
+        long trainedOn = nameModelRepository.train(trainer);
+        NameModel trained = trainer.build();
+        nameModelRepository.saveModel(trained, trainedOn);
+        return new NameModelRepository.StoredModel(trained, trainedOn);
+    }
+
+    /**
      * Sweeps one name length, one batch per cycle, resuming from the persisted cursor.
      */
     private class ModelSweep implements Job {
         private final int length;
-        private NameModel model;
-        private NameModel.Cursor cursor;
+        private NameRanking ranking;
+        private NameRanking.Cursor cursor;
         private long consumed;
         private int passes;
 
@@ -90,12 +113,12 @@ public class NameModelSweepJob implements JobProvider {
 
         @Override
         public JobResult run(JobContext context) {
-            if (this.model == null) {
+            if (this.ranking == null) {
                 load();
             }
 
             int limit = (int) Math.min(BATCH_SIZE, candidatesPerLength - this.consumed);
-            NameModel.Page page = this.model.next(this.cursor, limit);
+            NameRanking.Page page = this.ranking.next(this.cursor, limit);
             nameResolveService.resolve(page.names(), NameSweepChecksMetric.Source.MODEL, this.length, rateLimiter, context);
             if (!context.isRunning()) {
                 return JobResult.IDLE;
@@ -104,7 +127,7 @@ public class NameModelSweepJob implements JobProvider {
             this.cursor = page.next();
             this.consumed += page.names().size();
             if (page.exhausted() || this.consumed >= candidatesPerLength) {
-                this.cursor = this.model.start();
+                this.cursor = this.ranking.start();
                 this.consumed = 0;
                 this.passes++;
                 log.info("Name model sweep for length {} finished pass {}", this.length, this.passes);
@@ -114,24 +137,15 @@ public class NameModelSweepJob implements JobProvider {
         }
 
         private void load() {
-            NameModelRepository.StoredModel stored = nameModelRepository.findModel(this.length).orElseGet(this::train);
-            this.model = stored.model();
+            NameModelRepository.StoredModel stored = sharedModel();
+            this.ranking = stored.model().ranking(this.length);
             NameModelRepository.Progress progress = nameModelRepository.findProgress(this.length)
-                    .orElse(new NameModelRepository.Progress(this.model.start(), 0, 0));
+                    .orElse(new NameModelRepository.Progress(this.ranking.start(), 0, 0));
             this.cursor = progress.cursor();
             this.consumed = progress.consumed();
             this.passes = progress.passes();
             log.info("Name model sweep for length {} starting at {}/{} candidates (pass {}, model trained on {} names)",
                     this.length, this.consumed, candidatesPerLength, this.passes + 1, stored.trainedOn());
-        }
-
-        private NameModelRepository.StoredModel train() {
-            log.info("Training name model for length {}", this.length);
-            NameModel.Trainer trainer = new NameModel.Trainer(this.length);
-            long trainedOn = nameModelRepository.train(this.length, trainer);
-            NameModel trained = trainer.build();
-            nameModelRepository.saveModel(this.length, trained, trainedOn);
-            return new NameModelRepository.StoredModel(trained, trainedOn);
         }
     }
 }

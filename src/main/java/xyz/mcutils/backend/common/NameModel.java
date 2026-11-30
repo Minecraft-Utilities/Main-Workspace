@@ -7,90 +7,51 @@ import java.io.DataOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 
 /**
- * Character model of the usernames of one length, used to list candidate names from most to least
- * likely without materialising the name space.
+ * Character model of the usernames of every length, trained once and shared. Each symbol, and the
+ * end of the name, is scored from the preceding symbols (see {@link NameModelTables}); a
+ * {@link NameRanking} then lists the names of one length from most to least likely.
  *
- * <p>Each symbol is scored from the preceding symbols and its position (see
- * {@link NameModelTables}). A name's cost is the sum of its symbol costs, {@code -ln(p)} scaled and
- * rounded to an integer, so names group into exact integer cost bands and a position is a
- * (cost, last name) pair that can be resumed in {@code O(length)}. Within a band names are ordered
- * by alphabet index.
- *
- * <p>Instances are immutable; the cursor is only meaningful for the model it came from.
+ * <p>Instances are immutable.
  */
 public final class NameModel {
     public static final String ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789_";
+    public static final int MIN_LENGTH = 1;
+    public static final int MAX_LENGTH = 16;
 
     static final int SYMBOLS = ALPHABET.length();
     static final int PAD = SYMBOLS;
+    static final int END = SYMBOLS;
     static final int CONTEXT_SYMBOLS = SYMBOLS + 1;
-    private static final int CONTEXT3 = CONTEXT_SYMBOLS * CONTEXT_SYMBOLS * CONTEXT_SYMBOLS;
-    private static final int CONTEXT4 = CONTEXT3 * CONTEXT_SYMBOLS;
-    private static final int START_CONTEXT = padded(5);
-    private static final int MIN_LENGTH = 1;
-    private static final int MAX_LENGTH = 16;
-    private static final int FORMAT_VERSION = 2;
+    private static final int FORMAT_VERSION = 4;
 
-    private final int length;
     private final NameModelTables tables;
 
-    private NameModel(int length, NameModelTables tables) {
-        this.length = length;
+    private NameModel(NameModelTables tables) {
         this.tables = tables;
     }
 
-    public int length() {
-        return this.length;
-    }
-
-    public Cursor start() {
-        return new Cursor(this.tables.minRest(0, START_CONTEXT % CONTEXT3), null);
-    }
-
     /**
-     * Returns up to {@code limit} names following {@code from}, in ascending cost order. The page
-     * is shorter than {@code limit} only when the model has no further names.
+     * Derives the cost bounds for {@code length}, which is cheap next to training or loading.
      */
-    public Page next(Cursor from, int limit) {
-        int lastBand = this.maxCost();
-        List<String> names = new ArrayList<>(limit);
-        int band = from.cost();
-        String after = from.lastName();
-        int emittedBand = band;
-        String emitted = after;
-        Walk walk = new Walk(limit, names);
-        while (names.size() < limit && band <= lastBand) {
-            int before = names.size();
-            walk.run(band, after == null ? null : symbolsOf(after));
-            if (names.size() > before) {
-                emittedBand = band;
-                emitted = names.getLast();
-            }
-            if (names.size() < limit) {
-                band++;
-                after = null;
-            }
+    public NameRanking ranking(int length) {
+        if (length < MIN_LENGTH || length > MAX_LENGTH) {
+            throw new IllegalArgumentException("Name length must be " + MIN_LENGTH + "-" + MAX_LENGTH + ": " + length);
         }
-        if (names.size() < limit) {
-            return new Page(names, new Cursor(lastBand + 1, null), true);
-        }
-        return new Page(names, new Cursor(emittedBand, emitted), false);
+        return new NameRanking(length, this.tables);
     }
 
     public byte[] toBytes() {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try (DataOutputStream out = new DataOutputStream(new GZIPOutputStream(bytes))) {
             out.writeInt(FORMAT_VERSION);
-            out.writeInt(this.length);
             this.tables.write(out);
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
+        } catch (IOException exception) {
+            throw new UncheckedIOException(exception);
         }
         return bytes.toByteArray();
     }
@@ -101,27 +62,14 @@ public final class NameModel {
             if (version != FORMAT_VERSION) {
                 throw new IllegalArgumentException("Unsupported name model format " + version);
             }
-            int length = in.readInt();
-            validateLength(length);
-            return new NameModel(length, NameModelTables.read(length, in));
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
+            return new NameModel(NameModelTables.read(in));
+        } catch (IOException exception) {
+            throw new UncheckedIOException(exception);
         }
     }
 
-    int costOf(String name) {
-        double[] history = new double[SYMBOLS];
-        double[] byPosition = new double[SYMBOLS];
-        int[] costs = new int[SYMBOLS];
-        int context = START_CONTEXT;
-        int total = 0;
-        int position = 0;
-        for (int symbol : symbolsOf(name)) {
-            this.tables.costs(position++, context, history, byPosition, costs);
-            total += costs[symbol];
-            context = nextContext(context, symbol);
-        }
-        return total;
+    NameModelTables tables() {
+        return this.tables;
     }
 
     static int power(int exponent) {
@@ -132,159 +80,67 @@ public final class NameModel {
         return value;
     }
 
-    private static int padded(int symbols) {
-        int value = 0;
-        for (int i = 0; i < symbols; i++) {
-            value = value * CONTEXT_SYMBOLS + PAD;
-        }
-        return value;
-    }
-
-    private int maxCost() {
-        return this.tables.maxRest(0, START_CONTEXT % CONTEXT3);
-    }
-
-    private static int nextContext(int context, int symbol) {
-        return (context % CONTEXT4) * CONTEXT_SYMBOLS + symbol;
-    }
-
-    private static void validateLength(int length) {
-        if (length < MIN_LENGTH || length > MAX_LENGTH) {
-            throw new IllegalArgumentException("Name length must be " + MIN_LENGTH + "-" + MAX_LENGTH + ": " + length);
-        }
-    }
-
-    private int[] symbolsOf(String name) {
-        if (name.length() != this.length) {
-            throw new IllegalArgumentException("Expected a name of length " + this.length + ": " + name);
-        }
-        int[] symbols = new int[this.length];
-        for (int i = 0; i < this.length; i++) {
-            symbols[i] = ALPHABET.indexOf(name.charAt(i));
-            if (symbols[i] < 0) {
-                throw new IllegalArgumentException("Name outside the alphabet: " + name);
-            }
-        }
-        return symbols;
-    }
-
     /**
-     * A position in the ranked name list: the band being walked and the last name returned from
-     * it, or {@code null} at the start of the band.
-     */
-    public record Cursor(int cost, String lastName) {}
-
-    public record Page(List<String> names, Cursor next, boolean exhausted) {}
-
-    /**
-     * Collects the real names of one length to train a model on.
+     * Collects real names of every length to train a model on. Single use.
      */
     public static final class Trainer {
-        private final int length;
-        private final boolean fifthOrder;
-        private byte[] symbols = new byte[1 << 16];
-        private int names;
+        private static final int NAMES_PER_CHUNK = 1 << 18;
 
-        public Trainer(int length) {
-            this(length, NameModelTables.usesFifthOrder(length));
+        private final int fifthMinTotal;
+        private final List<SparseRows.Group> groups = new ArrayList<>();
+        private final byte[][] chunks = new byte[MAX_LENGTH + 1][];
+        private final int[] chunkNames = new int[MAX_LENGTH + 1];
+        private long names;
+
+        public Trainer() {
+            this(NameModelTables.FIFTH_ORDER_MIN_TOTAL);
         }
 
-        Trainer(int length, boolean fifthOrder) {
-            validateLength(length);
-            this.length = length;
-            this.fifthOrder = fifthOrder;
+        Trainer(int fifthMinTotal) {
+            this.fifthMinTotal = fifthMinTotal;
         }
 
         /**
-         * @param name a name of this trainer's length in the model's alphabet
+         * @param name a name of {@link #MIN_LENGTH} to {@link #MAX_LENGTH} symbols in the model's alphabet
          */
         public synchronized void add(String name) {
-            int[] indexes = new int[this.length];
-            if (name.length() != this.length) {
-                throw new IllegalArgumentException("Expected a name of length " + this.length + ": " + name);
+            int length = name.length();
+            if (length < MIN_LENGTH || length > MAX_LENGTH) {
+                throw new IllegalArgumentException("Name length must be " + MIN_LENGTH + "-" + MAX_LENGTH + ": " + name);
             }
-            for (int i = 0; i < this.length; i++) {
-                indexes[i] = ALPHABET.indexOf(name.charAt(i));
-                if (indexes[i] < 0) {
+            byte[] chunk = this.chunks[length];
+            if (chunk == null) {
+                chunk = new byte[NAMES_PER_CHUNK * length];
+                this.chunks[length] = chunk;
+            }
+            int base = this.chunkNames[length] * length;
+            for (int i = 0; i < length; i++) {
+                int symbol = ALPHABET.indexOf(name.charAt(i));
+                if (symbol < 0) {
                     throw new IllegalArgumentException("Name outside the alphabet: " + name);
                 }
-            }
-            int needed = (this.names + 1) * this.length;
-            if (needed > this.symbols.length) {
-                this.symbols = Arrays.copyOf(this.symbols, Math.max(needed, this.symbols.length * 2));
-            }
-            for (int i = 0; i < this.length; i++) {
-                this.symbols[this.names * this.length + i] = (byte) indexes[i];
+                chunk[base + i] = (byte) symbol;
             }
             this.names++;
+            if (++this.chunkNames[length] == NAMES_PER_CHUNK) {
+                this.groups.add(new SparseRows.Group(chunk, NAMES_PER_CHUNK, length));
+                this.chunks[length] = null;
+                this.chunkNames[length] = 0;
+            }
+        }
+
+        public synchronized long names() {
+            return this.names;
         }
 
         public synchronized NameModel build() {
-            SparseRows fourth = SparseRows.count(this.symbols, this.names, this.length, 4, false);
-            SparseRows fifth = this.fifthOrder ? SparseRows.count(this.symbols, this.names, this.length, 5, false) : null;
-            SparseRows positional = SparseRows.count(this.symbols, this.names, this.length, 3, true);
-            return new NameModel(this.length, NameModelTables.derive(this.length, fourth, fifth, positional));
-        }
-    }
-
-    /**
-     * Depth-first walk over the names of exactly one cost band, pruned by the cheapest and
-     * costliest way to finish a prefix. When a seek is given, names up to and including it are
-     * skipped.
-     */
-    private final class Walk {
-        private final int limit;
-        private final List<String> out;
-        private final char[] name = new char[length];
-        private final int[][] costs = new int[length][SYMBOLS];
-        private final double[] history = new double[SYMBOLS];
-        private final double[] byPosition = new double[SYMBOLS];
-        private int[] seek;
-
-        Walk(int limit, List<String> out) {
-            this.limit = limit;
-            this.out = out;
-        }
-
-        void run(int band, int[] seek) {
-            this.seek = seek;
-            int startContext3 = START_CONTEXT % CONTEXT3;
-            if (band < tables.minRest(0, startContext3) || band > tables.maxRest(0, startContext3)) {
-                return;
-            }
-            descend(0, START_CONTEXT, band, seek != null);
-        }
-
-        private boolean descend(int position, int context, int budget, boolean seeking) {
-            int[] stepCosts = this.costs[position];
-            tables.costs(position, context, this.history, this.byPosition, stepCosts);
-            boolean last = position == length - 1;
-            for (int symbol = seeking ? this.seek[position] : 0; symbol < SYMBOLS; symbol++) {
-                int left = budget - stepCosts[symbol];
-                if (left < 0) {
-                    continue;
-                }
-                int next = nextContext(context, symbol);
-                int nextContext3 = next % CONTEXT3;
-                if (left < tables.minRest(position + 1, nextContext3) || left > tables.maxRest(position + 1, nextContext3)) {
-                    continue;
-                }
-                this.name[position] = ALPHABET.charAt(symbol);
-                boolean onSeekPath = seeking && symbol == this.seek[position];
-                if (last) {
-                    if (!onSeekPath) {
-                        this.out.add(new String(this.name));
-                        if (this.out.size() >= this.limit) {
-                            return true;
-                        }
-                    }
-                    continue;
-                }
-                if (descend(position + 1, next, left, onSeekPath)) {
-                    return true;
+            for (int length = MIN_LENGTH; length <= MAX_LENGTH; length++) {
+                if (this.chunks[length] != null) {
+                    this.groups.add(new SparseRows.Group(this.chunks[length], this.chunkNames[length], length));
+                    this.chunks[length] = null;
                 }
             }
-            return false;
+            return new NameModel(NameModelTables.train(this.groups, this.fifthMinTotal));
         }
     }
 }
