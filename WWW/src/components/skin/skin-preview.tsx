@@ -17,7 +17,7 @@ export default function SkinPreview({ skin }: SkinPreviewProps) {
         <img
           src={imageUrl(skin.parts.FULLBODY_ISO_FRONT, { size: 768 })}
           alt={wornBy}
-          className="pixelated h-96 max-w-full object-contain"
+          className="h-96 max-w-full object-contain"
         />
         <div className="absolute top-2 right-2">
           <DownloadFileButton

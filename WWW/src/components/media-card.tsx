@@ -31,7 +31,7 @@ export function MediaCard({ href, imageUrl, alt, caption, count, className }: Me
         )}
       >
         <CardContent className="flex min-h-0 flex-1 flex-col p-0">
-          <div className="bg-stage bg-[radial-gradient(circle_at_50%_42%,var(--stage-highlight),var(--stage)_72%)] relative flex aspect-[3/4] w-full items-center justify-center p-4">
+          <div className="bg-stage bg-[radial-gradient(circle_at_50%_42%,var(--stage-highlight),var(--stage)_72%)] relative flex aspect-[512/869] w-full items-center justify-center p-4">
             {imageFailed || !imageUrl ? (
               <div className="text-text-faint flex flex-col items-center gap-2">
                 <div aria-hidden className="bg-control h-16 w-10 rounded-sm" />
@@ -41,11 +41,11 @@ export function MediaCard({ href, imageUrl, alt, caption, count, className }: Me
               <Image
                 src={imageUrl}
                 alt={alt || caption || "Minecraft game art"}
-                width={184}
-                height={184}
+                width={512}
+                height={869}
                 unoptimized
                 onError={() => setImageFailed(true)}
-                className="pixelated max-h-full max-w-full w-auto object-contain"
+                className="h-full w-full object-contain"
               />
             )}
           </div>

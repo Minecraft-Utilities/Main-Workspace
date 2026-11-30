@@ -96,7 +96,7 @@ export default async function HomePage() {
                 <MediaCard
                   key={skin.id}
                   href={`/skin/${skin.id}`}
-                  imageUrl={imageUrl(skin.parts.FULLBODY_ISO_FRONT, { size: 384 })}
+                  imageUrl={imageUrl(skin.parts.FULLBODY_ISO_FRONT, { size: 768 })}
                   alt={`Minecraft skin ${skin.id}`}
                   count={skin.uniqueOwners}
                 />

@@ -66,7 +66,7 @@ export default async function SkinsPage({ params }: PageProps<"/skins/[[...query
               <div key={skin.id} className="relative">
                 <MediaCard
                   href={`/skin/${skin.id}`}
-                  imageUrl={imageUrl(skin.parts.FULLBODY_ISO_FRONT, { size: 384 })}
+                  imageUrl={imageUrl(skin.parts.FULLBODY_ISO_FRONT, { size: 768 })}
                   alt={`Minecraft skin ${skin.id}`}
                   count={skin.uniqueOwners}
                 />
