@@ -44,12 +44,12 @@ public class PlayerModel {
 
             if (cacheKey.renderOverlays()) {
                 // Overlay layer: slightly larger boxes with second-layer UVs
-                ModelUtils.addBox(faces, -4.5, 23.5, -4.5, 9, 9, 9, ModelUtils.uvFrom(PlayerModelCoordinates.ModelBox.HEAD.getOverlayUv(slim)));
-                ModelUtils.addBox(faces, -4.25, 11.75, -2.25, 8.5, 12.5, 4.5, ModelUtils.uvFrom(PlayerModelCoordinates.ModelBox.BODY.getOverlayUv(slim)));
-                ModelUtils.addBox(faces, slim ? -7.25 : -8.25, 11.75, -2.25, slim ? 3.5 : 4.5, 12.5, 4.5, ModelUtils.uvFrom(PlayerModelCoordinates.ModelBox.LEFT_ARM.getOverlayUv(slim)));
-                ModelUtils.addBox(faces, 3.75, 11.75, -2.25, slim ? 3.5 : 4.5, 12.5, 4.5, ModelUtils.uvFrom(PlayerModelCoordinates.ModelBox.RIGHT_ARM.getOverlayUv(slim)));
-                ModelUtils.addBox(faces, -4.25, -0.25, -2.25, 4.5, 12.5, 4.5, ModelUtils.uvFrom(PlayerModelCoordinates.ModelBox.LEFT_LEG.getOverlayUv(slim)));
-                ModelUtils.addBox(faces, -0.25, -0.25, -2.25, 4.5, 12.5, 4.5, ModelUtils.uvFrom(PlayerModelCoordinates.ModelBox.RIGHT_LEG.getOverlayUv(slim)));
+                ModelUtils.addOverlayBox(faces, -4.5, 23.5, -4.5, 9, 9, 9, ModelUtils.uvFrom(PlayerModelCoordinates.ModelBox.HEAD.getOverlayUv(slim)));
+                ModelUtils.addOverlayBox(faces, -4.25, 11.75, -2.25, 8.5, 12.5, 4.5, ModelUtils.uvFrom(PlayerModelCoordinates.ModelBox.BODY.getOverlayUv(slim)));
+                ModelUtils.addOverlayBox(faces, slim ? -7.25 : -8.25, 11.75, -2.25, slim ? 3.5 : 4.5, 12.5, 4.5, ModelUtils.uvFrom(PlayerModelCoordinates.ModelBox.LEFT_ARM.getOverlayUv(slim)));
+                ModelUtils.addOverlayBox(faces, 3.75, 11.75, -2.25, slim ? 3.5 : 4.5, 12.5, 4.5, ModelUtils.uvFrom(PlayerModelCoordinates.ModelBox.RIGHT_ARM.getOverlayUv(slim)));
+                ModelUtils.addOverlayBox(faces, -4.25, -0.25, -2.25, 4.5, 12.5, 4.5, ModelUtils.uvFrom(PlayerModelCoordinates.ModelBox.LEFT_LEG.getOverlayUv(slim)));
+                ModelUtils.addOverlayBox(faces, -0.25, -0.25, -2.25, 4.5, 12.5, 4.5, ModelUtils.uvFrom(PlayerModelCoordinates.ModelBox.RIGHT_LEG.getOverlayUv(slim)));
             }
             return Collections.unmodifiableList(faces);
         });
@@ -97,7 +97,8 @@ public class PlayerModel {
                 rotateVertexX(f.v2(), deg, pivot),
                 rotateVertexX(f.v3(), deg, pivot),
                 f.u0(), f.v0_(), f.u1(), f.v1_(),
-                Vector3Utils.rotateX(f.normal(), deg)
+                Vector3Utils.rotateX(f.normal(), deg),
+                f.doubleSided()
         );
     }
 

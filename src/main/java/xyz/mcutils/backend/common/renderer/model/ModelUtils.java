@@ -37,24 +37,37 @@ public final class ModelUtils {
      * back rect (uvs[1]) on the -Z face, which is the orientation the isometric views expect.
      */
     public static void addBox(List<Face> faces, double px, double py, double pz, double w, double h, double d, double[][] uvs) {
+        addBox(faces, px, py, pz, w, h, d, uvs, false);
+    }
+
+    /**
+     * Adds a box for a skin's second layer. Its faces are drawn from both sides because the layer is
+     * hollow where the skin is transparent, so the inside of the far faces (e.g. a crown's back teeth)
+     * shows through.
+     */
+    public static void addOverlayBox(List<Face> faces, double px, double py, double pz, double w, double h, double d, double[][] uvs) {
+        addBox(faces, px, py, pz, w, h, d, uvs, true);
+    }
+
+    private static void addBox(List<Face> faces, double px, double py, double pz, double w, double h, double d, double[][] uvs, boolean doubleSided) {
         double x1 = px + w;
         double y1 = py + h;
         double z1 = pz + d;
 
         // north (front at -Z), south (back at +Z), up, down, west (-X), east (+X)
-        faces.add(new Face(new Vector3(px, y1, pz), new Vector3(x1, y1, pz), new Vector3(px, py, pz), new Vector3(x1, py, pz), uvs[1][0], uvs[1][1], uvs[1][2], uvs[1][3], new Vector3(0, 0, -1)));
+        faces.add(new Face(new Vector3(px, y1, pz), new Vector3(x1, y1, pz), new Vector3(px, py, pz), new Vector3(x1, py, pz), uvs[1][0], uvs[1][1], uvs[1][2], uvs[1][3], new Vector3(0, 0, -1), doubleSided));
 
         // The +Z face is walked right-to-left (x1 -> px): every face maps its first vertex to the
         // uvs rect's left edge, and this rect runs the opposite way to the -Z face's, so walking it
         // from px would draw the model's front (head face, body front, ...) mirrored.
-        faces.add(new Face(new Vector3(x1, y1, z1), new Vector3(px, y1, z1), new Vector3(x1, py, z1), new Vector3(px, py, z1), uvs[0][0], uvs[0][1], uvs[0][2], uvs[0][3], new Vector3(0, 0, 1)));
+        faces.add(new Face(new Vector3(x1, y1, z1), new Vector3(px, y1, z1), new Vector3(x1, py, z1), new Vector3(px, py, z1), uvs[0][0], uvs[0][1], uvs[0][2], uvs[0][3], new Vector3(0, 0, 1), doubleSided));
 
-        faces.add(new Face(new Vector3(x1, y1, pz), new Vector3(px, y1, pz), new Vector3(x1, y1, z1), new Vector3(px, y1, z1), uvs[4][0], uvs[4][1], uvs[4][2], uvs[4][3], new Vector3(0, 1, 0)));
+        faces.add(new Face(new Vector3(x1, y1, pz), new Vector3(px, y1, pz), new Vector3(x1, y1, z1), new Vector3(px, y1, z1), uvs[4][0], uvs[4][1], uvs[4][2], uvs[4][3], new Vector3(0, 1, 0), doubleSided));
 
-        faces.add(new Face(new Vector3(x1, py, pz), new Vector3(px, py, pz), new Vector3(x1, py, z1), new Vector3(px, py, z1), uvs[5][0], uvs[5][1], uvs[5][2], uvs[5][3], new Vector3(0, -1, 0)));
+        faces.add(new Face(new Vector3(x1, py, pz), new Vector3(px, py, pz), new Vector3(x1, py, z1), new Vector3(px, py, z1), uvs[5][0], uvs[5][1], uvs[5][2], uvs[5][3], new Vector3(0, -1, 0), doubleSided));
 
-        faces.add(new Face(new Vector3(px, y1, z1), new Vector3(px, y1, pz), new Vector3(px, py, z1), new Vector3(px, py, pz), uvs[3][0], uvs[3][1], uvs[3][2], uvs[3][3], new Vector3(-1, 0, 0)));
+        faces.add(new Face(new Vector3(px, y1, z1), new Vector3(px, y1, pz), new Vector3(px, py, z1), new Vector3(px, py, pz), uvs[3][0], uvs[3][1], uvs[3][2], uvs[3][3], new Vector3(-1, 0, 0), doubleSided));
 
-        faces.add(new Face(new Vector3(x1, y1, pz), new Vector3(x1, y1, z1), new Vector3(x1, py, pz), new Vector3(x1, py, z1), uvs[2][0], uvs[2][1], uvs[2][2], uvs[2][3], new Vector3(1, 0, 0)));
+        faces.add(new Face(new Vector3(x1, y1, pz), new Vector3(x1, y1, z1), new Vector3(x1, py, pz), new Vector3(x1, py, z1), uvs[2][0], uvs[2][1], uvs[2][2], uvs[2][3], new Vector3(1, 0, 0), doubleSided));
     }
 }

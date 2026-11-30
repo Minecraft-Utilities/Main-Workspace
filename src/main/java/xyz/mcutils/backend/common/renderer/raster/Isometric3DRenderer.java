@@ -104,8 +104,10 @@ public class Isometric3DRenderer {
                 if (nLen < 1e-10) {
                     nLen = 1;
                 }
-                if ((facing[0] * n.x() + facing[1] * n.y() + facing[2] * n.z()) / nLen < 1e-9) {
-                    double lit = (sunLocal[0] * n.x() + sunLocal[1] * n.y() + sunLocal[2] * n.z()) / nLen;
+                double facingDot = (facing[0] * n.x() + facing[1] * n.y() + facing[2] * n.z()) / nLen;
+                if (facingDot < 1e-9 || face.doubleSided()) {
+                    // A back-facing double-sided face is lit as the inside surface it shows.
+                    double lit = (sunLocal[0] * n.x() + sunLocal[1] * n.y() + sunLocal[2] * n.z()) / nLen * (facingDot < 1e-9 ? 1 : -1);
                     data[base + 9] = Math.max(0, Math.min(1, IsometricLighting.MIN_BRIGHTNESS + (1.0 - IsometricLighting.MIN_BRIGHTNESS) * (1.0 + lit) * 0.5));
                     depth[faceIndex] = depthSum / 4.0;
                     order[visible++] = faceIndex;

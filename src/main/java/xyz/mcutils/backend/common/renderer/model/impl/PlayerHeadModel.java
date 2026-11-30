@@ -38,7 +38,7 @@ public class PlayerHeadModel {
 
         if (renderOverlays) {
             // Overlay layer: slightly larger head box
-            ModelUtils.addBox(faces, -4.5, 23.5, -4.5, 9, 9, 9, ModelUtils.uvFrom(PlayerModelCoordinates.ModelBox.HEAD.getOverlayUv(slim)));
+            ModelUtils.addOverlayBox(faces, -4.5, 23.5, -4.5, 9, 9, 9, ModelUtils.uvFrom(PlayerModelCoordinates.ModelBox.HEAD.getOverlayUv(slim)));
         }
 
         return Collections.unmodifiableList(faces);
