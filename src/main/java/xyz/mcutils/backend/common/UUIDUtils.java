@@ -6,9 +6,13 @@ import lombok.experimental.UtilityClass;
 import xyz.mcutils.backend.exception.impl.BadRequestException;
 
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 @UtilityClass
 public class UUIDUtils {
+    private static final Pattern UUID_PATTERN = Pattern.compile(
+            "[0-9a-fA-F]{32}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
+
     /**
      * Add dashes to a UUID.
      *
@@ -22,6 +26,19 @@ public class UUIDUtils {
             builder.insert(pos, "-");
         }
         return UUID.fromString(builder.toString());
+    }
+
+    /**
+     * Tests whether a string is a UUID: either 32 hexadecimal characters without dashes, or the
+     * canonical 36-character form with dashes in the 8-4-4-4-12 positions. Both are accepted
+     * case-insensitively, and a null value is not a UUID. No other layout or character set
+     * qualifies, so a username of the same length is not mistaken for one.
+     *
+     * @param value the string to test
+     * @return true only when the whole string is a UUID in one of those two forms
+     */
+    public static boolean isUuid(String value) {
+        return value != null && UUID_PATTERN.matcher(value).matches();
     }
 
     /**

@@ -122,7 +122,7 @@ public class PlayerService {
 
     public PlayerRow getPlayer(String query) {
         return playerLoader.get(query, () -> {
-            boolean isUsername = query.length() <= 16;
+            boolean isUsername = !UUIDUtils.isUuid(query);
             UUID parsedUuid = isUsername ? null : UUIDUtils.parseUuid(query);
             Optional<PlayerRow> optionalPlayerRow = isUsername ? this.playerRepository.findByUsernameIgnoreCase(query) : this.playerRepository.findById(parsedUuid);
             if (optionalPlayerRow.isEmpty()) {
@@ -176,8 +176,8 @@ public class PlayerService {
     }
 
     /**
-     * Cache-only player lookup: returns the already-known player row for a username (≤16
-     * chars) or a dashed UUID, without any Mojang call and without creating the player. The
+     * Cache-only player lookup: returns the already-known player row for a username or a
+     * UUID, without any Mojang call and without creating the player. The
      * players table is only ever populated from Mojang-verified profiles, so a match here
      * proves the identity without spending a Mojang lookup. Same single-argument query
      * contract as {@link #getPlayer} (which remains the compatibility entry point); this is
@@ -185,7 +185,7 @@ public class PlayerService {
      */
     @Transactional(readOnly = true)
     public Optional<PlayerRow> getCachedPlayer(String query) {
-        if (query.length() <= 16) {
+        if (!UUIDUtils.isUuid(query)) {
             return this.playerRepository.findByUsernameIgnoreCase(query);
         }
         return this.playerRepository.findById(UUIDUtils.parseUuid(query));
@@ -495,9 +495,7 @@ public class PlayerService {
         if (usernameChangeEventRow != null) {
             this.usernameChangeEventRepository.save(usernameChangeEventRow);
             StatisticsService.addNameChangesCount(1);
-            if (previousUsername.length() <= 16) {
-                this.previousUsernameCheckRepository.upsert(previousUsername, now.plus(PREVIOUS_USERNAME_DELAY));
-            }
+            this.previousUsernameCheckRepository.upsert(previousUsername, now.plus(PREVIOUS_USERNAME_DELAY));
         }
 
         MetricService.getMetric(AccountsUpdatedMetric.class).inc(1);

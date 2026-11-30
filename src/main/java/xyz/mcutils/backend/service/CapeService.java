@@ -106,7 +106,7 @@ public class CapeService {
             if (byCapeId.isPresent()) {
                 return byCapeId.get();
             }
-            if (query.length() <= 16) {
+            if (!UUIDUtils.isUuid(query)) {
                 Optional<CapeRow> byPlayer = this.playerRepository.findCapeByUsernameIgnoreCase(query);
                 if (byPlayer.isPresent()) {
                     return byPlayer.get();

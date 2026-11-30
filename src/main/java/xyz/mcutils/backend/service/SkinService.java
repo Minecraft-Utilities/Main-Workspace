@@ -142,7 +142,7 @@ public class SkinService {
             if (bySkinId.isPresent()) {
                 return bySkinId.get();
             }
-            if (query.length() <= 16) {
+            if (!UUIDUtils.isUuid(query)) {
                 Optional<SkinRow> byPlayer = this.playerRepository.findSkinByUsernameIgnoreCase(query);
                 if (byPlayer.isPresent()) {
                     return byPlayer.get();
@@ -163,7 +163,7 @@ public class SkinService {
     }
 
     public SkinRow getPlayerSkinRow(String playerQuery) {
-        boolean isUsername = playerQuery.length() <= 16;
+        boolean isUsername = !UUIDUtils.isUuid(playerQuery);
         Optional<SkinRow> optionalSkinRow = isUsername
                 ? this.playerRepository.findSkinByUsernameIgnoreCase(playerQuery)
                 : this.playerRepository.findSkinById(UUIDUtils.parseUuid(playerQuery));
@@ -181,7 +181,7 @@ public class SkinService {
         if (query.isEmpty() || query.length() > 36) {
             return Optional.empty();
         }
-        boolean isUsername = query.length() <= 16;
+        boolean isUsername = !UUIDUtils.isUuid(query);
         Optional<PlayerRow> player = isUsername
                 ? this.playerRepository.findByUsernameIgnoreCase(query)
                 : this.playerRepository.findById(UUIDUtils.parseUuid(query));

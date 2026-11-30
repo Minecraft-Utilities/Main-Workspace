@@ -32,7 +32,7 @@ export const QUERY_SEARCH_VALIDATION_MESSAGE =
 
 const HISTORY_MAX = 10;
 
-const PLAYER_NAME_PATTERN = /^[A-Za-z0-9_]{1,16}$/;
+const PLAYER_NAME_PATTERN = /^[A-Za-z0-9_]{1,32}$/;
 const UUID_PATTERN = /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i;
 
 function isLookupQuery(value: string): boolean {
