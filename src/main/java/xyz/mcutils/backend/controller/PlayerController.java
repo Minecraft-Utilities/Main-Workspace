@@ -11,8 +11,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import xyz.mcutils.backend.common.IPUtils;
 import xyz.mcutils.backend.common.Pagination;
-import xyz.mcutils.backend.model.domain.player.PlayerLeaderboardEntry;
-import xyz.mcutils.backend.model.domain.player.PlayerLeaderboardSort;
+import xyz.mcutils.backend.model.domain.player.PlayerListEntry;
+import xyz.mcutils.backend.model.domain.player.PlayerListSort;
 import xyz.mcutils.backend.model.domain.player.BasicPlayer;
 import xyz.mcutils.backend.model.domain.player.FullPlayer;
 import xyz.mcutils.backend.model.domain.player.PlayerType;
@@ -42,7 +42,7 @@ public class PlayerController {
         this.playerSubmitService = playerSubmitService;
     }
 
-    @GetMapping(value = "", produces = MediaType.APPLICATION_JSON_VALUE)
+    @GetMapping(value = "/search", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<List<BasicPlayer>> searchPlayers(
             @Parameter(description = "The query to search for (username prefix, case-insensitive)", example = "ImFascinated") @RequestParam String query,
             @Parameter(description = "The type of player data to return", example = "basic") @RequestParam(defaultValue = "BASIC") PlayerType type) {
@@ -68,13 +68,13 @@ public class PlayerController {
                 .body(this.playerService.getRecentNameChanges());
     }
 
-    @GetMapping(value = "/leaderboard", produces = MediaType.APPLICATION_JSON_VALUE)
-    public ResponseEntity<Pagination.Page<PlayerLeaderboardEntry>> getLeaderboard(
-            @Parameter(description = "The statistic to rank players by", example = "MONTHLY_VIEWS") @RequestParam PlayerLeaderboardSort sort,
-            @Parameter(description = "The page of the leaderboard to get (20 players per page, up to page 50)", example = "1") @RequestParam(defaultValue = "1") int page) {
+    @GetMapping(value = "", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<Pagination.Page<PlayerListEntry>> getPlayerList(
+            @Parameter(description = "The statistic to rank players by", example = "MONTHLY_VIEWS") @RequestParam(defaultValue = "MONTHLY_VIEWS") PlayerListSort sort,
+            @Parameter(description = "The page of the players list to get (20 players per page, up to page 50)", example = "1") @RequestParam(defaultValue = "1") int page) {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.maxAge(5, TimeUnit.MINUTES).cachePublic())
-                .body(this.playerService.getLeaderboard(sort, page));
+                .body(this.playerService.getPlayerList(sort, page));
     }
 
     @PostMapping(value = "/submit", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)

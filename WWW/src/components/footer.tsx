@@ -13,7 +13,7 @@ export const TOOL_LINKS: FooterLink[] = [
   { name: "Skins", href: "/skins" },
   { name: "Capes", href: "/capes" },
   { name: "Names", href: "/names" },
-  { name: "Leaderboard", href: "/players" },
+  { name: "Players", href: "/players" },
   { name: "IP lookup", href: "/ip" },
 ];
 

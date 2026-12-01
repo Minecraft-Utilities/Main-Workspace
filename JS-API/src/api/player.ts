@@ -2,8 +2,8 @@ import { type Http, queryString, toResult } from "../http";
 import type {
   BasicPlayer,
   FullPlayer,
-  PlayerLeaderboardPage,
-  PlayerLeaderboardSort,
+  PlayerListPage,
+  PlayerListSort,
   PlayerType,
   RecentUsernameChange,
   Result,
@@ -40,7 +40,7 @@ export class PlayerApi {
   search(query: string, type: "FULL"): Promise<Result<FullPlayer[]>>;
   search(query: string, type: PlayerType = "BASIC"): Promise<Result<BasicPlayer[] | FullPlayer[]>> {
     return toResult(
-      this.http.client.GET("/players", { params: { query: { query, type } } }),
+      this.http.client.GET("/players/search", { params: { query: { query, type } } }),
     ) as Promise<Result<BasicPlayer[] | FullPlayer[]>>;
   }
 
@@ -54,14 +54,14 @@ export class PlayerApi {
   }
 
   /**
-   * Fetches a page of the player leaderboard.
+   * Fetches a page of the players list.
    *
    * @param sort the metric to rank players by
    * @param page the page to fetch, 1-based (default: 1)
-   * @returns the page of ranked players, or the error if one occurred
+   * @returns the page of players, or the error if one occurred
    */
-  leaderboard(sort: PlayerLeaderboardSort, page = 1): Promise<Result<PlayerLeaderboardPage>> {
-    return toResult(this.http.client.GET("/players/leaderboard", { params: { query: { sort, page } } }));
+  list(sort: PlayerListSort, page = 1): Promise<Result<PlayerListPage>> {
+    return toResult(this.http.client.GET("/players", { params: { query: { sort, page } } }));
   }
 
   /**

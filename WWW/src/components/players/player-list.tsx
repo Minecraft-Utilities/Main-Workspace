@@ -2,10 +2,10 @@ import { cn } from "@/common/utils";
 import { mcUtilsApi } from "@/common/mc-utils";
 import SimpleLink from "@/components/simple-link";
 import Card from "@/components/ui/card";
-import type { PlayerLeaderboardEntry, PlayerLeaderboardSort } from "mcutils-js-api";
+import type { PlayerListEntry, PlayerListSort } from "mcutils-js-api";
 import Image from "next/image";
 import type { ReactNode } from "react";
-import { LEADERBOARD_SORT_OPTIONS } from "./leaderboard-sort-options";
+import { PLAYER_LIST_SORT_OPTIONS } from "./player-list-sort-options";
 
 const numberFormat = new Intl.NumberFormat("en-US");
 
@@ -16,20 +16,20 @@ const PODIUM_RANK_STYLES: Record<number, string> = {
 };
 
 /**
- * Ranked table of players for one leaderboard sort inside a single rounded panel: a column header
+ * Ranked table of players for one sort inside a single rounded panel: a column header
  * row, one row per player and a footer slot for pagination. The top three ranks get gold, silver
  * and bronze badges.
  */
-export function LeaderboardList({
+export function PlayerList({
   entries,
   sort,
   footer,
 }: {
-  entries: PlayerLeaderboardEntry[];
-  sort: PlayerLeaderboardSort;
+  entries: PlayerListEntry[];
+  sort: PlayerListSort;
   footer?: ReactNode;
 }) {
-  const { label } = LEADERBOARD_SORT_OPTIONS[sort];
+  const { label } = PLAYER_LIST_SORT_OPTIONS[sort];
 
   return (
     <Card className="w-full overflow-hidden p-0">

@@ -187,7 +187,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["searchPlayers"];
+        get: operations["getPlayerList"];
         put?: never;
         post?: never;
         delete?: never;
@@ -228,14 +228,14 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/players/leaderboard": {
+    "/players/search": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get: operations["getPlayerLeaderboard"];
+        get: operations["searchPlayers"];
         put?: never;
         post?: never;
         delete?: never;
@@ -441,8 +441,8 @@ export interface components {
             /** Format: int64 */
             seenCapes: number;
         };
-        PagePlayerLeaderboardEntry: {
-            items: components["schemas"]["PlayerLeaderboardEntry"][];
+        PagePlayerListEntry: {
+            items: components["schemas"]["PlayerListEntry"][];
             /** Format: int64 */
             totalItems: number;
             /** Format: int32 */
@@ -450,7 +450,7 @@ export interface components {
             /** Format: int32 */
             totalPages: number;
         };
-        PlayerLeaderboardEntry: {
+        PlayerListEntry: {
             /** Format: int32 */
             rank: number;
             player: components["schemas"]["BasicPlayer"];
@@ -1290,13 +1290,13 @@ export interface operations {
             };
         };
     };
-    getPlayerLeaderboard: {
+    getPlayerList: {
         parameters: {
             query: {
                 /** @description The metric to rank players by */
-                sort: "MONTHLY_VIEWS" | "NAME_CHANGES" | "SUBMITTED_UUIDS";
+                sort?: "MONTHLY_VIEWS" | "NAME_CHANGES" | "SUBMITTED_UUIDS";
                 /**
-                 * @description The page of the leaderboard to get (1-based, max 50)
+                 * @description The page of the players list to get (1-based, max 50)
                  * @example 1
                  */
                 page?: number;
@@ -1313,7 +1313,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PagePlayerLeaderboardEntry"];
+                    "application/json": components["schemas"]["PagePlayerListEntry"];
                 };
             };
             /** @description Error */

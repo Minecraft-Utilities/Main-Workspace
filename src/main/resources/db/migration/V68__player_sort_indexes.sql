@@ -1,5 +1,5 @@
--- Leaderboards read the top N of a ranked column, so each one needs an index that yields rows already in
--- rank order, with the player id as tie-break so pages are stable.
+-- The players list reads the top N of a ranked column, so each one needs an index that yields rows already
+-- in rank order, with the player id as tie-break so pages are stable.
 
 -- Monthly views: the table only holds viewed players, so a full index on it stays small.
 CREATE INDEX idx_player_monthly_views_rank ON player_monthly_views (views DESC, player_id);

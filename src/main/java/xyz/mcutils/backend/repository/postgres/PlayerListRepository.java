@@ -2,19 +2,19 @@ package xyz.mcutils.backend.repository.postgres;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
-import xyz.mcutils.backend.model.domain.player.PlayerLeaderboardSort;
+import xyz.mcutils.backend.model.domain.player.PlayerListSort;
 
 import java.util.List;
 import java.util.UUID;
 
 /**
- * Ranked player ids for each {@link PlayerLeaderboardSort}. Every query walks one ranking index in order
+ * Ranked player ids for each {@link PlayerListSort}. Every query walks one ranking index in order
  * and ends on the player id, so a page is a bounded index scan with a stable tie-break and never sorts.
  * The {@code submitted_uuids > 0} literal must match the predicate of the partial index in
- * {@code V68__players_leaderboard.sql}.
+ * {@code V68__player_sort_indexes.sql}.
  */
 @Repository
-public class PlayerLeaderboardRepository {
+public class PlayerListRepository {
     /**
      * A ranked player id and the value it is ranked by.
      */
@@ -43,11 +43,11 @@ public class PlayerLeaderboardRepository {
 
     private final JdbcClient jdbc;
 
-    public PlayerLeaderboardRepository(JdbcClient jdbc) {
+    public PlayerListRepository(JdbcClient jdbc) {
         this.jdbc = jdbc;
     }
 
-    public List<RankedPlayer> findPage(PlayerLeaderboardSort sort, int limit, int offset) {
+    public List<RankedPlayer> findPage(PlayerListSort sort, int limit, int offset) {
         String sql = switch (sort) {
             case MONTHLY_VIEWS -> MONTHLY_VIEWS_PAGE;
             case NAME_CHANGES -> NAME_CHANGES_PAGE;
@@ -61,10 +61,10 @@ public class PlayerLeaderboardRepository {
     }
 
     /**
-     * Counts ranked players, stopping at {@code cap}: a leaderboard is never browsed past that depth, so
+     * Counts ranked players, stopping at {@code cap}: the players list is never browsed past that depth, so
      * counting further would only cost index pages.
      */
-    public long countRanked(PlayerLeaderboardSort sort, int cap) {
+    public long countRanked(PlayerListSort sort, int cap) {
         String sql = switch (sort) {
             case MONTHLY_VIEWS -> MONTHLY_VIEWS_COUNT;
             case NAME_CHANGES -> NAME_CHANGES_COUNT;

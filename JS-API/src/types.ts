@@ -20,8 +20,8 @@ export type ARecord = Schemas["ARecord"];
 export type SrvRecord = Schemas["SRVRecord"];
 export type DnsRecord = ARecord | SrvRecord;
 export type SkinPage = Schemas["PageSkin"];
-export type PlayerLeaderboardEntry = Schemas["PlayerLeaderboardEntry"];
-export type PlayerLeaderboardPage = Schemas["PagePlayerLeaderboardEntry"];
+export type PlayerListEntry = Schemas["PlayerListEntry"];
+export type PlayerListPage = Schemas["PagePlayerListEntry"];
 
 type ServerWithRecords<T> = Omit<Schemas["CachedMinecraftServer"] & T, "records"> & { records: DnsRecord[] };
 
@@ -30,7 +30,7 @@ export type BedrockServer = ServerWithRecords<Schemas["BedrockMinecraftServer"]>
 
 export type Platform = Schemas["ServerRegistryEntry"]["platform"];
 export type PlayerType = "BASIC" | "FULL";
-export type PlayerLeaderboardSort = "MONTHLY_VIEWS" | "NAME_CHANGES" | "SUBMITTED_UUIDS";
+export type PlayerListSort = "MONTHLY_VIEWS" | "NAME_CHANGES" | "SUBMITTED_UUIDS";
 export type SkinSort = "TRENDING" | "LATEST" | "TOP";
 export type SkinPart = "FACE" | "BODY" | "BACK" | "HEAD_ISO" | "FULLBODY_ISO_FRONT" | "FULLBODY_ISO_BACK";
 export type CapePart = "FRONT" | "ISO";
