@@ -2,6 +2,8 @@ import { type Http, queryString, toResult } from "../http";
 import type {
   BasicPlayer,
   FullPlayer,
+  PlayerLeaderboardPage,
+  PlayerLeaderboardSort,
   PlayerType,
   RecentUsernameChange,
   Result,
@@ -49,6 +51,17 @@ export class PlayerApi {
    */
   nameChanges(): Promise<Result<RecentUsernameChange[]>> {
     return toResult(this.http.client.GET("/players/name-changes"));
+  }
+
+  /**
+   * Fetches a page of the player leaderboard.
+   *
+   * @param sort the metric to rank players by
+   * @param page the page to fetch, 1-based (default: 1)
+   * @returns the page of ranked players, or the error if one occurred
+   */
+  leaderboard(sort: PlayerLeaderboardSort, page = 1): Promise<Result<PlayerLeaderboardPage>> {
+    return toResult(this.http.client.GET("/players/leaderboard", { params: { query: { sort, page } } }));
   }
 
   /**
