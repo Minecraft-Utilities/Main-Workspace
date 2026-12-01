@@ -6,7 +6,7 @@ import { PageHeader, PageShell } from "@/components/page-shell";
 import { isSkinSort, SKIN_SORT_OPTIONS } from "@/components/skins/skin-sort-options";
 import { MediaGrid } from "@/components/ui/media-grid";
 import Pagination from "@/components/ui/pagination";
-import { SegmentedControl } from "@/components/ui/segmented-control";
+import { SortTabs } from "@/components/ui/sort-tabs";
 import { imageUrl, type SkinSort } from "mcutils-js-api";
 import type { Metadata } from "next";
 
@@ -59,7 +59,7 @@ export default async function SkinsPage({ params }: PageProps<"/skins/[[...query
         <EmptyState title="No skins found" description="Try again in a moment." />
       ) : (
         <div className="flex w-full flex-col gap-6">
-          <SegmentedControl items={sortItems} value={sort} label="Sort skins" className="sm:self-start" />
+          <SortTabs items={sortItems} value={sort} label="Sort skins" />
 
           <MediaGrid>
             {skins.items.map((skin, index) => (

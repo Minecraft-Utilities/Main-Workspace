@@ -2,28 +2,29 @@ import { cn } from "@/common/utils";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
-export interface SegmentedControlItem {
+export interface SortTabItem {
   value: string;
   label: string;
   href: string;
   icon?: ReactNode;
 }
 
-export interface SegmentedControlProps {
-  items: SegmentedControlItem[];
+export interface SortTabsProps {
+  items: SortTabItem[];
   value: string;
   label: string;
   className?: string;
 }
 
-export function SegmentedControl({ items, value, label, className }: SegmentedControlProps) {
+/**
+ * Link-driven sort tabs with an underlined active tab. Scrolls horizontally instead of wrapping
+ * when the labels do not fit, so it stays one line on narrow screens.
+ */
+export function SortTabs({ items, value, label, className }: SortTabsProps) {
   return (
     <nav
       aria-label={label}
-      className={cn(
-        "border-border bg-background/60 flex w-full items-center gap-1 rounded-sm border p-1 sm:inline-flex sm:w-auto",
-        className
-      )}
+      className={cn("border-border [scrollbar-width:none] [&::-webkit-scrollbar]:hidden flex w-full items-end overflow-x-auto border-b", className)}
     >
       {items.map(item => {
         const isSelected = item.value === value;
@@ -34,10 +35,10 @@ export function SegmentedControl({ items, value, label, className }: SegmentedCo
             href={item.href}
             aria-current={isSelected ? "page" : undefined}
             className={cn(
-              "inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-sm border px-3 sm:h-8 sm:flex-none text-[13px] font-medium transition-colors duration-[120ms] ease-out focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring [&_svg:not([class*='size-'])]:size-4",
+              "focus-visible:outline-ring inline-flex h-11 shrink-0 items-center gap-1.5 border-b-2 px-3 sm:gap-2 sm:px-4 text-[13px] font-medium whitespace-nowrap transition-colors duration-[120ms] ease-out focus-visible:outline-2 focus-visible:-outline-offset-2 [&_svg:not([class*='size-'])]:size-4",
               isSelected
-                ? "bg-selected border-selected-border text-foreground"
-                : "text-muted-foreground hover:bg-control-hover hover:text-foreground border-transparent"
+                ? "border-primary text-foreground"
+                : "text-muted-foreground hover:border-border-strong hover:text-foreground border-transparent"
             )}
           >
             {item.icon}

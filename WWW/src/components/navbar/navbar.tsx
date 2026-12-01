@@ -2,7 +2,7 @@
 
 import { cn } from "@/common/utils";
 import type { LucideIcon } from "lucide-react";
-import { AtSignIcon, ExternalLink, GlobeIcon, MenuIcon, ScanFaceIcon, ShirtIcon } from "lucide-react";
+import { AtSignIcon, ExternalLink, GlobeIcon, MenuIcon, ScanFaceIcon, ShirtIcon, TrophyIcon } from "lucide-react";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { type ReactNode, useState } from "react";
@@ -16,6 +16,7 @@ const TOOL_ICONS: Record<string, LucideIcon> = {
   "/skins": ScanFaceIcon,
   "/capes": ShirtIcon,
   "/names": AtSignIcon,
+  "/players": TrophyIcon,
   "/ip": GlobeIcon,
 };
 
