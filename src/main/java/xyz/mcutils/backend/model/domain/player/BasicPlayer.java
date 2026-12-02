@@ -4,6 +4,7 @@ import lombok.*;
 import lombok.experimental.SuperBuilder;
 import org.jspecify.annotations.Nullable;
 import org.springframework.data.annotation.Id;
+import xyz.mcutils.backend.common.PlayerUtils;
 import xyz.mcutils.backend.model.domain.cape.impl.VanillaCape;
 import xyz.mcutils.backend.model.domain.skin.Skin;
 import xyz.mcutils.backend.model.persistence.postgres.CapeRow;
@@ -45,6 +46,13 @@ public class BasicPlayer {
      * The date this player was first seen on.
      */
     private Instant firstSeen;
+
+    /**
+     * The hex colour of this player's dot on the in-game locator bar.
+     */
+    public String getLocatorBarColor() {
+        return PlayerUtils.getLocatorBarColor(uniqueId);
+    }
 
     public static BasicPlayer fromRow(PlayerRow row) {
         CapeRow cape = row.getCape();
