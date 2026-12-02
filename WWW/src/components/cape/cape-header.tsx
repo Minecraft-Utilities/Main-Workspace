@@ -1,18 +1,13 @@
-import { formatDate } from "@/common/time-utils";
-import { formatNumberWithCommas } from "@/common/utils";
-import TimeAgo from "@/components/time-ago";
 import { EntityHeader } from "@/components/ui/entity-header";
 import type { Cape } from "mcutils-js-api";
 import { imageUrl } from "mcutils-js-api";
 import Image from "next/image";
-import Link from "next/link";
 
 export interface CapeHeaderProps {
   cape: Cape;
 }
 
 export default function CapeHeader({ cape }: CapeHeaderProps) {
-  const firstSeen = new Date(cape.firstSeen);
   const name = cape.name ?? "Unknown Cape";
 
   return (
@@ -28,32 +23,6 @@ export default function CapeHeader({ cape }: CapeHeaderProps) {
         />
       }
       title={name}
-      description={
-        cape.firstSeenUsing ? (
-          <>
-            First seen wearing{" "}
-            <Link
-              href={`/player/${encodeURIComponent(cape.firstSeenUsing)}`}
-              className="text-link hover:underline"
-            >
-              {cape.firstSeenUsing}
-            </Link>
-          </>
-        ) : (
-          "Minecraft cape"
-        )
-      }
-      stats={[
-        {
-          label: "Owners",
-          value: formatNumberWithCommas(cape.currentOwners ?? 0),
-        },
-        {
-          label: "First recorded",
-          value: <TimeAgo date={firstSeen} short />,
-          title: formatDate(firstSeen, "Do MMMM, YYYY"),
-        },
-      ]}
     />
   );
 }

@@ -1,11 +1,15 @@
 import { isNotFoundError, mcUtilsApi } from "@/common/mc-utils";
 import { absoluteUrl, breadcrumbJsonLd, buildMetadata } from "@/common/seo";
-import EntityPlayers from "@/components/entity/entity-players";
+import { formatDate } from "@/common/time-utils";
+import { formatNumberWithCommas } from "@/common/utils";
+import EntityOwners from "@/components/entity/entity-owners";
+import EntityStats from "@/components/entity/entity-stats";
 import { JsonLd } from "@/components/json-ld";
 import { PageShell } from "@/components/page-shell";
 import SkinHeadCommands from "@/components/skin/skin-head-commands";
 import SkinHeader from "@/components/skin/skin-header";
 import SkinPreview from "@/components/skin/skin-preview";
+import TimeAgo from "@/components/time-ago";
 import { Button } from "@/components/ui/button";
 import { StateBlock } from "@/components/ui/state-block";
 import { imageUrl } from "mcutils-js-api";
@@ -100,31 +104,54 @@ export default async function SkinsPage({ params }: PageProps<"/skin/[query]">) 
     ]),
   ];
 
+  const firstSeen = new Date(skin.firstSeen);
+  const skinStats = [
+    { label: "Owners", value: formatNumberWithCommas(skin.uniqueOwners ?? 0) },
+    { label: "Current owners", value: formatNumberWithCommas(skin.currentOwners ?? 0) },
+    {
+      label: "First recorded",
+      value: (
+        <time dateTime={skin.firstSeen} title={formatDate(firstSeen, "Do MMMM, YYYY")}>
+          <TimeAgo date={firstSeen} short />
+        </time>
+      ),
+    },
+    {
+      label: "First seen using",
+      value: skin.firstSeenUsing ? (
+        <Link
+          href={`/player/${encodeURIComponent(skin.firstSeenUsing)}`}
+          className="text-link hover:underline"
+        >
+          {skin.firstSeenUsing}
+        </Link>
+      ) : (
+        "Unknown"
+      ),
+    },
+    { label: "Model", value: skin.model === "SLIM" ? "Slim" : "Classic" },
+  ];
+
   return (
     <PageShell
-      breadcrumbs={[
-        { label: "Home", href: "/" },
-        { label: "Skins", href: "/skins" },
-        { label: skinName },
-      ]}
+      breadcrumbs={[{ label: "Home", href: "/" }, { label: "Skins", href: "/skins" }, { label: skinName }]}
     >
       <JsonLd id="skin-jsonld" data={jsonLd} />
 
       <div className="flex w-full min-w-0 flex-col gap-10">
-        <SkinHeader skin={skin} />
+        <div className="flex w-full min-w-0 flex-col gap-4">
+          <SkinHeader skin={skin} />
+          <EntityStats stats={skinStats} />
+        </div>
 
         <div className="flex w-full min-w-0 flex-col gap-4 lg:flex-row lg:items-start lg:gap-6">
-          <aside className="flex w-full flex-col gap-4 lg:w-90 lg:shrink-0">
+          <aside className="flex w-full flex-col gap-4 lg:sticky lg:top-20 lg:w-90 lg:shrink-0 lg:self-start">
             <SkinPreview skin={skin} />
             <SkinHeadCommands skin={skin} />
           </aside>
 
           <div className="flex min-w-0 flex-1 flex-col gap-4">
-            <EntityPlayers
-              kind="skin"
-              accounts={skin.accountsSeenUsing ?? []}
-              currentOwners={skin.currentOwners ?? 0}
-            />
+            <EntityOwners kind="skin" id={skin.id} initialTotal={skin.currentOwners ?? 0} />
           </div>
         </div>
       </div>

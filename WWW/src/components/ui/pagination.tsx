@@ -10,9 +10,10 @@ type PageButtonProps = {
   isActive?: boolean;
   children: React.ReactNode;
   href: string;
+  onPageChange?: (page: number) => void;
 };
 
-function PageButton({ page: buttonPage, currentPage, children, href }: PageButtonProps) {
+function PageButton({ page: buttonPage, currentPage, children, href, onPageChange }: PageButtonProps) {
   const isCurrentPage = buttonPage === currentPage;
 
   if (isCurrentPage) {
@@ -23,6 +24,21 @@ function PageButton({ page: buttonPage, currentPage, children, href }: PageButto
         className="bg-selected border-selected-border text-selected-foreground hover:bg-selected hover:text-selected-foreground size-10 cursor-default rounded-sm tabular-nums"
         aria-current="page"
         aria-label={`Current page, page ${buttonPage}`}
+      >
+        {children}
+      </Button>
+    );
+  }
+
+  if (onPageChange) {
+    return (
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        className="size-10 rounded-sm tabular-nums"
+        aria-label={`Go to page ${buttonPage}`}
+        onClick={() => onPageChange(buttonPage)}
       >
         {children}
       </Button>
@@ -48,14 +64,38 @@ type NavigationButtonProps = {
   disabled: boolean;
   children: React.ReactNode;
   ariaLabel: string;
+  targetPage: number;
+  onPageChange?: (page: number) => void;
 };
 
-function NavigationButton({ href, disabled, children, ariaLabel }: NavigationButtonProps) {
+function NavigationButton({
+  href,
+  disabled,
+  children,
+  ariaLabel,
+  targetPage,
+  onPageChange,
+}: NavigationButtonProps) {
   const className = "size-10 rounded-sm";
 
   if (disabled) {
     return (
       <Button variant="ghost" size="icon" disabled className={className} aria-label={ariaLabel}>
+        {children}
+      </Button>
+    );
+  }
+
+  if (onPageChange) {
+    return (
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        className={className}
+        aria-label={ariaLabel}
+        onClick={() => onPageChange(targetPage)}
+      >
         {children}
       </Button>
     );
@@ -74,9 +114,11 @@ export type SimpleProps = {
   itemsPerPage: number;
   basePath?: string;
   hrefForPage?: (page: number) => string;
+  /** Renders buttons that call this instead of links, for lists paged in client state. */
+  onPageChange?: (page: number) => void;
 };
 
-export default function Pagination({ page, totalItems, itemsPerPage, basePath, hrefForPage }: SimpleProps) {
+export default function Pagination({ page, totalItems, itemsPerPage, basePath, hrefForPage, onPageChange }: SimpleProps) {
   page = page === 0 ? 1 : page;
   const totalPages = itemsPerPage > 0 ? Math.ceil(totalItems / itemsPerPage) : 0;
 
@@ -101,6 +143,7 @@ export default function Pagination({ page, totalItems, itemsPerPage, basePath, h
         isActive={pageNum === page}
         currentPage={page}
         href={href(pageNum)}
+        onPageChange={onPageChange}
       >
         {pageNum}
       </PageButton>
@@ -110,11 +153,23 @@ export default function Pagination({ page, totalItems, itemsPerPage, basePath, h
   return (
     <div className={cn("relative flex w-full items-center justify-center")}>
       <nav className="flex flex-wrap items-center justify-center gap-1.5" aria-label="Pagination navigation">
-        <NavigationButton href={href(page - 1)} disabled={page <= 1} ariaLabel="Go to previous page">
+        <NavigationButton
+          href={href(page - 1)}
+          disabled={page <= 1}
+          ariaLabel="Go to previous page"
+          targetPage={page - 1}
+          onPageChange={onPageChange}
+        >
           <ChevronLeft className="h-4 w-4" />
         </NavigationButton>
         {pageNumbers}
-        <NavigationButton href={href(page + 1)} disabled={page >= totalPages} ariaLabel="Go to next page">
+        <NavigationButton
+          href={href(page + 1)}
+          disabled={page >= totalPages}
+          ariaLabel="Go to next page"
+          targetPage={page + 1}
+          onPageChange={onPageChange}
+        >
           <ChevronRight className="h-4 w-4" />
         </NavigationButton>
       </nav>

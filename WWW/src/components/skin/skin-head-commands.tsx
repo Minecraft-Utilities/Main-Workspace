@@ -38,7 +38,7 @@ export default function SkinHeadCommands({ skin }: SkinHeadCommandsProps) {
       <CardContent className="flex flex-col gap-3">
         <div className="flex items-center gap-2">
           <Select value={selectedIndex.toString()} onValueChange={value => setSelectedIndex(Number(value))}>
-            <SelectTrigger className="h-9 min-w-0 flex-1" aria-label="Minecraft version">
+            <SelectTrigger className="min-w-0 flex-1" aria-label="Minecraft version">
               <SelectValue placeholder={commands[selectedIndex].version} />
             </SelectTrigger>
             <SelectContent>
@@ -52,7 +52,7 @@ export default function SkinHeadCommands({ skin }: SkinHeadCommandsProps) {
             </SelectContent>
           </Select>
 
-          <CopyButton value={command} label="Copy command" variant="text" className="h-9 shrink-0 px-3">
+          <CopyButton value={command} label="Copy command" variant="text" className="h-10 shrink-0 px-3">
             Copy
           </CopyButton>
         </div>

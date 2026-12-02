@@ -1,10 +1,14 @@
 import { capeRenderUrl, isNotFoundError, mcUtilsApi } from "@/common/mc-utils";
 import { absoluteUrl, breadcrumbJsonLd, buildMetadata } from "@/common/seo";
+import { formatDate } from "@/common/time-utils";
+import { formatNumberWithCommas } from "@/common/utils";
 import CapeHeader from "@/components/cape/cape-header";
 import CapePreview from "@/components/cape/cape-preview";
-import EntityPlayers from "@/components/entity/entity-players";
+import EntityOwners from "@/components/entity/entity-owners";
+import EntityStats from "@/components/entity/entity-stats";
 import { JsonLd } from "@/components/json-ld";
 import { PageShell } from "@/components/page-shell";
+import TimeAgo from "@/components/time-ago";
 import { Button } from "@/components/ui/button";
 import { StateBlock } from "@/components/ui/state-block";
 import { imageUrl } from "mcutils-js-api";
@@ -100,30 +104,52 @@ export default async function CapePage({ params }: PageProps<"/cape/[query]">) {
     ]),
   ];
 
+  const firstSeen = new Date(cape.firstSeen);
+  const capeStats = [
+    { label: "Owners", value: formatNumberWithCommas(cape.uniqueOwners ?? 0) },
+    { label: "Current owners", value: formatNumberWithCommas(cape.currentOwners ?? 0) },
+    {
+      label: "First recorded",
+      value: (
+        <time dateTime={cape.firstSeen} title={formatDate(firstSeen, "Do MMMM, YYYY")}>
+          <TimeAgo date={firstSeen} short />
+        </time>
+      ),
+    },
+    {
+      label: "First seen wearing",
+      value: cape.firstSeenUsing ? (
+        <Link
+          href={`/player/${encodeURIComponent(cape.firstSeenUsing)}`}
+          className="text-link hover:underline"
+        >
+          {cape.firstSeenUsing}
+        </Link>
+      ) : (
+        "Unknown"
+      ),
+    },
+  ];
+
   return (
     <PageShell
-      breadcrumbs={[
-        { label: "Home", href: "/" },
-        { label: "Capes", href: "/capes" },
-        { label: capeName },
-      ]}
+      breadcrumbs={[{ label: "Home", href: "/" }, { label: "Capes", href: "/capes" }, { label: capeName }]}
     >
       <JsonLd id="cape-jsonld" data={jsonLd} />
 
       <div className="flex w-full min-w-0 flex-col gap-10">
-        <CapeHeader cape={cape} />
+        <div className="flex w-full min-w-0 flex-col gap-4">
+          <CapeHeader cape={cape} />
+          <EntityStats stats={capeStats} />
+        </div>
 
         <div className="flex w-full min-w-0 flex-col gap-4 lg:flex-row lg:items-start lg:gap-6">
-          <aside className="flex w-full flex-col gap-4 lg:w-90 lg:shrink-0">
+          <aside className="flex w-full flex-col gap-4 lg:sticky lg:top-20 lg:w-90 lg:shrink-0 lg:self-start">
             <CapePreview cape={cape} />
           </aside>
 
           <div className="flex min-w-0 flex-1 flex-col gap-4">
-            <EntityPlayers
-              kind="cape"
-              accounts={cape.accountsSeenOwning ?? []}
-              currentOwners={cape.currentOwners ?? 0}
-            />
+            <EntityOwners kind="cape" id={cape.id} initialTotal={cape.currentOwners ?? 0} />
           </div>
         </div>
       </div>

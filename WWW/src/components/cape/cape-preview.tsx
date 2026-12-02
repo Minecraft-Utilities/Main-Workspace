@@ -5,30 +5,49 @@ import Card from "../ui/card";
 import DownloadFileButton from "../ui/download-file-button";
 
 export interface CapePreviewProps {
-  cape: Cape;
+	cape: Cape;
 }
 
 export default function CapePreview({ cape }: CapePreviewProps) {
-  const capeName = cape.name ?? "Unknown cape";
+	const capeName = cape.name ?? "Unknown cape";
+	const textureFilename = `${cape.textureId}.png`;
 
-  return (
-    <Card className="w-full overflow-hidden p-0">
-      <div className="bg-stage relative flex min-h-105 items-center justify-center bg-[radial-gradient(circle_at_50%_42%,var(--stage-highlight),var(--stage)_72%)] p-4">
-        <img
-          src={capeRenderUrl(cape.id)}
-          alt={`${capeName} render`}
-          className="pixelated h-96 max-w-full object-contain"
-        />
-        <div className="absolute top-2 right-2">
-          <DownloadFileButton
-            href={cape.textureUrl}
-            filename={`${cape.textureId}.png`}
-            label={`Download ${capeName} texture`}
-          >
-            <DownloadIcon className="size-4" />
-          </DownloadFileButton>
-        </div>
-      </div>
-    </Card>
-  );
+	return (
+		<>
+			<Card className="w-full overflow-hidden p-0">
+				<div className="bg-stage relative flex min-h-105 items-center justify-center bg-[radial-gradient(circle_at_50%_42%,var(--stage-highlight),var(--stage)_72%)] p-4">
+					<img
+						src={capeRenderUrl(cape.id)}
+						alt={`${capeName} render`}
+						className="pixelated h-96 max-w-full object-contain"
+					/>
+				</div>
+			</Card>
+
+			<section className="bg-card border-border shadow-surface flex min-w-0 flex-col gap-4 rounded-lg border p-4">
+				<div className="flex items-center justify-between gap-2">
+					<h2 className="text-muted-foreground font-mono text-xs font-medium tracking-[0.12em] uppercase">
+						Cape texture
+					</h2>
+					<DownloadFileButton
+						href={cape.textureUrl}
+						filename={textureFilename}
+						label={`Download ${capeName} texture`}
+					>
+						<DownloadIcon className="size-4" />
+					</DownloadFileButton>
+				</div>
+				<div className="bg-stage border-border flex items-center justify-center overflow-hidden rounded-md border p-2">
+					<img
+						src={cape.textureUrl}
+						alt={`${capeName} texture`}
+						className="pixelated max-h-40 w-full object-contain"
+					/>
+				</div>
+				<p className="text-muted-foreground truncate font-mono text-[11px] leading-4" title={textureFilename}>
+					{textureFilename}
+				</p>
+			</section>
+		</>
+	);
 }
