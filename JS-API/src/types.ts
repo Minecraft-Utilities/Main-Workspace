@@ -9,6 +9,10 @@ export type BedrockPlayer = Schemas["BedrockPlayer"];
 export type BedrockSkin = Schemas["BedrockSkin"];
 export type Skin = Schemas["Skin"];
 export type Cape = Schemas["VanillaCape"];
+export type CapeOwnerEntry = Schemas["CapeOwnerEntry"];
+export type CapeOwnerPage = Schemas["PageCapeOwnerEntry"];
+export type SkinOwnerEntry = Schemas["SkinOwnerEntry"];
+export type SkinOwnerPage = Schemas["PageSkinOwnerEntry"];
 export type UsernameHistory = Schemas["UsernameHistory"];
 export type RecentUsernameChange = Schemas["RecentUsernameChange"];
 export type IpLookup = Schemas["IpLookup"];
@@ -34,6 +38,9 @@ export type PlayerListSort = "MONTHLY_VIEWS" | "NAME_CHANGES" | "SUBMITTED_UUIDS
 export type SkinSort = "TRENDING" | "LATEST" | "TOP";
 export type SkinPart = "FACE" | "BODY" | "BACK" | "HEAD_ISO" | "FULLBODY_ISO_FRONT" | "FULLBODY_ISO_BACK";
 export type CapePart = "FRONT" | "ISO";
+export type OwnerSort = "newest" | "oldest" | "username";
+export type CapeOwnerSort = OwnerSort;
+export type SkinOwnerSort = OwnerSort;
 
 export type ImageOptions = {
   size?: number;

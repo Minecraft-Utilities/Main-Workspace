@@ -100,6 +100,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/skins/{id}/owners": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getSkinOwners"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/servers": {
         parameters: {
             query?: never;
@@ -356,6 +372,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/capes/{id}/owners": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getCapeOwners"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/bedrock/players/{query}": {
         parameters: {
             query?: never;
@@ -486,6 +518,22 @@ export interface components {
                 [key: string]: string;
             };
         };
+        SkinOwnerEntry: {
+            /** Format: uuid */
+            uuid: string;
+            username: string;
+            /** Format: date-time */
+            firstSeen: string;
+        };
+        PageSkinOwnerEntry: {
+            items: components["schemas"]["SkinOwnerEntry"][];
+            /** Format: int64 */
+            totalItems: number;
+            /** Format: int32 */
+            itemsPerPage: number;
+            /** Format: int32 */
+            totalPages: number;
+        };
         ServerRegistryEntry: {
             serverId: string;
             displayName: string;
@@ -570,6 +618,22 @@ export interface components {
             /** Format: date-time */
             firstSeen: string;
             locatorBarColor: string;
+        };
+        CapeOwnerEntry: {
+            /** Format: uuid */
+            uuid: string;
+            username: string;
+            /** Format: date-time */
+            firstSeen: string;
+        };
+        PageCapeOwnerEntry: {
+            items: components["schemas"]["CapeOwnerEntry"][];
+            /** Format: int64 */
+            totalItems: number;
+            /** Format: int32 */
+            itemsPerPage: number;
+            /** Format: int32 */
+            totalPages: number;
         };
         VanillaCape: {
             /** Format: int64 */
@@ -989,6 +1053,54 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Skin"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getSkinOwners: {
+        parameters: {
+            query?: {
+                /**
+                 * @description The page of owners to get (24 per page)
+                 * @example 1
+                 */
+                page?: number;
+                /** @description The sort order */
+                sort?: "newest" | "oldest" | "username";
+                /**
+                 * @description Only list owners whose username starts with this (case-insensitive)
+                 * @example Imf
+                 */
+                q?: string;
+            };
+            header?: never;
+            path: {
+                /**
+                 * @description The skin ID, texture ID, or the UUID or username of a player
+                 * @example ImFascinated
+                 */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageSkinOwnerEntry"];
                 };
             };
             /** @description Error */
@@ -1551,6 +1663,54 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VanillaCape"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getCapeOwners: {
+        parameters: {
+            query?: {
+                /**
+                 * @description The page of owners to get (24 per page)
+                 * @example 1
+                 */
+                page?: number;
+                /** @description The sort order */
+                sort?: "newest" | "oldest" | "username";
+                /**
+                 * @description Only list owners whose username starts with this (case-insensitive)
+                 * @example Imf
+                 */
+                q?: string;
+            };
+            header?: never;
+            path: {
+                /**
+                 * @description The cape ID, texture ID, or the UUID or username of a player
+                 * @example ImFascinated
+                 */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageCapeOwnerEntry"];
                 };
             };
             /** @description Error */

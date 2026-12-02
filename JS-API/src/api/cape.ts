@@ -1,5 +1,5 @@
 import { type Http, queryString, toResult } from "../http";
-import type { Cape, CapePart, ImageOptions, Result } from "../types";
+import type { Cape, CapeOwnerPage, CapeOwnerSort, CapePart, ImageOptions, Result } from "../types";
 
 export class CapeApi {
   constructor(private readonly http: Http) {}
@@ -21,6 +21,27 @@ export class CapeApi {
    */
   fetch(id: number | string): Promise<Result<Cape>> {
     return toResult(this.http.client.GET("/capes/{id}", { params: { path: { id: String(id) } } }));
+  }
+
+  /**
+   * Fetches a page of the players who own a cape, most recent first by default.
+   *
+   * @param id the numeric id of the cape
+   * @param options the page, sort order and username prefix to filter by
+   * @returns the page of owners, or the error if one occurred
+   */
+  owners(
+    id: number | string,
+    options: { page?: number; sort?: CapeOwnerSort; query?: string } = {},
+  ): Promise<Result<CapeOwnerPage>> {
+    return toResult(
+      this.http.client.GET("/capes/{id}/owners", {
+        params: {
+          path: { id: String(id) },
+          query: { page: options.page, sort: options.sort, q: options.query },
+        },
+      }),
+    );
   }
 
   /**

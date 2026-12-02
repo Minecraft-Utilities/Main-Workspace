@@ -1,6 +1,6 @@
 import type { Http } from "../http";
 import { toResult } from "../http";
-import type { Result, Skin, SkinPage, SkinSort } from "../types";
+import type { Result, Skin, SkinOwnerPage, SkinOwnerSort, SkinPage, SkinSort } from "../types";
 
 export class SkinApi {
   constructor(private readonly http: Http) {}
@@ -24,5 +24,26 @@ export class SkinApi {
    */
   fetch(id: number | string): Promise<Result<Skin>> {
     return toResult(this.http.client.GET("/skins/{id}", { params: { path: { id: String(id) } } }));
+  }
+
+  /**
+   * Fetches a page of the players using a skin, most recent first by default.
+   *
+   * @param id the numeric id of the skin
+   * @param options the page, sort order and username prefix to filter by
+   * @returns the page of owners, or the error if one occurred
+   */
+  owners(
+    id: number | string,
+    options: { page?: number; sort?: SkinOwnerSort; query?: string } = {},
+  ): Promise<Result<SkinOwnerPage>> {
+    return toResult(
+      this.http.client.GET("/skins/{id}/owners", {
+        params: {
+          path: { id: String(id) },
+          query: { page: options.page, sort: options.sort, q: options.query },
+        },
+      }),
+    );
   }
 }
