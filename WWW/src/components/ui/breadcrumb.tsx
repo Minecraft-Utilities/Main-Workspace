@@ -15,7 +15,7 @@ function BreadcrumbList({ className, ...props }: ComponentProps<"ol">) {
     <ol
       data-slot="breadcrumb-list"
       className={cn(
-        "text-muted-foreground flex min-w-0 flex-nowrap items-center gap-1.5 text-[13px] font-medium",
+        "text-muted-foreground flex min-w-0 flex-nowrap items-center gap-1 text-[13px] leading-5 font-medium",
         className
       )}
       {...props}
@@ -27,7 +27,7 @@ function BreadcrumbItem({ className, ...props }: ComponentProps<"li">) {
   return (
     <li
       data-slot="breadcrumb-item"
-      className={cn("inline-flex min-w-0 items-center gap-1.5", className)}
+      className={cn("inline-flex min-w-0 items-center gap-1", className)}
       {...props}
     />
   );
@@ -38,7 +38,7 @@ function BreadcrumbLink({ className, ...props }: ComponentProps<typeof Link>) {
     <Link
       data-slot="breadcrumb-link"
       className={cn(
-        "hover:text-foreground focus-visible:outline-ring rounded-sm transition-colors duration-[120ms] focus-visible:outline-2 focus-visible:outline-offset-2",
+        "hover:text-foreground hover:bg-muted/60 focus-visible:outline-ring -mx-1.5 block max-w-40 truncate rounded-md px-1.5 py-0.5 transition-colors duration-[120ms] focus-visible:outline-2 focus-visible:outline-offset-2",
         className
       )}
       {...props}
@@ -51,7 +51,7 @@ function BreadcrumbPage({ className, ...props }: ComponentProps<"span">) {
     <span
       data-slot="breadcrumb-page"
       aria-current="page"
-      className={cn("text-foreground block truncate", className)}
+      className={cn("text-foreground block truncate px-0.5 font-semibold", className)}
       {...props}
     />
   );
@@ -63,7 +63,7 @@ function BreadcrumbSeparator({ className, ...props }: ComponentProps<"li">) {
       data-slot="breadcrumb-separator"
       role="presentation"
       aria-hidden="true"
-      className={cn("text-muted-foreground/60 shrink-0 [&>svg]:size-3.5", className)}
+      className={cn("text-muted-foreground/50 shrink-0 [&>svg]:size-3.5", className)}
       {...props}
     >
       <ChevronRightIcon />

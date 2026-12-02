@@ -1,6 +1,5 @@
 import { isNotFoundError, mcUtilsCachedApi } from "@/common/mc-utils";
 import { absoluteUrl, breadcrumbJsonLd, buildMetadata } from "@/common/seo";
-import { Breadcrumbs } from "@/components/breadcrumbs";
 import { JsonLd } from "@/components/json-ld";
 import { PageShell } from "@/components/page-shell";
 import BedrockPlayerHeader from "@/components/player/bedrock-player-header";
@@ -140,9 +139,8 @@ export default async function BedrockPlayerPage({ params }: PageProps<"/bedrock/
   return (
     <>
       <JsonLd id="bedrock-player-jsonld" data={jsonLd} />
-      <PageShell>
+      <PageShell breadcrumbs={[{ label: "Home", href: "/" }, { label: player.username }]}>
         <div className="flex w-full min-w-0 flex-col gap-10">
-          <Breadcrumbs items={[{ label: "Home", href: "/" }, { label: player.username }]} />
           <BedrockPlayerHeader player={player} />
 
           <div className="flex w-full min-w-0 flex-col gap-4 lg:flex-row lg:items-start lg:gap-6">

@@ -75,14 +75,15 @@ export default async function PlayerSkinsPage({
   const basePath = `/player/${player.uniqueId}/skins`;
 
   return (
-    <PageShell>
+    <PageShell
+      breadcrumbs={[
+        { label: "Home", href: "/" },
+        { label: "Players", href: "/players" },
+        { label: player.username, href: `/player/${player.uniqueId}` },
+        { label: "Skins" },
+      ]}
+    >
       <PageHeader
-        breadcrumbs={[
-          { label: "Home", href: "/" },
-          { label: "Players", href: "/players" },
-          { label: player.username, href: `/player/${player.uniqueId}` },
-          { label: "Skins" },
-        ]}
         description={`${skins.length} ${skins.length === 1 ? "skin" : "skins"} worn`}
       >
         {player.username}&apos;s Skins

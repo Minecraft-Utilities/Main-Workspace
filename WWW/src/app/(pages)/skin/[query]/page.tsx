@@ -1,6 +1,5 @@
 import { isNotFoundError, mcUtilsApi } from "@/common/mc-utils";
 import { absoluteUrl, breadcrumbJsonLd, buildMetadata } from "@/common/seo";
-import { Breadcrumbs } from "@/components/breadcrumbs";
 import EntityPlayers from "@/components/entity/entity-players";
 import { JsonLd } from "@/components/json-ld";
 import { PageShell } from "@/components/page-shell";
@@ -102,20 +101,17 @@ export default async function SkinsPage({ params }: PageProps<"/skin/[query]">) 
   ];
 
   return (
-    <PageShell>
+    <PageShell
+      breadcrumbs={[
+        { label: "Home", href: "/" },
+        { label: "Skins", href: "/skins" },
+        { label: skinName },
+      ]}
+    >
       <JsonLd id="skin-jsonld" data={jsonLd} />
 
       <div className="flex w-full min-w-0 flex-col gap-10">
-        <div className="flex w-full min-w-0 flex-col gap-4">
-          <Breadcrumbs
-            items={[
-              { label: "Home", href: "/" },
-              { label: "Skins", href: "/skins" },
-              { label: skinName },
-            ]}
-          />
-          <SkinHeader skin={skin} />
-        </div>
+        <SkinHeader skin={skin} />
 
         <div className="flex w-full min-w-0 flex-col gap-4 lg:flex-row lg:items-start lg:gap-6">
           <aside className="flex w-full flex-col gap-4 lg:w-90 lg:shrink-0">

@@ -1,6 +1,5 @@
 import { capeRenderUrl, isNotFoundError, mcUtilsApi } from "@/common/mc-utils";
 import { absoluteUrl, breadcrumbJsonLd, buildMetadata } from "@/common/seo";
-import { Breadcrumbs } from "@/components/breadcrumbs";
 import CapeHeader from "@/components/cape/cape-header";
 import CapePreview from "@/components/cape/cape-preview";
 import EntityPlayers from "@/components/entity/entity-players";
@@ -102,20 +101,17 @@ export default async function CapePage({ params }: PageProps<"/cape/[query]">) {
   ];
 
   return (
-    <PageShell>
+    <PageShell
+      breadcrumbs={[
+        { label: "Home", href: "/" },
+        { label: "Capes", href: "/capes" },
+        { label: capeName },
+      ]}
+    >
       <JsonLd id="cape-jsonld" data={jsonLd} />
 
       <div className="flex w-full min-w-0 flex-col gap-10">
-        <div className="flex w-full min-w-0 flex-col gap-4">
-          <Breadcrumbs
-            items={[
-              { label: "Home", href: "/" },
-              { label: "Capes", href: "/capes" },
-              { label: capeName },
-            ]}
-          />
-          <CapeHeader cape={cape} />
-        </div>
+        <CapeHeader cape={cape} />
 
         <div className="flex w-full min-w-0 flex-col gap-4 lg:flex-row lg:items-start lg:gap-6">
           <aside className="flex w-full flex-col gap-4 lg:w-90 lg:shrink-0">

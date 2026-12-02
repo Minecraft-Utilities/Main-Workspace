@@ -4,10 +4,16 @@ import type { ReactNode } from "react";
 
 export interface PageShellProps {
   children: ReactNode;
+  /** Trail rendered above all page content; the single place every page shows its breadcrumbs. */
+  breadcrumbs?: BreadcrumbsItem[];
   className?: string;
 }
 
-export function PageShell({ children, className }: PageShellProps) {
+/**
+ * Standard page container. Pages pass `breadcrumbs` here instead of rendering them inline so
+ * the trail has the same position, width and spacing everywhere.
+ */
+export function PageShell({ children, breadcrumbs, className }: PageShellProps) {
   return (
     <div
       className={cn(
@@ -15,6 +21,7 @@ export function PageShell({ children, className }: PageShellProps) {
         className
       )}
     >
+      {breadcrumbs ? <Breadcrumbs items={breadcrumbs} className="-mb-6 self-start" /> : null}
       {children}
     </div>
   );
@@ -23,12 +30,11 @@ export function PageShell({ children, className }: PageShellProps) {
 export interface PageHeaderProps {
   children: ReactNode;
   description?: ReactNode;
-  breadcrumbs?: BreadcrumbsItem[];
   actions?: ReactNode;
   className?: string;
 }
 
-export function PageHeader({ children, description, breadcrumbs, actions, className }: PageHeaderProps) {
+export function PageHeader({ children, description, actions, className }: PageHeaderProps) {
   return (
     <header
       className={cn(
@@ -36,7 +42,6 @@ export function PageHeader({ children, description, breadcrumbs, actions, classN
         className
       )}
     >
-      {breadcrumbs ? <Breadcrumbs items={breadcrumbs} className="self-start" /> : null}
       <div className="flex w-full flex-col items-center gap-3 sm:flex-row sm:items-end sm:justify-between sm:gap-4">
         <div className="flex min-w-0 flex-col gap-1">
           <h1 className="text-foreground text-2xl leading-8 font-[650] tracking-[-0.02em] sm:text-[28px] sm:leading-9">
