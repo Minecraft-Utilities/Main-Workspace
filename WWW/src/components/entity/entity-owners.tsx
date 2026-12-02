@@ -66,7 +66,7 @@ export default function EntityOwners({ kind, id, initialTotal = 0 }: EntityOwner
 
   return (
     <Card className="h-fit w-full overflow-hidden p-0">
-      <CardHeader className="h-auto min-h-11 flex-wrap justify-between gap-2 py-2">
+      <CardHeader className="h-auto min-h-11 flex-wrap justify-between gap-2 py-1">
         <div className="flex min-w-0 items-center gap-2">
           <span>Owners</span>
           <span className="text-muted-foreground truncate text-xs font-medium tabular-nums">
@@ -81,7 +81,7 @@ export default function EntityOwners({ kind, id, initialTotal = 0 }: EntityOwner
               setPage(1);
             }}
           >
-            <SelectTrigger size="sm" className="min-w-32 shrink-0" aria-label="Sort owners">
+            <SelectTrigger className="min-w-32 shrink-0" aria-label="Sort owners">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>

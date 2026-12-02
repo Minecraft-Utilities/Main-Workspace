@@ -65,7 +65,6 @@ export function CopyButton({ value, label, variant = "icon", children, className
       <Button
         type="button"
         variant="outline"
-        size="sm"
         aria-label={label}
         onClick={handleCopy}
         className={className}

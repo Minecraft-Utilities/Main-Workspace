@@ -55,7 +55,7 @@ export function IdChip({ label, value, className, shortenOnMobile = false }: IdC
       onClick={handleCopy}
       aria-label={`Copy ${label}`}
       className={cn(
-        "bg-control border-border text-foreground hover:bg-control-hover focus-visible:outline-ring inline-flex h-10 max-w-full md:h-7 items-center gap-1.5 rounded-sm border px-2 font-mono text-xs transition-colors duration-[120ms] ease-out focus-visible:outline-2 focus-visible:outline-offset-2",
+        "bg-control border-border text-foreground hover:bg-control-hover focus-visible:outline-ring inline-flex h-7 max-w-full items-center gap-1.5 rounded-sm border px-2 font-mono text-xs transition-colors duration-[120ms] ease-out focus-visible:outline-2 focus-visible:outline-offset-2",
         className
       )}
     >

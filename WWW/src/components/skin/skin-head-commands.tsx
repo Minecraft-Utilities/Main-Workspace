@@ -52,7 +52,7 @@ export default function SkinHeadCommands({ skin }: SkinHeadCommandsProps) {
             </SelectContent>
           </Select>
 
-          <CopyButton value={command} label="Copy command" variant="text" className="h-10 shrink-0 px-3">
+          <CopyButton value={command} label="Copy command" variant="text" className="shrink-0 px-3">
             Copy
           </CopyButton>
         </div>

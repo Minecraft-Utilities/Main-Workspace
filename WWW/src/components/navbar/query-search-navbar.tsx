@@ -66,7 +66,7 @@ export default function QuerySearchNavbar() {
           type="button"
           variant="ghost"
           size="sm"
-          className="h-11 shrink-0 md:hidden"
+          className="h-10 shrink-0 md:hidden"
           onClick={closeSearch}
         >
           <XIcon className="size-4" aria-hidden />
