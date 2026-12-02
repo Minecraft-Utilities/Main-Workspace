@@ -52,6 +52,10 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
+    # Flyway holds its lock connection idle in a transaction while the migration connection builds large indexes,
+    # so the server's idle-in-transaction timeout would kill it mid-migration.
+    init-sqls:
+      - SET idle_in_transaction_session_timeout = 0
 
 logging:
   pattern:
