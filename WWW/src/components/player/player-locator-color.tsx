@@ -32,7 +32,7 @@ export default function PlayerLocatorColor({ player }: PlayerLocatorColorProps) 
   return (
     <PlayerSection title="Locator bar color">
       <div className="relative flex h-4 items-center">
-        <div className="h-1.5 w-full rounded-full bg-[linear-gradient(to_right,#f44,#fa4,#ee4,#4e4,#4ee,#44f,#e4e,#f44)] opacity-35" />
+        <div className="h-1.5 w-full rounded-full bg-[linear-gradient(to_right,#f44,#fa4,#ee4,#4e4,#4ee,#44f,#e4e,#f44)] opacity-60" />
         <span
           className="border-foreground absolute top-1/2 size-4 -translate-x-1/2 -translate-y-1/2 rounded-sm border-2"
           style={{ left: `${(hueOf(color) / 360) * 100}%`, backgroundColor: color }}
