@@ -2,6 +2,7 @@
 
 import { formatNumberWithCommas } from "@/common/utils";
 import { websocketUrl } from "@/common/websocket-url";
+import { useEffect, useState } from "react";
 import CountUp from "react-countup";
 import useWebSocket from "react-use-websocket";
 
@@ -21,18 +22,22 @@ export default function Statistics({ initialStatistics }: StatisticsProps) {
     reconnectInterval: 1000,
     retryOnError: true,
   });
+  // The server markup carries the real counts for crawlers but stays invisible, so clients never see
+  // it flash before the count-up from zero takes over after hydration.
+  const [hydrated, setHydrated] = useState(false);
+  useEffect(() => {
+    setHydrated(true);
+  }, []);
   const liveStatistics = lastJsonMessage as StatisticsValues | null;
 
   const stats = [
     {
       label: "Players tracked",
       value: liveStatistics?.playersTracked ?? initialStatistics?.playersTracked,
-      initial: initialStatistics?.playersTracked,
     },
     {
       label: "Skins tracked",
       value: liveStatistics?.trackedSkins ?? initialStatistics?.trackedSkins,
-      initial: initialStatistics?.trackedSkins,
     },
   ];
 
@@ -44,10 +49,10 @@ export default function Statistics({ initialStatistics }: StatisticsProps) {
           <dd className="text-foreground text-xl font-medium tabular-nums">
             {stat.value === undefined ? (
               "..."
-            ) : liveStatistics ? (
-              <CountUp start={stat.initial ?? 0} end={stat.value} preserveValue />
+            ) : hydrated ? (
+              <CountUp start={0} end={stat.value} separator="," preserveValue />
             ) : (
-              formatNumberWithCommas(stat.value)
+              <span className="invisible">{formatNumberWithCommas(stat.value)}</span>
             )}
           </dd>
         </div>
