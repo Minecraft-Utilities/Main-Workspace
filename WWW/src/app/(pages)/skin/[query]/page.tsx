@@ -1,6 +1,6 @@
 import { isNotFoundError, mcUtilsApi } from "@/common/mc-utils";
 import { absoluteUrl, breadcrumbJsonLd, buildMetadata } from "@/common/seo";
-import { BackLink } from "@/components/breadcrumb-link";
+import { Breadcrumbs } from "@/components/breadcrumbs";
 import EntityPlayers from "@/components/entity/entity-players";
 import { JsonLd } from "@/components/json-ld";
 import { PageShell } from "@/components/page-shell";
@@ -107,7 +107,13 @@ export default async function SkinsPage({ params }: PageProps<"/skin/[query]">) 
 
       <div className="flex w-full min-w-0 flex-col gap-10">
         <div className="flex w-full min-w-0 flex-col gap-4">
-          <BackLink href="/skins" label="Back to skins" />
+          <Breadcrumbs
+            items={[
+              { label: "Home", href: "/" },
+              { label: "Skins", href: "/skins" },
+              { label: skinName },
+            ]}
+          />
           <SkinHeader skin={skin} />
         </div>
 

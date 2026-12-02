@@ -51,10 +51,16 @@ export default function QuerySearchNavbar() {
         <div
           className={cn(
             "min-w-0",
-            mobileOpen ? "flex-1 md:w-72 md:flex-none lg:w-96" : "w-40 md:w-72 lg:w-96"
+            mobileOpen ? "flex-1 md:w-64 md:flex-none xl:w-72" : "w-40 md:w-64 xl:w-72"
           )}
         >
-          <QuerySearch autoFocus={mobileOpen} className="w-full" />
+          <QuerySearch
+            autoFocus={mobileOpen}
+            placeholder="Search..."
+            ariaLabel="Search a player, gamertag, or server"
+            shortcutHint
+            className="h-10 w-full rounded-lg border-border bg-control md:h-9"
+          />
         </div>
         <Button
           type="button"

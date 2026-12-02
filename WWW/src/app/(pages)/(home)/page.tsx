@@ -68,9 +68,14 @@ export default async function HomePage() {
       <JsonLd id="homepage-jsonld" data={jsonLd} />
       <PageShell>
         <header className="flex w-full flex-col items-center gap-6 text-center">
-          <h1 className="text-foreground max-w-[20ch] text-[28px] leading-[34px] font-[650] tracking-[-0.03em] sm:text-[32px] sm:leading-[38px] md:text-[42px] md:leading-[48px]">
-            Minecraft Player &amp; Server Lookup
-          </h1>
+          <div className="flex flex-col items-center gap-3">
+            <h1 className="text-foreground max-w-[20ch] text-[28px] leading-[34px] font-[650] tracking-[-0.03em] sm:text-[32px] sm:leading-[38px] md:text-[42px] md:leading-[48px]">
+              Minecraft Utilities
+            </h1>
+            <p className="text-text-secondary text-base leading-relaxed sm:text-lg">
+              Skins, profiles, servers &amp; more. All in one place.
+            </p>
+          </div>
           <LandingQuerySearch />
         </header>
 
@@ -104,12 +109,6 @@ export default async function HomePage() {
             </MediaGrid>
           </section>
         )}
-
-        <p className="text-text-secondary w-full max-w-[65ch] text-left text-sm leading-relaxed">
-          MC Utils is a free Minecraft lookup tool. Search any player to view their current skin, cape,
-          UUID and name history. Paste a Java or Bedrock server address to check whether it&apos;s online,
-          see its MOTD and watch live player counts. No login required.
-        </p>
       </PageShell>
     </>
   );

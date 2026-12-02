@@ -1,5 +1,6 @@
 import { isNotFoundError } from "@/common/mc-utils";
 import { breadcrumbJsonLd, buildMetadata } from "@/common/seo";
+import { Breadcrumbs } from "@/components/breadcrumbs";
 import { capitalize, formatNumberWithCommas } from "@/common/utils";
 import { JsonLd } from "@/components/json-ld";
 import { PageShell } from "@/components/page-shell";
@@ -95,6 +96,7 @@ export default async function ServerPage({ params }: PageProps<"/server/[platfor
     <PageShell>
       <JsonLd id="server-jsonld" data={jsonLd} />
       <div className="flex w-full min-w-0 flex-col gap-10">
+        <Breadcrumbs items={[{ label: "Home", href: "/" }, { label: serverName }]} />
         <ServerHeader server={server} edition={edition} />
 
         <div className="flex w-full min-w-0 flex-col gap-8">

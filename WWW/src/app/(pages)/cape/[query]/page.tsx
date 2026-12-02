@@ -1,6 +1,6 @@
 import { capeRenderUrl, isNotFoundError, mcUtilsApi } from "@/common/mc-utils";
 import { absoluteUrl, breadcrumbJsonLd, buildMetadata } from "@/common/seo";
-import { BackLink } from "@/components/breadcrumb-link";
+import { Breadcrumbs } from "@/components/breadcrumbs";
 import CapeHeader from "@/components/cape/cape-header";
 import CapePreview from "@/components/cape/cape-preview";
 import EntityPlayers from "@/components/entity/entity-players";
@@ -107,7 +107,13 @@ export default async function CapePage({ params }: PageProps<"/cape/[query]">) {
 
       <div className="flex w-full min-w-0 flex-col gap-10">
         <div className="flex w-full min-w-0 flex-col gap-4">
-          <BackLink href="/capes" label="Back to capes" />
+          <Breadcrumbs
+            items={[
+              { label: "Home", href: "/" },
+              { label: "Capes", href: "/capes" },
+              { label: capeName },
+            ]}
+          />
           <CapeHeader cape={cape} />
         </div>
 

@@ -5,6 +5,9 @@ import { JsonLd } from "@/components/json-ld";
 import { PageShell } from "@/components/page-shell";
 import PlayerCapes from "@/components/player/player-capes";
 import PlayerHeader from "@/components/player/player-header";
+import PlayerLocatorColor from "@/components/player/player-locator-color";
+import PlayerShare from "@/components/player/player-share";
+import PlayerStats from "@/components/player/player-stats";
 import PlayerUsernameHistory from "@/components/player/player-username-history";
 import PlayerViewsCounter from "@/components/player/player-view-counter";
 import PlayerSkin from "@/components/player/skin/player-skin";
@@ -117,27 +120,26 @@ export default async function PlayerPage({ params }: PageProps<"/player/[query]"
     <>
       <JsonLd id="player-jsonld" data={jsonLd} />
       {isProduction() && <PlayerViewsCounter playerQuery={player.uniqueId} />}
-      <PageShell>
-        <div className="flex w-full min-w-0 flex-col gap-10">
+      <SelectedCapeProvider initialCape={player.cape ?? null}>
+        <SelectedSkinProvider key={player.skin.textureId} initialSkin={player.skin}>
           <PlayerHeader player={player} />
 
-          <SelectedCapeProvider initialCape={player.cape ?? null}>
-            <SelectedSkinProvider key={player.skin.textureId} initialSkin={player.skin}>
-              <div className="flex w-full min-w-0 flex-col gap-4 lg:flex-row lg:items-start lg:gap-6">
-                <aside className="flex w-full flex-col gap-4 lg:w-96 lg:shrink-0">
-                  <PlayerSkin player={player} />
-                </aside>
+          <div className="flex w-full min-w-0 flex-col gap-4 pb-10 lg:flex-row lg:items-start lg:gap-6">
+            <aside className="flex w-full flex-col gap-4 lg:w-80 lg:shrink-0">
+              <PlayerSkins player={player} />
+              <PlayerCapes player={player} />
+              <PlayerLocatorColor player={player} />
+              <PlayerShare url={absoluteUrl(`/player/${player.uniqueId}`)} />
+            </aside>
 
-                <div className="flex min-w-0 flex-1 flex-col gap-4">
-                  <PlayerUsernameHistory player={player} />
-                  <PlayerSkins player={player} />
-                  <PlayerCapes player={player} />
-                </div>
-              </div>
-            </SelectedSkinProvider>
-          </SelectedCapeProvider>
-        </div>
-      </PageShell>
+            <div className="flex min-w-0 flex-1 flex-col gap-4">
+              <PlayerStats player={player} />
+              <PlayerUsernameHistory player={player} />
+              <PlayerSkin player={player} />
+            </div>
+          </div>
+        </SelectedSkinProvider>
+      </SelectedCapeProvider>
     </>
   );
 }

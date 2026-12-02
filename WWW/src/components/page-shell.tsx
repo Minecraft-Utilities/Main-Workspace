@@ -1,6 +1,5 @@
 import { cn } from "@/common/utils";
-import { ArrowLeftIcon } from "lucide-react";
-import Link from "next/link";
+import { Breadcrumbs, type BreadcrumbsItem } from "@/components/breadcrumbs";
 import type { ReactNode } from "react";
 
 export interface PageShellProps {
@@ -24,12 +23,12 @@ export function PageShell({ children, className }: PageShellProps) {
 export interface PageHeaderProps {
   children: ReactNode;
   description?: ReactNode;
-  backLink?: { href: string; label: string };
+  breadcrumbs?: BreadcrumbsItem[];
   actions?: ReactNode;
   className?: string;
 }
 
-export function PageHeader({ children, description, backLink, actions, className }: PageHeaderProps) {
+export function PageHeader({ children, description, breadcrumbs, actions, className }: PageHeaderProps) {
   return (
     <header
       className={cn(
@@ -37,15 +36,7 @@ export function PageHeader({ children, description, backLink, actions, className
         className
       )}
     >
-      {backLink ? (
-        <Link
-          href={backLink.href}
-          className="text-muted-foreground hover:text-foreground focus-visible:outline-ring inline-flex w-fit items-center gap-1 self-start rounded-sm text-[13px] font-medium transition-colors duration-[120ms] focus-visible:outline-2 focus-visible:outline-offset-2"
-        >
-          <ArrowLeftIcon className="size-4" aria-hidden />
-          {backLink.label}
-        </Link>
-      ) : null}
+      {breadcrumbs ? <Breadcrumbs items={breadcrumbs} className="self-start" /> : null}
       <div className="flex w-full flex-col items-center gap-3 sm:flex-row sm:items-end sm:justify-between sm:gap-4">
         <div className="flex min-w-0 flex-col gap-1">
           <h1 className="text-foreground text-2xl leading-8 font-[650] tracking-[-0.02em] sm:text-[28px] sm:leading-9">

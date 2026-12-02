@@ -1,5 +1,6 @@
 import { isNotFoundError } from "@/common/mc-utils";
 import { breadcrumbJsonLd, buildMetadata } from "@/common/seo";
+import { Breadcrumbs } from "@/components/breadcrumbs";
 import Background from "@/components/background";
 import { ErrorCard } from "@/components/error-card";
 import IpHeader from "@/components/ip/ip-header";
@@ -68,6 +69,9 @@ export default async function IpPage({ params }: PageProps<"/ip/[query]">) {
           { name: "IP Lookup", path: "/ip" },
           { name: lookup.ip, path: `/ip/${encodeURIComponent(lookup.ip)}` },
         ])}
+      />
+      <Breadcrumbs
+        items={[{ label: "Home", href: "/" }, { label: "IP Lookup", href: "/ip" }, { label: lookup.ip }]}
       />
       <IpSearch defaultValue={lookup.ip} />
       <IpHeader lookup={lookup} />

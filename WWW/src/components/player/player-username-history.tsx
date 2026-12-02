@@ -1,11 +1,8 @@
 import { formatDate } from "@/common/time-utils";
 import { CopyButton } from "@/components/copy-button";
-import SimpleTooltip from "@/components/simple-tooltip";
 import TimeAgo from "@/components/time-ago";
-import Card, { CardContent, CardHeader } from "@/components/ui/card";
-import { StateBlock } from "@/components/ui/state-block";
-import { Table, TableBody, TableCell, TableRow } from "@/components/ui/table";
 import type { FullPlayer } from "mcutils-js-api";
+import PlayerSection from "./player-section";
 
 export interface PlayerUsernameHistoryProps {
   player: FullPlayer;
@@ -17,52 +14,48 @@ export default function PlayerUsernameHistory({ player }: PlayerUsernameHistoryP
   );
 
   return (
-    <Card className="h-fit w-full overflow-hidden p-0">
-      <CardHeader>Name history</CardHeader>
-      <CardContent className="p-0">
-        {sorted.length === 0 ? (
-          <StateBlock
-            variant="empty"
-            title="No name changes yet"
-            description="We haven't recorded a username change for this player."
-            className="rounded-none border-0 bg-transparent shadow-none"
-          />
-        ) : (
-          <Table>
-            <TableBody>
-              {sorted.map((entry, index) => {
-                const seenAt = new Date(entry.timestamp);
-                // The oldest name's timestamp is when the player was first recorded, not when that name was seen.
-                const isFirstName = index === sorted.length - 1;
+    <PlayerSection title="Name history" count={sorted.length}>
+      {sorted.length === 0 ? (
+        <p className="text-muted-foreground text-sm">
+          We haven&apos;t recorded a username change for this player.
+        </p>
+      ) : (
+        <ol className="flex max-h-80 flex-col gap-2 overflow-y-auto pr-1">
+          {sorted.map((entry, index) => {
+            const seenAt = new Date(entry.timestamp);
+            // The oldest name's timestamp is when the player was first recorded, not when that name was seen.
+            const isFirstName = index === sorted.length - 1;
 
-                return (
-                  <TableRow key={`${entry.newUsername}-${entry.timestamp}`}>
-                    <TableCell className="text-foreground pl-4 font-medium">{entry.newUsername}</TableCell>
-                    <TableCell className="text-muted-foreground">
-                      {isFirstName ? null : (
-                        <SimpleTooltip
-                          display={formatDate(seenAt, "Do MMMM, YYYY HH:mm a")}
-                          className="justify-start"
-                        >
-                          <TimeAgo date={seenAt} rounded />
-                        </SimpleTooltip>
-                      )}
-                    </TableCell>
-                    <TableCell className="pr-2 text-right">
-                      <CopyButton
-                        variant="icon"
-                        value={entry.newUsername}
-                        label={`Copy ${entry.newUsername}`}
-                        className="text-muted-foreground"
-                      />
-                    </TableCell>
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
-        )}
-      </CardContent>
-    </Card>
+            return (
+              <li
+                key={`${entry.newUsername}-${entry.timestamp}`}
+                className="bg-background border-border flex min-h-11 items-center gap-3 rounded-md border px-3"
+              >
+                <span className="text-primary w-6 shrink-0 text-sm font-semibold tabular-nums">
+                  {sorted.length - index}
+                </span>
+                <span className="text-foreground min-w-0 flex-1 truncate text-sm font-medium">
+                  {entry.newUsername}
+                </span>
+                {!isFirstName && (
+                  <span className="text-muted-foreground flex items-center gap-3 text-xs tabular-nums">
+                    <span className="hidden sm:inline">{formatDate(seenAt, "Do MMMM, YYYY HH:mm a")}</span>
+                    <span className="w-24 text-right">
+                      <TimeAgo date={seenAt} rounded />
+                    </span>
+                  </span>
+                )}
+                <CopyButton
+                  variant="icon"
+                  value={entry.newUsername}
+                  label={`Copy ${entry.newUsername}`}
+                  className="text-muted-foreground"
+                />
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </PlayerSection>
   );
 }

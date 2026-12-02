@@ -19,7 +19,15 @@ import {
 } from "mcutils-js-api";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useId, useImperativeHandle, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useImperativeHandle,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { Button } from "../ui/button";
@@ -31,6 +39,13 @@ export const QUERY_SEARCH_VALIDATION_MESSAGE =
   "That's not a valid username, gamertag, UUID or server address";
 
 const HISTORY_MAX = 10;
+
+function detectShortcutLabel(): string {
+  const applePlatform = /Mac|iPhone|iPad|iPod/.test(navigator.platform);
+  return applePlatform || navigator.userAgent.includes("Mac OS X") ? "⌘ K" : "Ctrl + K";
+}
+
+const subscribeToNothing = () => () => {};
 
 const PLAYER_NAME_PATTERN = /^[A-Za-z0-9_]{1,32}$/;
 const UUID_PATTERN = /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i;
@@ -106,6 +121,9 @@ export interface QuerySearchProps {
   showSubmit?: boolean;
   className?: string;
   placeholder?: string;
+  ariaLabel?: string;
+  /** Renders a platform-aware badge for the focus shortcut in an empty field. */
+  shortcutHint?: boolean;
   autoFocus?: boolean;
   /**
    * Notification hook for callers that mirror the lookup error elsewhere.
@@ -119,6 +137,8 @@ export default function QuerySearch({
   showSubmit = false,
   className,
   placeholder = QUERY_SEARCH_PLACEHOLDER,
+  ariaLabel = QUERY_SEARCH_PLACEHOLDER,
+  shortcutHint = false,
   autoFocus,
   setQueryError,
   ref,
@@ -131,6 +151,11 @@ export default function QuerySearch({
   const [serverPopoverOpen, setServerPopoverOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const [history, setHistory] = useLocalStorage<HistoryEntry[]>("search-history", []);
+  const shortcutLabel = useSyncExternalStore(
+    subscribeToNothing,
+    () => (shortcutHint ? detectShortcutLabel() : null),
+    () => null
+  );
   const inputRef = useRef<HTMLInputElement | null>(null);
   const errorId = useId();
   const listboxId = useId();
@@ -242,6 +267,25 @@ export default function QuerySearch({
     };
     window.addEventListener("keydown", handleShortcut);
     return () => window.removeEventListener("keydown", handleShortcut);
+  }, []);
+
+  useEffect(() => {
+    const handleGlobalKeyDown = (event: KeyboardEvent) => {
+      if (event.altKey) {
+        return;
+      }
+      if (event.key.toLowerCase() === "k" && (event.metaKey || event.ctrlKey)) {
+        event.preventDefault();
+        inputRef.current?.focus();
+        return;
+      }
+      const input = inputRef.current;
+      if (event.key === "Escape" && input && document.activeElement === input) {
+        input.blur();
+      }
+    };
+    window.addEventListener("keydown", handleGlobalKeyDown);
+    return () => window.removeEventListener("keydown", handleGlobalKeyDown);
   }, []);
 
   useEffect(() => {
@@ -463,6 +507,7 @@ export default function QuerySearch({
                     }
                     aria-busy={isSearching}
                     placeholder={placeholder}
+                    aria-label={ariaLabel}
                     className="text-base md:text-sm"
                     aria-invalid={!!inlineError}
                     aria-describedby={inlineError ? errorId : undefined}
@@ -489,23 +534,31 @@ export default function QuerySearch({
               </InputGroupAddon>
 
               <InputGroupAddon align="inline-end" className="min-w-9">
-                <InputGroupButton
-                  type="button"
-                  size="icon-xs"
-                  variant="ghost"
-                  aria-label="Clear search"
-                  disabled={isLookupLoading}
-                  className={cn(queryValue.length === 0 && "pointer-events-none invisible")}
-                  onClick={() => {
-                    setActiveIndex(-1);
-                    form.setValue("query", "");
-                    form.clearErrors("query");
-                    clearError();
-                    inputRef.current?.focus();
-                  }}
-                >
-                  <X className="size-4" />
-                </InputGroupButton>
+                {queryValue.length > 0 ? (
+                  <InputGroupButton
+                    type="button"
+                    size="icon-xs"
+                    variant="ghost"
+                    aria-label="Clear search"
+                    disabled={isLookupLoading}
+                    onClick={() => {
+                      setActiveIndex(-1);
+                      form.setValue("query", "");
+                      form.clearErrors("query");
+                      clearError();
+                      inputRef.current?.focus();
+                    }}
+                  >
+                    <X className="size-4" />
+                  </InputGroupButton>
+                ) : shortcutHint && shortcutLabel ? (
+                  <kbd
+                    aria-hidden
+                    className="border-border-strong bg-control-hover text-muted-foreground hidden h-6 items-center rounded border px-1.5 font-mono text-[11px] leading-none font-medium tracking-tight sm:inline-flex"
+                  >
+                    {shortcutLabel}
+                  </kbd>
+                ) : null}
               </InputGroupAddon>
             </InputGroup>
 

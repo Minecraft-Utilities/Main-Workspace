@@ -10,9 +10,19 @@ export interface IdChipProps {
   label: string;
   value: string;
   className?: string;
+  /** Collapse the value to its first and last characters below `sm`, where a full UUID crowds the layout. */
+  shortenOnMobile?: boolean;
 }
 
-export function IdChip({ label, value, className }: IdChipProps) {
+/** First 8 and last 6 characters, enough to recognise an ID without repeating it in full. */
+function shortenValue(value: string) {
+  if (value.length <= 15) {
+    return value;
+  }
+  return `${value.slice(0, 8)}…${value.slice(-6)}`;
+}
+
+export function IdChip({ label, value, className, shortenOnMobile = false }: IdChipProps) {
   const [copied, setCopied] = useState(false);
   const resetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -49,7 +59,16 @@ export function IdChip({ label, value, className }: IdChipProps) {
         className
       )}
     >
-      <span className="min-w-0 truncate">{value}</span>
+      <span className="min-w-0 truncate" title={value}>
+        {shortenOnMobile ? (
+          <>
+            <span className="sm:hidden">{shortenValue(value)}</span>
+            <span className="hidden sm:inline">{value}</span>
+          </>
+        ) : (
+          value
+        )}
+      </span>
       {copied ? (
         <CheckIcon className="text-success size-3.5 shrink-0" aria-hidden />
       ) : (
