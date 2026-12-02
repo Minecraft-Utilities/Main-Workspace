@@ -18,7 +18,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 300;
 
 const getSkin = cache(async (query: string) => {
   if (!/^\d+$/.test(query)) {
@@ -104,6 +104,8 @@ export default async function SkinsPage({ params }: PageProps<"/skin/[query]">) 
     ]),
   ];
 
+  const { data: owners } = await mcUtilsApi.skin().owners(skin.id, { page: 1, sort: "newest" });
+
   const firstSeen = new Date(skin.firstSeen);
   const skinStats = [
     { label: "Owners", value: formatNumberWithCommas(skin.uniqueOwners ?? 0) },
@@ -151,7 +153,12 @@ export default async function SkinsPage({ params }: PageProps<"/skin/[query]">) 
           </aside>
 
           <div className="flex min-w-0 flex-1 flex-col gap-4">
-            <EntityOwners kind="skin" id={skin.id} initialTotal={skin.currentOwners ?? 0} />
+            <EntityOwners
+              kind="skin"
+              id={skin.id}
+              initialTotal={skin.currentOwners ?? 0}
+              initialData={owners ? { ...owners, page: 1 } : undefined}
+            />
           </div>
         </div>
       </div>

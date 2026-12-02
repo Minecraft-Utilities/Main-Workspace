@@ -3,13 +3,13 @@
 import { mcUtilsApi } from "@/common/mc-utils";
 import { formatDate } from "@/common/time-utils";
 import { formatNumberWithCommas } from "@/common/utils";
+import EntityOwnersPagination from "@/components/entity/entity-owners-pagination";
 import TimeAgo from "@/components/time-ago";
 import Card, { CardContent, CardHeader } from "@/components/ui/card";
-import Pagination from "@/components/ui/pagination";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { StateBlock } from "@/components/ui/state-block";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import type { OwnerSort } from "mcutils-js-api";
+import type { CapeOwnerPage, OwnerSort } from "mcutils-js-api";
 import Link from "next/link";
 import { useState } from "react";
 
@@ -24,11 +24,15 @@ const EMPTY_DESCRIPTION: Record<EntityOwnersProps["kind"], string> = {
   skin: "Nobody has been seen using this skin yet.",
 };
 
+export type OwnerPage = CapeOwnerPage & { page: number };
+
 export interface EntityOwnersProps {
   kind: "cape" | "skin";
   id: number | string;
   /** Owner count shown until the first page of owners loads. */
   initialTotal?: number;
+  /** First page of owners rendered on the server, so the list is in the HTML without JavaScript. */
+  initialData?: OwnerPage;
 }
 
 /**
@@ -37,9 +41,10 @@ export interface EntityOwnersProps {
  * Sorting and paging each fetch a page from the paginated owners endpoint, so the list
  * does not carry every owner of a large entity in the page payload.
  */
-export default function EntityOwners({ kind, id, initialTotal = 0 }: EntityOwnersProps) {
+export default function EntityOwners({ kind, id, initialTotal = 0, initialData }: EntityOwnersProps) {
   const [sort, setSort] = useState<OwnerSort>("newest");
   const [page, setPage] = useState(1);
+  const isInitialPage = page === 1 && sort === "newest";
 
   const { data, error } = useQuery({
     queryKey: [`${kind}Owners`, String(id), page, sort],
@@ -55,6 +60,7 @@ export default function EntityOwners({ kind, id, initialTotal = 0 }: EntityOwner
       return { ...result.data, page };
     },
     placeholderData: keepPreviousData,
+    initialData: isInitialPage ? initialData : undefined,
   });
 
   const totalItems = data?.totalItems ?? initialTotal;
@@ -157,10 +163,11 @@ export default function EntityOwners({ kind, id, initialTotal = 0 }: EntityOwner
           <div className="border-border border-t px-4 py-3">
             <p className="text-muted-foreground mb-2 text-center text-xs tabular-nums">{range}</p>
             {data.totalPages > 1 ? (
-              <Pagination
+              <EntityOwnersPagination
                 page={currentPage}
                 totalItems={data.totalItems}
                 itemsPerPage={data.itemsPerPage}
+                hrefForPage={targetPage => `/${kind}/${id}?page=${targetPage}&sort=${sort}`}
                 onPageChange={setPage}
               />
             ) : null}

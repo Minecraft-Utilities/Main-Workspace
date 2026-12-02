@@ -17,7 +17,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 300;
 
 const getCape = cache(async (query: string) => {
   if (!/^\d+$/.test(query)) {
@@ -104,6 +104,8 @@ export default async function CapePage({ params }: PageProps<"/cape/[query]">) {
     ]),
   ];
 
+  const { data: owners } = await mcUtilsApi.cape().owners(cape.id, { page: 1, sort: "newest" });
+
   const firstSeen = new Date(cape.firstSeen);
   const capeStats = [
     { label: "Owners", value: formatNumberWithCommas(cape.uniqueOwners ?? 0) },
@@ -149,7 +151,12 @@ export default async function CapePage({ params }: PageProps<"/cape/[query]">) {
           </aside>
 
           <div className="flex min-w-0 flex-1 flex-col gap-4">
-            <EntityOwners kind="cape" id={cape.id} initialTotal={cape.currentOwners ?? 0} />
+            <EntityOwners
+              kind="cape"
+              id={cape.id}
+              initialTotal={cape.currentOwners ?? 0}
+              initialData={owners ? { ...owners, page: 1 } : undefined}
+            />
           </div>
         </div>
       </div>

@@ -1,20 +1,39 @@
 "use client";
 
+import { formatNumberWithCommas } from "@/common/utils";
 import { websocketUrl } from "@/common/websocket-url";
 import CountUp from "react-countup";
 import useWebSocket from "react-use-websocket";
 
-export default function Statistics() {
+interface StatisticsValues {
+  playersTracked: number;
+  trackedSkins: number;
+}
+
+export interface StatisticsProps {
+  /** Counts rendered on the server so they exist before the socket connects. */
+  initialStatistics?: StatisticsValues;
+}
+
+export default function Statistics({ initialStatistics }: StatisticsProps) {
   const { lastJsonMessage } = useWebSocket(websocketUrl("ws/statistics"), {
     reconnectAttempts: 1000000000,
     reconnectInterval: 1000,
     retryOnError: true,
   });
-  const statistics = lastJsonMessage as { playersTracked: number; trackedSkins: number } | null;
+  const liveStatistics = lastJsonMessage as StatisticsValues | null;
 
   const stats = [
-    { label: "Players tracked", value: statistics?.playersTracked },
-    { label: "Skins tracked", value: statistics?.trackedSkins },
+    {
+      label: "Players tracked",
+      value: liveStatistics?.playersTracked ?? initialStatistics?.playersTracked,
+      initial: initialStatistics?.playersTracked,
+    },
+    {
+      label: "Skins tracked",
+      value: liveStatistics?.trackedSkins ?? initialStatistics?.trackedSkins,
+      initial: initialStatistics?.trackedSkins,
+    },
   ];
 
   return (
@@ -23,7 +42,13 @@ export default function Statistics() {
         <div key={stat.label} className="flex flex-col-reverse items-center gap-0.5">
           <dt className="text-muted-foreground text-[13px] font-medium">{stat.label}</dt>
           <dd className="text-foreground text-xl font-medium tabular-nums">
-            {stat.value !== undefined ? <CountUp end={stat.value} preserveValue /> : "..."}
+            {stat.value === undefined ? (
+              "..."
+            ) : liveStatistics ? (
+              <CountUp start={stat.initial ?? 0} end={stat.value} preserveValue />
+            ) : (
+              formatNumberWithCommas(stat.value)
+            )}
           </dd>
         </div>
       ))}

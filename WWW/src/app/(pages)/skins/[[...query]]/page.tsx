@@ -9,51 +9,122 @@ import Pagination from "@/components/ui/pagination";
 import { SortTabs } from "@/components/ui/sort-tabs";
 import { imageUrl, type SkinSort } from "mcutils-js-api";
 import type { Metadata } from "next";
+import { notFound, permanentRedirect } from "next/navigation";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 300;
 
-const DESCRIPTION = "Browse Minecraft player skins sorted by trending, top, or latest.";
+const SORT_SEO = {
+  TRENDING: {
+    label: "Trending",
+    description: "Browse the Minecraft skins trending with players right now, refreshed continuously.",
+  },
+  TOP: {
+    label: "Top",
+    description: "Browse the most owned Minecraft skins, ranked by how many players wear them.",
+  },
+  LATEST: {
+    label: "Latest",
+    description: "Browse the newest Minecraft skins added to MC Utils.",
+  },
+} satisfies Record<SkinSort, { label: string; description: string }>;
 
-function parseListingQuery(query: string[] | undefined) {
-  const rawFirst = query?.[0];
-  const rawSort = rawFirst?.toUpperCase();
-  const hasSort = isSkinSort(rawSort);
-  const sort = hasSort ? rawSort : "TRENDING";
-  const parsedPage = Number(hasSort ? (query!.length >= 2 ? query![1] : "1") : (rawFirst ?? "1"));
+function parsePageSegment(segment: string): number | null {
+  if (!/^\d+$/.test(segment)) {
+    return null;
+  }
 
-  return {
-    sort,
-    hasSort,
-    page: Number.isInteger(parsedPage) && parsedPage > 0 ? parsedPage : 1,
-  };
+  const page = Number(segment);
+  return Number.isSafeInteger(page) && page > 0 ? page : null;
+}
+
+/**
+ * Resolves the optional catch-all segments into a sort and a page. Anything that is not a known
+ * sort or a positive page number resolves to null so the caller can 404 instead of quietly
+ * rendering page one for a URL that does not exist.
+ */
+function parseListingQuery(query: string[] | undefined): { sort: SkinSort; page: number } | null {
+  const first = query?.[0];
+
+  if (first === undefined) {
+    return { sort: "TRENDING", page: 1 };
+  }
+
+  if (query!.length > 2) {
+    return null;
+  }
+
+  const upperFirst = first.toUpperCase();
+
+  if (isSkinSort(upperFirst)) {
+    if (query!.length === 1) {
+      return { sort: upperFirst, page: 1 };
+    }
+
+    const page = parsePageSegment(query![1]);
+    return page === null ? null : { sort: upperFirst, page };
+  }
+
+  if (query!.length === 2) {
+    return null;
+  }
+
+  const page = parsePageSegment(first);
+  return page === null ? null : { sort: "TRENDING", page };
+}
+
+/**
+ * Builds the single canonical URL for a listing, because the default sort lives at /skins and page
+ * one never carries a page segment.
+ */
+function listingPath(sort: SkinSort, page: number): string {
+  const base = sort === "TRENDING" ? "/skins" : `/skins/${sort.toLowerCase()}`;
+  return page > 1 ? `${base}/${page}` : base;
 }
 
 const sortItems = (Object.keys(SKIN_SORT_OPTIONS) as SkinSort[]).map(key => ({
   value: key,
   label: SKIN_SORT_OPTIONS[key].label,
   icon: SKIN_SORT_OPTIONS[key].icon,
-  href: `/skins/${key.toLowerCase()}`,
+  href: listingPath(key, 1),
 }));
 
 export async function generateMetadata(props: PageProps<"/skins/[[...query]]">): Promise<Metadata> {
   const { query } = await props.params;
-  const { sort, hasSort, page } = parseListingQuery(query);
-  const sortSegment = hasSort ? `/${sort.toLowerCase()}` : "";
-  const path = `/skins${sortSegment}${page > 1 ? `/${page}` : ""}`;
+  const listing = parseListingQuery(query);
 
-  return buildMetadata({ title: "Minecraft Skins", description: DESCRIPTION, path });
+  if (!listing) {
+    notFound();
+  }
+
+  const { sort, page } = listing;
+  const seo = SORT_SEO[sort];
+  const title = `${seo.label} Minecraft Skins${page > 1 ? ` - Page ${page}` : ""}`;
+  const description = page > 1 ? `${seo.description} Page ${page}.` : seo.description;
+
+  return buildMetadata({ title, description, path: listingPath(sort, page) });
 }
 
 export default async function SkinsPage({ params }: PageProps<"/skins/[[...query]]">) {
   const { query } = await params;
-  const { sort, page } = parseListingQuery(query);
+  const listing = parseListingQuery(query);
+
+  if (!listing) {
+    notFound();
+  }
+
+  const { sort, page } = listing;
+  const requestedPath = `/skins${query?.length ? `/${query.join("/")}` : ""}`;
+
+  if (requestedPath !== listingPath(sort, page)) {
+    permanentRedirect(listingPath(sort, page));
+  }
 
   const { data: skins } = await mcUtilsApi.skin().list(page, sort);
   const isEmpty = !skins || skins.items.length === 0;
 
   return (
     <PageShell>
-      <PageHeader description={DESCRIPTION}>Minecraft Skins</PageHeader>
+      <PageHeader description={SORT_SEO[sort].description}>Minecraft Skins</PageHeader>
 
       {isEmpty ? (
         <EmptyState title="No skins found" description="Try again in a moment." />
@@ -84,7 +155,7 @@ export default async function SkinsPage({ params }: PageProps<"/skins/[[...query
               page={page}
               totalItems={skins.totalItems}
               itemsPerPage={skins.itemsPerPage}
-              basePath={`/skins/${sort.toLowerCase()}`}
+              hrefForPage={targetPage => listingPath(sort, targetPage)}
             />
           </div>
         </div>

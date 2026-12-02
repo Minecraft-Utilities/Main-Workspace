@@ -14,7 +14,7 @@ import { imageUrl } from "mcutils-js-api";
 import type { Metadata } from "next";
 import Link from "next/link";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 300;
 
 const SITE_TITLE = "MC Utils: Minecraft Player & Server Lookup";
 
@@ -61,7 +61,10 @@ const jsonLd = [
 ];
 
 export default async function HomePage() {
-  const { data: trendingSkins } = await mcUtilsApi.skin().list(1, "TRENDING");
+  const [{ data: trendingSkins }, { data: statistics }] = await Promise.all([
+    mcUtilsApi.skin().list(1, "TRENDING"),
+    mcUtilsApi.statistics(),
+  ]);
 
   return (
     <>
@@ -79,7 +82,13 @@ export default async function HomePage() {
           <LandingQuerySearch />
         </header>
 
-        <Statistics />
+        <Statistics
+          initialStatistics={
+            statistics
+              ? { playersTracked: statistics.seenPlayers, trackedSkins: statistics.seenSkins }
+              : undefined
+          }
+        />
 
         <ToolCards />
 

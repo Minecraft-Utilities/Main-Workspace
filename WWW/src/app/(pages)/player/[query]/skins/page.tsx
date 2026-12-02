@@ -9,6 +9,7 @@ import { SortTabs } from "@/components/ui/sort-tabs";
 import { StateBlock } from "@/components/ui/state-block";
 import { imageUrl } from "mcutils-js-api";
 import type { Metadata } from "next";
+import { permanentRedirect } from "next/navigation";
 import { cache } from "react";
 
 export const revalidate = 300;
@@ -25,6 +26,8 @@ const getPlayer = cache(async (query: string) => {
 
 export async function generateMetadata(props: PageProps<"/player/[query]/skins">): Promise<Metadata> {
   const { query } = await props.params;
+  const { order: rawOrder } = await props.searchParams;
+  const isOldest = rawOrder === "oldest";
   const { player } = await getPlayer(query);
 
   if (!player) {
@@ -37,9 +40,9 @@ export async function generateMetadata(props: PageProps<"/player/[query]/skins">
   }
 
   return buildMetadata({
-    title: `${player.username}: Skin History`,
-    description: `Every Minecraft skin ${player.username} has worn, newest first.`,
-    path: `/player/${player.uniqueId}/skins`,
+    title: `${player.username}: Skin History${isOldest ? " (Oldest First)" : ""}`,
+    description: `Every Minecraft skin ${player.username} has worn, ${isOldest ? "oldest first" : "newest first"}.`,
+    path: `/player/${player.uniqueId}/skins${isOldest ? "?order=oldest" : ""}`,
   });
 }
 
@@ -73,6 +76,10 @@ export default async function PlayerSkinsPage({
     (a, b) => direction * (new Date(a.firstSeen).getTime() - new Date(b.firstSeen).getTime())
   );
   const basePath = `/player/${player.uniqueId}/skins`;
+
+  if (rawOrder !== undefined && rawOrder !== "oldest") {
+    permanentRedirect(basePath);
+  }
 
   return (
     <PageShell

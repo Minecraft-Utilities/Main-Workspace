@@ -2,6 +2,7 @@ import { BreakableText } from "@/components/breakable-text";
 import { EntityHeader } from "@/components/ui/entity-header";
 import { Globe } from "lucide-react";
 import type { IpLookup } from "mcutils-js-api";
+import Image from "next/image";
 import { IpLocalTime } from "./ip-local-time";
 
 export default function IpHeader({ lookup }: { lookup: IpLookup }) {
@@ -13,11 +14,15 @@ export default function IpHeader({ lookup }: { lookup: IpLookup }) {
     <EntityHeader
       media={
         location?.flagUrl ? (
-          <img
-            src={location.flagUrl.replace("/w20/", "/w160/")}
-            alt={`Flag of ${location.country}`}
-            className="size-full object-contain p-1"
-          />
+          <span className="relative size-full">
+            <Image
+              src={location.flagUrl.replace("/w20/", "/w160/")}
+              alt={`Flag of ${location.country}`}
+              fill
+              sizes="80px"
+              className="object-contain p-1"
+            />
+          </span>
         ) : (
           <Globe className="text-text-faint size-6 sm:size-8" aria-hidden />
         )

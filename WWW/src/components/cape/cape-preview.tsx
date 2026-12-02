@@ -1,6 +1,7 @@
 import { capeRenderUrl } from "@/common/mc-utils";
 import { DownloadIcon } from "lucide-react";
 import type { Cape } from "mcutils-js-api";
+import Image from "next/image";
 import Card from "../ui/card";
 import DownloadFileButton from "../ui/download-file-button";
 
@@ -16,10 +17,13 @@ export default function CapePreview({ cape }: CapePreviewProps) {
 		<>
 			<Card className="w-full overflow-hidden p-0">
 				<div className="bg-stage relative flex min-h-105 items-center justify-center bg-[radial-gradient(circle_at_50%_42%,var(--stage-highlight),var(--stage)_72%)] p-4">
-					<img
+					<Image
 						src={capeRenderUrl(cape.id)}
 						alt={`${capeName} render`}
-						className="pixelated h-96 max-w-full object-contain"
+						width={452}
+						height={768}
+						unoptimized
+						className="pixelated h-96 w-auto max-w-full object-contain"
 					/>
 				</div>
 			</Card>
@@ -38,10 +42,13 @@ export default function CapePreview({ cape }: CapePreviewProps) {
 					</DownloadFileButton>
 				</div>
 				<div className="bg-stage border-border flex items-center justify-center overflow-hidden rounded-md border p-2">
-					<img
+					<Image
 						src={cape.textureUrl}
 						alt={`${capeName} texture`}
-						className="pixelated max-h-40 w-full object-contain"
+						width={64}
+						height={32}
+						unoptimized
+						className="pixelated h-auto max-h-40 w-full object-contain"
 					/>
 				</div>
 				<p className="text-muted-foreground truncate font-mono text-[11px] leading-4" title={textureFilename}>

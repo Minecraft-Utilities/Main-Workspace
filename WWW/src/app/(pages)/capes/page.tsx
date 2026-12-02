@@ -6,7 +6,7 @@ import { PageHeader, PageShell } from "@/components/page-shell";
 import { MediaGrid } from "@/components/ui/media-grid";
 import type { Metadata } from "next";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 300;
 
 const DESCRIPTION = "Browse every known cape in Minecraft and the players who own it.";
 

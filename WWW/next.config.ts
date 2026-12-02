@@ -9,8 +9,17 @@ const nextConfig: NextConfig = {
     optimizePackageImports: ["lucide-react", "@radix-ui/react-icons", "@radix-ui/react-popper"],
   },
   images: {
-    unoptimized: true,
     remotePatterns: [
+      {
+        protocol: "https",
+        hostname: "mc.fascinated.cc",
+        pathname: "/api/**",
+      },
+      {
+        protocol: "https",
+        hostname: "flagcdn.com",
+        pathname: "/w160/**",
+      },
       {
         protocol: "https",
         hostname: "raw.githubusercontent.com",

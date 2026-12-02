@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { StateBlock } from "@/components/ui/state-block";
 import { Metadata } from "next";
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { cache } from "react";
 
 export const revalidate = 300;
@@ -36,11 +37,13 @@ export async function generateMetadata(props: PageProps<"/player/[query]">): Pro
   const { player, error } = await getPlayer(query);
 
   if (!player) {
+    if (isUnknownPlayer(error)) {
+      notFound();
+    }
+
     return buildMetadata({
-      title: isUnknownPlayer(error) ? `${decodeURIComponent(query)}: Player Not Found` : "Player unavailable",
-      description: isUnknownPlayer(error)
-        ? "No Minecraft player matches this username or UUID. Search for another player on MC Utils."
-        : "This Minecraft player profile is temporarily unavailable. Try again in a moment.",
+      title: "Player unavailable",
+      description: "This Minecraft player profile is temporarily unavailable. Try again in a moment.",
       path: `/player/${query}`,
       noindex: true,
     });
@@ -65,29 +68,18 @@ export async function generateMetadata(props: PageProps<"/player/[query]">): Pro
 export default async function PlayerPage({ params }: PageProps<"/player/[query]">) {
   const { query } = await params;
   const { player, error } = await getPlayer(query);
-  const name = decodeURIComponent(query);
 
   if (!player) {
-    const unknown = isUnknownPlayer(error);
+    if (isUnknownPlayer(error)) {
+      notFound();
+    }
 
     return (
       <PageShell>
         <StateBlock
-          variant={unknown ? "not-found" : "error"}
-          title={
-            unknown ? (
-              <>
-                No player called <b className="font-semibold">{name}</b>
-              </>
-            ) : (
-              "Player unavailable"
-            )
-          }
-          description={
-            unknown
-              ? "Check the spelling, or paste the player's UUID instead."
-              : "This profile could not be loaded. Try again in a moment."
-          }
+          variant="error"
+          title="Player unavailable"
+          description="This profile could not be loaded. Try again in a moment."
           action={
             <Button asChild variant="secondary">
               <Link href="/">Look up another player</Link>

@@ -15,7 +15,7 @@ import { getIp } from "./data";
 
 const isMissing = (error: ErrorResponse | undefined) => isNotFoundError(error) || error?.code === 400;
 
-export const dynamic = "force-dynamic";
+export const revalidate = 300;
 
 export async function generateMetadata(props: PageProps<"/ip/[query]">): Promise<Metadata> {
   const { query } = await props.params;

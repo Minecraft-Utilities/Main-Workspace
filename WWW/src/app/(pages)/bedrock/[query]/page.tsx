@@ -13,6 +13,7 @@ import { StateBlock } from "@/components/ui/state-block";
 import { UserRound } from "lucide-react";
 import { Metadata } from "next";
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { cache } from "react";
 
 export const revalidate = 300;
@@ -26,22 +27,18 @@ function isUnknownBedrockPlayer(error: Awaited<ReturnType<typeof getBedrockPlaye
   return isNotFoundError(error) || error?.code === 400;
 }
 
-function displayName(query: string) {
-  return decodeURIComponent(query).replace(/^\./, "");
-}
-
 export async function generateMetadata(props: PageProps<"/bedrock/[query]">): Promise<Metadata> {
   const { query } = await props.params;
   const { player, error } = await getBedrockPlayer(query);
 
   if (!player) {
-    const unknown = isUnknownBedrockPlayer(error);
+    if (isUnknownBedrockPlayer(error)) {
+      notFound();
+    }
 
     return buildMetadata({
-      title: unknown ? `${displayName(query)}: Bedrock Player Not Found` : "Bedrock player unavailable",
-      description: unknown
-        ? "No Minecraft Bedrock player matches this gamertag or Floodgate UUID. Search for another player on MC Utils."
-        : "This Minecraft Bedrock player profile is temporarily unavailable. Try again in a moment.",
+      title: "Bedrock player unavailable",
+      description: "This Minecraft Bedrock player profile is temporarily unavailable. Try again in a moment.",
       path: `/bedrock/${query}`,
       noindex: true,
     });
@@ -70,44 +67,22 @@ export async function generateMetadata(props: PageProps<"/bedrock/[query]">): Pr
 export default async function BedrockPlayerPage({ params }: PageProps<"/bedrock/[query]">) {
   const { query } = await params;
   const { player, error } = await getBedrockPlayer(query);
-  const name = displayName(query);
 
   if (!player) {
-    const unknown = isUnknownBedrockPlayer(error);
+    if (isUnknownBedrockPlayer(error)) {
+      notFound();
+    }
 
     return (
       <PageShell>
         <StateBlock
-          variant={unknown ? "not-found" : "error"}
-          title={
-            unknown ? (
-              <>
-                No Bedrock player called <b className="font-semibold">{name}</b>
-              </>
-            ) : (
-              "Player unavailable"
-            )
-          }
-          description={
-            unknown
-              ? "Only players who have joined a Geyser-enabled server can be found. Check the spelling, or look for a Java player instead."
-              : "This profile could not be loaded. Try again in a moment."
-          }
+          variant="error"
+          title="Player unavailable"
+          description="This profile could not be loaded. Try again in a moment."
           action={
-            unknown ? (
-              <div className="flex flex-wrap items-center justify-center gap-2">
-                <Button asChild>
-                  <Link href="/">Look up another player</Link>
-                </Button>
-                <Button asChild variant="secondary">
-                  <Link href={`/player/${encodeURIComponent(name)}`}>Try as Java player</Link>
-                </Button>
-              </div>
-            ) : (
-              <Button asChild variant="secondary">
-                <Link href="/">Look up another player</Link>
-              </Button>
-            )
+            <Button asChild variant="secondary">
+              <Link href="/">Look up another player</Link>
+            </Button>
           }
         />
       </PageShell>

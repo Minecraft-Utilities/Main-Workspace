@@ -14,7 +14,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getServer } from "./data";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 300;
 
 export async function generateMetadata(props: PageProps<"/server/[platform]/[hostname]">): Promise<Metadata> {
   const { platform, hostname } = await props.params;

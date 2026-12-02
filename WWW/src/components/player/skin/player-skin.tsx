@@ -6,7 +6,6 @@ import { useSelectedCape } from "@/components/provider/selected-cape-provider";
 import { useSelectedSkin } from "@/components/provider/selected-skin-provider";
 import { Skin3DSettingsProvider } from "@/components/provider/skin-3d-settings-provider";
 import SimpleTooltip from "@/components/simple-tooltip";
-import Skeleton from "@/components/skeleton/ui/skeleton";
 import Card, { CardContent, CardHeader } from "@/components/ui/card";
 import DownloadFileButton from "@/components/ui/download-file-button";
 import { DownloadIcon } from "lucide-react";
@@ -117,6 +116,7 @@ export default function PlayerSkin({ player }: PlayerSkinProps) {
                         alt={`${player.username} skin - ${SKIN_PART_LABELS[part] ?? part}`}
                         width={56}
                         height={56}
+                        unoptimized
                         className="pixelated h-full w-full object-contain object-center p-1.5"
                       />
                     </SkinSelectionButton>
@@ -142,25 +142,14 @@ export default function PlayerSkin({ player }: PlayerSkinProps) {
 }
 
 function SkinPreviewImage({ src, alt }: { src: string; alt: string }) {
-  const [loaded, setLoaded] = useState(false);
-
   return (
-    <>
-      {!loaded && <Skeleton className="absolute inset-0 rounded-none" />}
-      <Image
-        src={src}
-        alt={alt}
-        width={256}
-        height={256}
-        loading="eager"
-        onLoad={() => setLoaded(true)}
-        style={{ width: "auto", height: "auto" }}
-        className={cn(
-          "pixelated relative max-h-full max-w-full object-contain transition-opacity duration-300",
-          loaded ? "opacity-100" : "opacity-0"
-        )}
-      />
-    </>
+    <Image
+      src={src}
+      alt={alt}
+      fill
+      unoptimized
+      className="pixelated object-contain"
+    />
   );
 }
 

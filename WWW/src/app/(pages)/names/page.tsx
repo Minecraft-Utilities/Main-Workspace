@@ -6,7 +6,7 @@ import NameChanges from "@/components/names/name-changes";
 import { PageShell, PageTitle } from "@/components/page-shell";
 import type { Metadata } from "next";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 300;
 
 const DESCRIPTION = "Recent Minecraft username changes across all players tracked by MC Utils.";
 

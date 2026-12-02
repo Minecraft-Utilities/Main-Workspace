@@ -18,8 +18,7 @@ export default function Background({ url = DEFAULT_BACKGROUND }: BackgroundProps
         src={url}
         alt=""
         fill
-        sizes="100vw"
-        priority
+        sizes="(min-width: 768px) 1080px, 640px"
         className="scale-105 object-cover object-top opacity-35 blur-[8px]"
       />
     </div>

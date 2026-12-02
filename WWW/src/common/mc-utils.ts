@@ -2,16 +2,27 @@ import type { ErrorResponse } from "mcutils-js-api";
 import { McUtils } from "mcutils-js-api";
 import { env } from "./env";
 
-export const mcUtilsApi = new McUtils({ endpoint: env.NEXT_PUBLIC_API_URL });
+/** Seconds Next.js keeps an API response before fetching it again. */
+const API_REVALIDATE_SECONDS = 300;
+
+const CACHED_FETCH_OPTIONS = { next: { revalidate: API_REVALIDATE_SECONDS } } satisfies RequestInit;
 
 /**
- * Client whose API responses are cached for a revalidation window, for pages that would otherwise
- * hit the API on every request. Next.js keeps dynamic-param routes dynamic when they have no
- * static params, so caching the request is what bounds the upstream load.
+ * API client. Next.js caches server-side responses for a revalidation window, so crawler traffic
+ * against dynamic-param routes reuses the last response instead of hitting the API per request.
+ * The `next` option is ignored by browser fetches, which stay uncached.
+ */
+export const mcUtilsApi = new McUtils({
+  endpoint: env.NEXT_PUBLIC_API_URL,
+  fetchOptions: CACHED_FETCH_OPTIONS,
+});
+
+/**
+ * Same cached client under a name that makes the caching explicit at call sites.
  */
 export const mcUtilsCachedApi = new McUtils({
   endpoint: env.NEXT_PUBLIC_API_URL,
-  fetchOptions: { next: { revalidate: 300 } },
+  fetchOptions: CACHED_FETCH_OPTIONS,
 });
 
 const CAPE_PREVIEW_SKIN_ID = "1a4af718455d4aab528e7a61f86fa25e6a369d1768dcb13f7df319a713eb810b";
