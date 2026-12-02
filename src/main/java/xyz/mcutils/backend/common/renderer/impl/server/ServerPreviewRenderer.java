@@ -4,6 +4,7 @@ import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import lombok.extern.slf4j.Slf4j;
 import xyz.mcutils.backend.Main;
+import xyz.mcutils.backend.common.ETags;
 import xyz.mcutils.backend.common.Fonts;
 import xyz.mcutils.backend.common.GraphicsUtils;
 import xyz.mcutils.backend.common.ImageUtils;
@@ -14,7 +15,6 @@ import xyz.mcutils.backend.common.renderer.RenderOptions;
 import xyz.mcutils.backend.common.renderer.Renderer;
 import xyz.mcutils.backend.model.domain.server.MinecraftServer;
 import xyz.mcutils.backend.model.domain.server.Players;
-import xyz.mcutils.backend.model.domain.server.java.JavaMinecraftServer;
 import xyz.mcutils.backend.service.ServerService;
 
 import javax.imageio.ImageIO;
@@ -74,6 +74,20 @@ public class ServerPreviewRenderer extends Renderer<MinecraftServer> {
             return canonical;
         }
         return ImageUtils.resize(ImageUtils.toIntArgb(canonical), (double) size / canonical.getWidth());
+    }
+
+    /**
+     * Builds the ETag of a preview. It must list every input {@link #renderCanonical(MinecraftServer)}
+     * reads, plus the requested size, or changed artwork would keep its previous ETag.
+     *
+     * @param server        the server to build the ETag for
+     * @param faviconBase64 the base64 icon the server is drawn with
+     * @param size          the requested preview width
+     * @return the quoted strong ETag
+     */
+    public String etag(MinecraftServer server, String faviconBase64, int size) {
+        return ETags.of(server.getHostname(), server.getPort(), server.getMotd().raw(),
+                server.getPlayers().online(), server.getPlayers().max(), faviconBase64, size);
     }
 
     /**
@@ -215,16 +229,7 @@ public class ServerPreviewRenderer extends Renderer<MinecraftServer> {
      * @return the server favicon
      */
     public BufferedImage getServerFavicon(MinecraftServer server) {
-        String favicon = null;
-
-        if (server instanceof JavaMinecraftServer javaServer && javaServer.getFavicon() != null) {
-            favicon = javaServer.getFavicon().getBase64();
-        }
-
-        if (favicon == null) {
-            favicon = ServerService.DEFAULT_SERVER_ICON;
-        }
         // Favicons repeat across every render of the same server; decoding is the expensive part.
-        return FAVICON_CACHE.get(favicon, ImageUtils::base64ToImage);
+        return FAVICON_CACHE.get(ServerService.faviconBase64(server), ImageUtils::base64ToImage);
     }
 }

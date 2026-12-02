@@ -1,6 +1,7 @@
 package xyz.mcutils.backend.config;
 
 import jakarta.annotation.PostConstruct;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.Getter;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
@@ -10,6 +11,7 @@ import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
+import org.springframework.web.filter.ShallowEtagHeaderFilter;
 import org.springframework.web.servlet.config.annotation.CorsRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 import xyz.mcutils.backend.filter.MetricsAuthFilter;
@@ -50,6 +52,24 @@ public class AppConfig {
         bean.addUrlPatterns("/metrics");
         bean.setOrder(0); // Run before other filters
         bean.setName("metricsAuthFilter");
+        return bean;
+    }
+
+    @Bean
+    public FilterRegistrationBean<ShallowEtagHeaderFilter> etagFilter() {
+        ShallowEtagHeaderFilter filter = new ShallowEtagHeaderFilter() {
+            @Override
+            protected boolean shouldNotFilter(HttpServletRequest request) {
+                String path = request.getRequestURI();
+                // Image handlers set their own ETag, so buffering their bytes here buys nothing.
+                return "/metrics".equals(path) || "/health".equals(path) || path.endsWith(".png");
+            }
+        };
+        filter.setWriteWeakETag(true);
+        FilterRegistrationBean<ShallowEtagHeaderFilter> bean = new FilterRegistrationBean<>(filter);
+        bean.addUrlPatterns("/*");
+        bean.setOrder(1);
+        bean.setName("etagFilter");
         return bean;
     }
 

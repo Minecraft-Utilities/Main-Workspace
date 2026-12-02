@@ -1,7 +1,9 @@
 package xyz.mcutils.backend.exception;
 
+import jakarta.servlet.http.HttpServletResponse;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -27,13 +29,15 @@ public final class ExceptionControllerAdvice {
      * Return 503 so clients can retry; log at WARN since this is an expected condition under load.
      */
     @ExceptionHandler(AsyncRequestTimeoutException.class)
-    public ResponseEntity<ErrorResponse> handleAsyncRequestTimeout(AsyncRequestTimeoutException ex) {
+    public ResponseEntity<ErrorResponse> handleAsyncRequestTimeout(AsyncRequestTimeoutException ex, HttpServletResponse response) {
+        stripEtag(response);
         log.warn("Async request timed out: {}", ex.getMessage());
         return new ResponseEntity<>(new ErrorResponse(HttpStatus.SERVICE_UNAVAILABLE, "Request timed out. Please try again."), HttpStatus.SERVICE_UNAVAILABLE);
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
-    public ResponseEntity<ErrorResponse> handleValidation(MethodArgumentNotValidException ex) {
+    public ResponseEntity<ErrorResponse> handleValidation(MethodArgumentNotValidException ex, HttpServletResponse response) {
+        stripEtag(response);
         String message = ex.getBindingResult().getFieldErrors().stream()
                 .map(fieldError -> fieldError.getDefaultMessage())
                 .filter(value -> value != null && !value.isBlank())
@@ -43,7 +47,8 @@ public final class ExceptionControllerAdvice {
     }
 
     @ExceptionHandler(Exception.class)
-    public ResponseEntity<?> handleException(@NonNull Exception ex) {
+    public ResponseEntity<?> handleException(@NonNull Exception ex, HttpServletResponse response) {
+        stripEtag(response);
         HttpStatus status = null; // Get the HTTP status
         if (ex instanceof NoResourceFoundException) { // Not found
             status = HttpStatus.NOT_FOUND;
@@ -66,5 +71,14 @@ public final class ExceptionControllerAdvice {
             status = HttpStatus.INTERNAL_SERVER_ERROR;
         }
         return new ResponseEntity<>(new ErrorResponse(status, message), status);
+    }
+
+    /**
+     * Rendering validates its deterministic inputs before checking conditionals, but work done afterwards can
+     * still fail. A 200 response's ETag must not survive onto the error, or a client retrying with
+     * If-None-Match would be answered 304 instead of seeing the error.
+     */
+    private static void stripEtag(HttpServletResponse response) {
+        response.setHeader(HttpHeaders.ETAG, null);
     }
 }

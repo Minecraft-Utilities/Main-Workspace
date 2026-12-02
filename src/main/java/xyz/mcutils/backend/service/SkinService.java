@@ -12,6 +12,7 @@ import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import xyz.mcutils.backend.Constants;
 import xyz.mcutils.backend.Main;
 import xyz.mcutils.backend.common.*;
 import xyz.mcutils.backend.common.renderer.RenderOptions;
@@ -325,17 +326,16 @@ public class SkinService {
     }
 
     /**
-     * Renders a skin part, optionally with a cape.
-     * Canonical image is stored at max size; smaller requested sizes are produced by downscaling.
-     * Cape rendering is only supported for {@code FULLBODY_ISO_FRONT} and {@code FULLBODY_ISO_BACK} parts.
+     * Validates the deterministic inputs of a skin render, before any work is done. Callers that honour
+     * conditional requests must run this first, or an error response can carry the image's ETag and be
+     * answered with a 304 on retry.
      *
      * @param skin     the skin to render
      * @param typeName the name of the part
-     * @param options  render options (overlay flag and optional cape)
-     * @param size     the output size (height; width derived per type)
-     * @return the rendered image as PNG bytes
+     * @param size     the output size (height; width derived per part)
+     * @return the parsed part
      */
-    public byte[] renderSkin(Skin skin, String typeName, RenderOptions options, int size) {
+    public Skin.SkinPart validateRenderRequest(Skin skin, String typeName, int size) {
         if (!renderingEnabled) {
             throw new BadRequestException("Skin rendering is currently disabled");
         }
@@ -347,8 +347,24 @@ public class SkinService {
         if (part == null || !skin.supportsPart(part)) {
             throw new BadRequestException("Invalid or unsupported skin part: '%s'".formatted(typeName));
         }
+        return part;
+    }
 
-        String baseKey = "%s-%s-%s".formatted(skin.getTextureId(), part.name(), options.renderOverlays());
+    /**
+     * Renders a skin part, optionally with a cape.
+     * Canonical image is stored at max size; smaller requested sizes are produced by downscaling.
+     * Cape rendering is only supported for {@code FULLBODY_ISO_FRONT} and {@code FULLBODY_ISO_BACK} parts.
+     *
+     * @param skin     the skin to render
+     * @param typeName the name of the part
+     * @param options  render options (overlay flag and optional cape)
+     * @param size     the output size (height; width derived per type)
+     * @return the rendered image as PNG bytes
+     */
+    public byte[] renderSkin(Skin skin, String typeName, RenderOptions options, int size) {
+        Skin.SkinPart part = validateRenderRequest(skin, typeName, size);
+
+        String baseKey = "%s-%s-%s-%s".formatted(Constants.RENDERER_VERSION, skin.getTextureId(), part.name(), options.renderOverlays());
         String sizeKey = options.cape() != null ? baseKey + "-" + options.cape().getTextureId() + "-" + size : baseKey + "-" + size;
         byte[] cached = cacheEnabled ? this.renderedSkinCache.getIfPresent(sizeKey) : null;
         if (cached != null) {

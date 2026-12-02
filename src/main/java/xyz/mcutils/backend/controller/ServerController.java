@@ -8,6 +8,11 @@ import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.context.request.WebRequest;
+import xyz.mcutils.backend.common.ConditionalResponses;
+import xyz.mcutils.backend.common.ETags;
+import xyz.mcutils.backend.common.renderer.impl.server.ServerPreviewRenderer;
+import xyz.mcutils.backend.model.domain.server.MinecraftServer;
 import xyz.mcutils.backend.model.domain.server.Platform;
 import xyz.mcutils.backend.model.domain.serverregistry.ServerRegistryEntry;
 import xyz.mcutils.backend.model.dto.response.ServerBlockedResponse;
@@ -16,6 +21,7 @@ import xyz.mcutils.backend.service.MojangService;
 import xyz.mcutils.backend.service.ServerRegistryService;
 import xyz.mcutils.backend.service.ServerService;
 
+import java.util.Base64;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
@@ -48,16 +54,31 @@ public class ServerController {
     }
 
     @GetMapping(value = "/{hostname}/icon.png", produces = MediaType.IMAGE_PNG_VALUE)
-    public ResponseEntity<byte[]> getServerIcon(@Parameter(description = "The hostname and port of the server", example = "aetheria.cc") @PathVariable String hostname) {
-        byte[] favicon = serverService.getServerFavicon(hostname);
-        return ResponseEntity.ok().cacheControl(CacheControl.maxAge(6, TimeUnit.HOURS).cachePublic()).contentType(MediaType.IMAGE_PNG).body(favicon);
+    public ResponseEntity<byte[]> getServerIcon(@Parameter(description = "The hostname and port of the server", example = "aetheria.cc") @PathVariable String hostname, WebRequest webRequest) {
+        String faviconBase64 = serverService.getServerFaviconBase64(hostname);
+        String etag = ETags.of(faviconBase64);
+        CacheControl cacheControl = CacheControl.maxAge(6, TimeUnit.HOURS).cachePublic();
+        ResponseEntity<byte[]> notModified = ConditionalResponses.notModified(webRequest, etag, cacheControl);
+        if (notModified != null) {
+            return notModified;
+        }
+        byte[] favicon = Base64.getDecoder().decode(faviconBase64);
+        return ResponseEntity.ok().eTag(etag).cacheControl(cacheControl).contentType(MediaType.IMAGE_PNG).body(favicon);
     }
 
     @GetMapping(value = "/{platform}/{hostname}/preview.png", produces = MediaType.IMAGE_PNG_VALUE)
-    public ResponseEntity<byte[]> getServerPreview(@Parameter(description = "The platform of the server", schema = @Schema(implementation = Platform.class)) @PathVariable String platform, @Parameter(description = "The hostname and port of the server", example = "aetheria.cc") @PathVariable String hostname, @Parameter(description = "The size of the image", example = "768") @RequestParam(required = false, defaultValue = "768") int size) {
-        CachedMinecraftServer server = serverService.getServer(platform, hostname);
-        byte[] preview = serverService.getServerPreview(server, platform, size);
-        return ResponseEntity.ok().cacheControl(CacheControl.maxAge(6, TimeUnit.HOURS).cachePublic()).contentType(MediaType.IMAGE_PNG).body(preview);
+    public ResponseEntity<byte[]> getServerPreview(@Parameter(description = "The platform of the server", schema = @Schema(implementation = Platform.class)) @PathVariable String platform, @Parameter(description = "The hostname and port of the server", example = "aetheria.cc") @PathVariable String hostname, @Parameter(description = "The size of the image", example = "768") @RequestParam(required = false, defaultValue = "768") int size, WebRequest webRequest) {
+        serverService.validatePreviewRequest(size);
+        CachedMinecraftServer cachedServer = serverService.getServer(platform, hostname);
+        MinecraftServer server = cachedServer.getServer();
+        String etag = ServerPreviewRenderer.INSTANCE.etag(server, ServerService.faviconBase64(server), size);
+        CacheControl cacheControl = CacheControl.maxAge(6, TimeUnit.HOURS).cachePublic();
+        ResponseEntity<byte[]> notModified = ConditionalResponses.notModified(webRequest, etag, cacheControl);
+        if (notModified != null) {
+            return notModified;
+        }
+        byte[] preview = serverService.getServerPreview(cachedServer, platform, size);
+        return ResponseEntity.ok().eTag(etag).cacheControl(cacheControl).contentType(MediaType.IMAGE_PNG).body(preview);
     }
 
     @GetMapping(value = "/blocked/{hostname}", produces = MediaType.APPLICATION_JSON_VALUE)

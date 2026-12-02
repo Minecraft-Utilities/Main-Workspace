@@ -1,5 +1,6 @@
 package xyz.mcutils.backend.common.redis;
 
+import xyz.mcutils.backend.Constants;
 import xyz.mcutils.backend.model.domain.server.Platform;
 
 import java.util.Locale;
@@ -15,7 +16,7 @@ public final class ServerCacheKeys {
     }
 
     public static String preview(Platform platform, String hostname, int port) {
-        return "serverPreview:" + identity(platform, hostname, port);
+        return "serverPreview:" + Constants.RENDERER_VERSION + ":" + identity(platform, hostname, port);
     }
 
     private static String identity(Platform platform, String hostname, int port) {

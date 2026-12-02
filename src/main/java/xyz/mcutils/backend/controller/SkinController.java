@@ -13,6 +13,9 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.context.request.WebRequest;
+import xyz.mcutils.backend.common.ConditionalResponses;
+import xyz.mcutils.backend.common.ETags;
 import xyz.mcutils.backend.common.EnumUtils;
 import xyz.mcutils.backend.common.Pagination;
 import xyz.mcutils.backend.common.renderer.RenderOptions;
@@ -67,21 +70,35 @@ public class SkinController {
     }
 
     @GetMapping(value = "/{query}/texture.png", produces = MediaType.IMAGE_PNG_VALUE)
-    public ResponseEntity<byte[]> getPlayerSkinTexture(@Parameter(description = "The UUID or Username of the player or the skin's texture id", example = "ImFascinated") @PathVariable String query, @Parameter(description = "Whether to upgrade the skin to the modern format", example = "true") @RequestParam(required = false, defaultValue = "true") boolean upgrade) {
+    public ResponseEntity<byte[]> getPlayerSkinTexture(@Parameter(description = "The UUID or Username of the player or the skin's texture id", example = "ImFascinated") @PathVariable String query, @Parameter(description = "Whether to upgrade the skin to the modern format", example = "true") @RequestParam(required = false, defaultValue = "true") boolean upgrade, WebRequest webRequest) {
         Skin skin = Skin.fromRow(this.skinService.getSkinByQuery(query));
+        String etag = ETags.of(skin.getTextureId(), upgrade);
+        CacheControl cacheControl = CacheControl.maxAge(365, TimeUnit.DAYS).cachePublic();
+        ResponseEntity<byte[]> notModified = ConditionalResponses.notModified(webRequest, etag, cacheControl);
+        if (notModified != null) {
+            return notModified;
+        }
         byte[] texture = skinService.getSkinTexture(skin.getTextureId(), skin.getRawTextureUrl(), upgrade);
-        return ResponseEntity.ok().cacheControl(CacheControl.maxAge(365, TimeUnit.DAYS).cachePublic()).contentType(MediaType.IMAGE_PNG).body(texture);
+        return ResponseEntity.ok().eTag(etag).cacheControl(cacheControl).contentType(MediaType.IMAGE_PNG).body(texture);
     }
 
     @GetMapping(value = "/{query}/{type}.png", produces = MediaType.IMAGE_PNG_VALUE)
-    public ResponseEntity<byte[]> getPlayerSkin(@Parameter(description = "The UUID or Username of the player", example = "ImFascinated") @PathVariable String query, @Parameter(description = "The part of the skin", schema = @Schema(implementation = Skin.SkinPart.class)) @PathVariable String type, @Parameter(description = "The size of the image (height; width derived per part)", example = "768") @RequestParam(required = false, defaultValue = "768") int size, @Parameter(description = "Whether to render the skin overlay (skin layers)", example = "true") @RequestParam(required = false, defaultValue = "true") boolean overlays, @Parameter(description = "The texture ID of a cape to render alongside the skin (only applies to full-body isometric parts)") @RequestParam(required = false) @Nullable String capeId) {
+    public ResponseEntity<byte[]> getPlayerSkin(@Parameter(description = "The UUID or Username of the player", example = "ImFascinated") @PathVariable String query, @Parameter(description = "The part of the skin", schema = @Schema(implementation = Skin.SkinPart.class)) @PathVariable String type, @Parameter(description = "The size of the image (height; width derived per part)", example = "768") @RequestParam(required = false, defaultValue = "768") int size, @Parameter(description = "Whether to render the skin overlay (skin layers)", example = "true") @RequestParam(required = false, defaultValue = "true") boolean overlays, @Parameter(description = "The texture ID of a cape to render alongside the skin (only applies to full-body isometric parts)") @RequestParam(required = false) @Nullable String capeId, WebRequest webRequest) {
         Skin skin = Skin.fromRow(this.skinService.getSkinByQuery(query));
         VanillaCape cape = (capeId != null && !capeId.trim().isEmpty()) ? VanillaCape.fromRow(this.capeService.getCapeByQuery(capeId)) : null;
+        this.skinService.validateRenderRequest(skin, type, size);
+        String etag = ETags.of(skin.getTextureId(), skin.getModel(), type, overlays, size, cape == null ? null : cape.getTextureId());
+        CacheControl cacheControl = CacheControl.maxAge(365, TimeUnit.DAYS).cachePublic();
+        ResponseEntity<byte[]> notModified = ConditionalResponses.notModified(webRequest, etag, cacheControl);
+        if (notModified != null) {
+            return notModified;
+        }
         RenderOptions options = new RenderOptions(overlays, cape);
         byte[] bytes = skinService.renderSkin(skin, type, options, size);
 
         ResponseEntity.BodyBuilder response = ResponseEntity.ok()
-                .cacheControl(CacheControl.maxAge(365, TimeUnit.DAYS).cachePublic())
+                .eTag(etag)
+                .cacheControl(cacheControl)
                 .contentType(MediaType.IMAGE_PNG);
         Skin.SkinPart part = EnumUtils.getEnumConstant(Skin.SkinPart.class, type);
         this.skinService.findPlayerUsernameForSkinQuery(query).ifPresent(username -> {

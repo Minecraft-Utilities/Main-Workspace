@@ -10,6 +10,7 @@ import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import xyz.mcutils.backend.Constants;
 import xyz.mcutils.backend.Main;
 import xyz.mcutils.backend.common.*;
 import xyz.mcutils.backend.common.renderer.RenderOptions;
@@ -246,15 +247,17 @@ public class CapeService {
     }
 
     /**
-     * Renders a cape part at the given size.
+     * Validates the deterministic inputs of a cape render, before any work is done. Callers that honour
+     * conditional requests must run this first, or an error response can carry the image's ETag and be
+     * answered with a 304 on retry.
      *
      * @param cape     the cape to render
      * @param typeName the cape part type (e.g. FRONT)
      * @param size     the output size (height; width derived from cape aspect)
-     * @return the cached cape part (PNG bytes)
+     * @return the parsed part
      */
     @SuppressWarnings({"unchecked", "rawtypes"})
-    public byte[] renderCape(Cape<?> cape, String typeName, int size) {
+    public Enum<?> validateRenderRequest(Cape<?> cape, String typeName, int size) {
         if (!renderingEnabled) {
             throw new BadRequestException("Cape rendering is currently disabled");
         }
@@ -266,8 +269,22 @@ public class CapeService {
         if (part == null || !((Cape) cape).supportsPart(part)) {
             throw new BadRequestException("Invalid or unsupported cape part: '%s'".formatted(typeName));
         }
+        return part;
+    }
 
-        String sizeKey = "%s-%s-%s-%d".formatted(cape.getClass().getName(), cape.getTextureId(), part.name(), size);
+    /**
+     * Renders a cape part at the given size.
+     *
+     * @param cape     the cape to render
+     * @param typeName the cape part type (e.g. FRONT)
+     * @param size     the output size (height; width derived from cape aspect)
+     * @return the cached cape part (PNG bytes)
+     */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    public byte[] renderCape(Cape<?> cape, String typeName, int size) {
+        Enum<?> part = validateRenderRequest(cape, typeName, size);
+
+        String sizeKey = "%s-%s-%s-%s-%d".formatted(Constants.RENDERER_VERSION, cape.getClass().getName(), cape.getTextureId(), part.name(), size);
         byte[] cached = cacheEnabled ? this.renderedCapeCache.getIfPresent(sizeKey) : null;
         if (cached != null) {
             MetricService.getMetric(CapeRenderMetric.class).recordHit();

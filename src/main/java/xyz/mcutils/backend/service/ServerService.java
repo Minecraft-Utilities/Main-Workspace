@@ -20,7 +20,6 @@ import xyz.mcutils.backend.model.domain.IpLookup;
 import xyz.mcutils.backend.model.domain.dns.DNSRecord;
 import xyz.mcutils.backend.model.domain.dns.impl.ARecord;
 import xyz.mcutils.backend.model.domain.dns.impl.SRVRecord;
-import xyz.mcutils.backend.model.domain.server.Favicon;
 import xyz.mcutils.backend.model.domain.server.MinecraftServer;
 import xyz.mcutils.backend.model.domain.server.Platform;
 import xyz.mcutils.backend.model.domain.server.java.JavaMinecraftServer;
@@ -31,7 +30,6 @@ import java.awt.image.BufferedImage;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.util.ArrayList;
-import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -191,26 +189,48 @@ public class ServerService {
     }
 
     /**
-     * Gets the server favicon.
+     * Gets the base64 icon a server serves.
      *
      * @param hostname the hostname of the server
-     * @return the server favicon, null if not found
+     * @return the base64 icon without its data URI prefix, the default icon's when the server has none or cannot be reached
      */
-    public byte[] getServerFavicon(String hostname) {
-        String icon = null; // The server base64 icon
+    public String getServerFaviconBase64(String hostname) {
         try {
-            Favicon favicon = ((JavaMinecraftServer) getServer(Platform.JAVA.name(), hostname).getServer()).getFavicon();
-            if (favicon != null) { // Use the server's favicon
-                icon = favicon.getBase64();
-                icon = icon.substring(icon.indexOf(",") + 1); // Remove the data type from the server icon
-            }
+            return faviconBase64(getServer(Platform.JAVA.name(), hostname).getServer());
         } catch (BadRequestException | NotFoundException ignored) {
-            // Safely ignore these, we will use the default server icon
+            // An invalid or unreachable server is still served the default icon.
+            return DEFAULT_SERVER_ICON;
         }
-        if (icon == null) { // Use the default server icon
-            icon = DEFAULT_SERVER_ICON;
+    }
+
+    /**
+     * Gets the base64 icon of an already resolved server.
+     *
+     * @param server the server to get the icon of
+     * @return the base64 icon without its data URI prefix, the default icon's when the server has none
+     */
+    public static String faviconBase64(MinecraftServer server) {
+        if (server instanceof JavaMinecraftServer javaServer && javaServer.getFavicon() != null) {
+            String base64 = javaServer.getFavicon().getBase64();
+            return base64.substring(base64.indexOf(',') + 1);
         }
-        return Base64.getDecoder().decode(icon); // Return the decoded favicon
+        return DEFAULT_SERVER_ICON;
+    }
+
+    /**
+     * Validates the deterministic inputs of a server preview, before any work is done. Callers that honour
+     * conditional requests must run this first, or an error response can carry the image's ETag and be
+     * answered with a 304 on retry.
+     *
+     * @param size the requested preview width
+     */
+    public void validatePreviewRequest(int size) {
+        if (!renderingEnabled) {
+            throw new BadRequestException("Server preview rendering is currently disabled");
+        }
+        if (size < minPreviewSize || size > maxPreviewSize) {
+            throw new BadRequestException("Invalid server preview size. Must be between " + minPreviewSize + " and " + maxPreviewSize);
+        }
     }
 
     /**
@@ -222,12 +242,7 @@ public class ServerService {
      * @return the server preview
      */
     public byte[] getServerPreview(CachedMinecraftServer cachedServer, String platform, int size) {
-        if (!renderingEnabled) {
-            throw new BadRequestException("Skin rendering is currently disabled");
-        }
-        if (size < minPreviewSize || size > maxPreviewSize) {
-            throw new BadRequestException("Invalid server preview size. Must be between " + minPreviewSize + " and " + maxPreviewSize);
-        }
+        validatePreviewRequest(size);
 
         MinecraftServer server = cachedServer.getServer();
         log.debug("Getting preview for server: {}:{} (size {})", server.getHostname(), server.getPort(), size);

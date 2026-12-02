@@ -11,6 +11,9 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.context.request.WebRequest;
+import xyz.mcutils.backend.common.ConditionalResponses;
+import xyz.mcutils.backend.common.ETags;
 import xyz.mcutils.backend.common.renderer.RenderOptions;
 import xyz.mcutils.backend.model.domain.player.BedrockPlayer;
 import xyz.mcutils.backend.model.domain.skin.Skin;
@@ -44,22 +47,39 @@ public class BedrockController {
             @Parameter(description = "The gamertag or Floodgate UUID of the player", example = "Fascinated4250") @PathVariable String query,
             @Parameter(description = "The part of the skin", schema = @Schema(implementation = Skin.SkinPart.class)) @PathVariable String type,
             @Parameter(description = "The size of the image (height; width derived per part)", example = "768") @RequestParam(required = false, defaultValue = "768") int size,
-            @Parameter(description = "Whether to render the skin overlay (skin layers)", example = "true") @RequestParam(required = false, defaultValue = "true") boolean overlays) {
+            @Parameter(description = "Whether to render the skin overlay (skin layers)", example = "true") @RequestParam(required = false, defaultValue = "true") boolean overlays,
+            WebRequest webRequest) {
         Skin skin = this.bedrockPlayerService.getSkin(query);
+        this.skinService.validateRenderRequest(skin, type, size);
+        String etag = ETags.of(skin.getTextureId(), type, overlays, size);
+        CacheControl cacheControl = CacheControl.maxAge(1, TimeUnit.DAYS).cachePublic();
+        ResponseEntity<byte[]> notModified = ConditionalResponses.notModified(webRequest, etag, cacheControl);
+        if (notModified != null) {
+            return notModified;
+        }
         byte[] bytes = this.skinService.renderSkin(skin, type, new RenderOptions(overlays, null), size);
         return ResponseEntity.ok()
-                .cacheControl(CacheControl.maxAge(1, TimeUnit.DAYS).cachePublic())
+                .eTag(etag)
+                .cacheControl(cacheControl)
                 .contentType(MediaType.IMAGE_PNG)
                 .body(bytes);
     }
 
     @GetMapping(value = "/players/{query}/skin/texture.png", produces = MediaType.IMAGE_PNG_VALUE)
     public ResponseEntity<byte[]> getBedrockPlayerSkinTexture(
-            @Parameter(description = "The gamertag or Floodgate UUID of the player", example = "Fascinated4250") @PathVariable String query) {
+            @Parameter(description = "The gamertag or Floodgate UUID of the player", example = "Fascinated4250") @PathVariable String query,
+            WebRequest webRequest) {
         Skin skin = this.bedrockPlayerService.getSkin(query);
+        String etag = ETags.of(skin.getTextureId());
+        CacheControl cacheControl = CacheControl.maxAge(365, TimeUnit.DAYS).cachePublic();
+        ResponseEntity<byte[]> notModified = ConditionalResponses.notModified(webRequest, etag, cacheControl);
+        if (notModified != null) {
+            return notModified;
+        }
         byte[] texture = this.skinService.getSkinTexture(skin.getTextureId(), skin.getRawTextureUrl(), true);
         return ResponseEntity.ok()
-                .cacheControl(CacheControl.maxAge(365, TimeUnit.DAYS).cachePublic())
+                .eTag(etag)
+                .cacheControl(cacheControl)
                 .contentType(MediaType.IMAGE_PNG)
                 .body(texture);
     }
