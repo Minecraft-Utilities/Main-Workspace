@@ -569,6 +569,7 @@ export interface components {
             cape?: components["schemas"]["VanillaCape"];
             /** Format: date-time */
             firstSeen: string;
+            locatorBarColor: string;
         };
         VanillaCape: {
             /** Format: int64 */
@@ -635,6 +636,7 @@ export interface components {
             cape?: components["schemas"]["VanillaCape"];
             /** Format: date-time */
             firstSeen: string;
+            locatorBarColor: string;
             legacyAccount: boolean;
             /** Format: int64 */
             submittedUuids: number;
