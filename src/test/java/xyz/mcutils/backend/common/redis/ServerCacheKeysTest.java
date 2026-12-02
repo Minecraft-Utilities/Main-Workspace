@@ -1,6 +1,7 @@
 package xyz.mcutils.backend.common.redis;
 
 import org.junit.jupiter.api.Test;
+import xyz.mcutils.backend.Constants;
 import xyz.mcutils.backend.model.domain.server.Platform;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -25,6 +26,6 @@ class ServerCacheKeysTest {
 
     @Test
     void previewKeyUsesItsOwnNamespace() {
-        assertEquals("serverPreview:java:mc.example.net:25565", ServerCacheKeys.preview(Platform.JAVA, "Mc.Example.Net.", 25565));
+        assertEquals("serverPreview:" + Constants.RENDERER_VERSION + ":java:mc.example.net:25565", ServerCacheKeys.preview(Platform.JAVA, "Mc.Example.Net.", 25565));
     }
 }
