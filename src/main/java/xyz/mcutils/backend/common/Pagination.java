@@ -38,6 +38,10 @@ public class Pagination<T> {
         return new Page<>(fetcher.apply(new PageCallback(this.itemsPerPage, skip)), this.totalItems, this.itemsPerPage, (int) ((this.totalItems + this.itemsPerPage - 1) / this.itemsPerPage));
     }
 
+    public boolean isEmpty() {
+        return this.totalItems == 0;
+    }
+
     /**
      * Returns an empty page
      *

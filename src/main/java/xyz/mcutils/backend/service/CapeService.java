@@ -23,7 +23,10 @@ import xyz.mcutils.backend.model.domain.cape.Cape;
 import xyz.mcutils.backend.model.domain.cape.impl.VanillaCape;
 import xyz.mcutils.backend.model.persistence.postgres.CapeRow;
 import xyz.mcutils.backend.model.token.mojang.CapeTextureToken;
+import xyz.mcutils.backend.common.OwnerPages;
+import xyz.mcutils.backend.model.domain.cape.CapeOwnerEntry;
 import xyz.mcutils.backend.repository.postgres.CapeRepository;
+import xyz.mcutils.backend.repository.postgres.PlayerCapeAdoptionRepository;
 import xyz.mcutils.backend.repository.postgres.PlayerRepository;
 
 import java.io.IOException;
@@ -46,6 +49,7 @@ public class CapeService {
     private final PlayerService playerService;
     private final CapeRepository capeRepository;
     private final PlayerRepository playerRepository;
+    private final PlayerCapeAdoptionRepository playerCapeAdoptionRepository;
     private final TopCapesLeaderboard topCapesLeaderboard;
     private final WebRequest webRequest;
     private final CoalescingLoader<String, byte[]> textureLoader = new CoalescingLoader<>(Main.EXECUTOR);
@@ -73,12 +77,14 @@ public class CapeService {
 
     public CapeService(StorageService storageService, @Lazy PlayerService playerService,
                        CapeRepository capeRepository, PlayerRepository playerRepository,
+                       PlayerCapeAdoptionRepository playerCapeAdoptionRepository,
                        TopCapesLeaderboard topCapesLeaderboard, WebRequest webRequest,
                        PlatformTransactionManager transactionManager) {
         this.storageService = storageService;
         this.playerService = playerService;
         this.capeRepository = capeRepository;
         this.playerRepository = playerRepository;
+        this.playerCapeAdoptionRepository = playerCapeAdoptionRepository;
         this.topCapesLeaderboard = topCapesLeaderboard;
         this.webRequest = webRequest;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
@@ -103,6 +109,24 @@ public class CapeService {
         cape.setCurrentOwners(capeRow.getCurrentOwners());
 
         return cape;
+    }
+
+    /**
+     * Gets one page of the players that own a cape.
+     *
+     * @param query  the cape to list owners of, in any form {@link #getCapeByQuery} accepts
+     * @param page   the page to get, starting at 1
+     * @param sort   {@code newest}, {@code oldest} or {@code username}
+     * @param prefix case-insensitive username prefix to filter by, or null for all owners
+     * @return the page of owners
+     */
+    public Pagination.Page<CapeOwnerEntry> getPaginatedOwners(String query, int page, String sort, String prefix) {
+        CapeRow cape = this.getCapeByQuery(query);
+        String pattern = OwnerPages.likePattern(prefix);
+        return OwnerPages.page(this.playerCapeAdoptionRepository.countOwners(cape.getId(), pattern), page, sort,
+                pageRequest -> this.playerCapeAdoptionRepository.findOwnersNewest(cape.getId(), pattern, pageRequest),
+                pageRequest -> this.playerCapeAdoptionRepository.findOwnersOldest(cape.getId(), pattern, pageRequest),
+                pageRequest -> this.playerCapeAdoptionRepository.findOwnersByUsername(cape.getId(), pattern, pageRequest));
     }
 
     public CapeRow getCapeByQuery(String query) {

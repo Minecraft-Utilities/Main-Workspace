@@ -8,7 +8,9 @@ import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import xyz.mcutils.backend.common.Pagination;
 import xyz.mcutils.backend.model.domain.cape.Cape;
+import xyz.mcutils.backend.model.domain.cape.CapeOwnerEntry;
 import xyz.mcutils.backend.model.domain.cape.impl.VanillaCape;
 import xyz.mcutils.backend.service.CapeService;
 
@@ -34,6 +36,17 @@ public class CapeController {
     @GetMapping(value = "/{id}", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<VanillaCape> getCape(@Parameter(description = "The cape ID, texture ID, or the UUID or username of a player", example = "ImFascinated") @PathVariable String id) {
         return ResponseEntity.ok().body(this.capeService.getCape(id));
+    }
+
+    @GetMapping(value = "/{id}/owners", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<Pagination.Page<CapeOwnerEntry>> getCapeOwners(
+            @Parameter(description = "The cape ID, texture ID, or the UUID or username of a player", example = "ImFascinated") @PathVariable String id,
+            @Parameter(description = "The page of owners to get (24 per page)", example = "1") @RequestParam(required = false, defaultValue = "1") int page,
+            @Parameter(description = "The sort order", schema = @Schema(allowableValues = {"newest", "oldest", "username"})) @RequestParam(required = false, defaultValue = "newest") String sort,
+            @Parameter(description = "Only list owners whose username starts with this (case-insensitive)", example = "Imf") @RequestParam(required = false) String q) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.maxAge(5, TimeUnit.MINUTES).cachePublic())
+                .body(this.capeService.getPaginatedOwners(id, page, sort, q));
     }
 
     @GetMapping(value = "/{query}/texture.png", produces = MediaType.IMAGE_PNG_VALUE)

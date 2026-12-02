@@ -20,12 +20,14 @@ import xyz.mcutils.backend.exception.impl.NotFoundException;
 import xyz.mcutils.backend.leaderboard.Leaderboard;
 import xyz.mcutils.backend.metric.impl.skin.SkinRenderMetric;
 import xyz.mcutils.backend.model.domain.skin.Skin;
+import xyz.mcutils.backend.model.domain.skin.SkinOwnerEntry;
 import xyz.mcutils.backend.model.domain.skin.VanillaSkinTextureIds;
 import xyz.mcutils.backend.model.persistence.postgres.PlayerRow;
 import xyz.mcutils.backend.model.persistence.postgres.SkinCurrentOwnersRow;
 import xyz.mcutils.backend.model.persistence.postgres.SkinRow;
 import xyz.mcutils.backend.model.token.mojang.SkinTextureToken;
 import xyz.mcutils.backend.repository.postgres.PlayerRepository;
+import xyz.mcutils.backend.repository.postgres.PlayerSkinAdoptionRepository;
 import xyz.mcutils.backend.repository.postgres.SkinCurrentOwnersRepository;
 import xyz.mcutils.backend.repository.postgres.SkinRepository;
 import xyz.mcutils.backend.repository.postgres.SkinTrendingRepository;
@@ -53,6 +55,7 @@ public class SkinService {
     private final SkinCurrentOwnersRepository skinCurrentOwnersRepository;
     private final SkinTrendingRepository skinTrendingRepository;
     private final PlayerRepository playerRepository;
+    private final PlayerSkinAdoptionRepository playerSkinAdoptionRepository;
     private final StorageService storageService;
     private final StatisticsService statisticsService;
     private final WebRequest webRequest;
@@ -91,7 +94,7 @@ public class SkinService {
     @Value("${mc-utils.renderer.skin.limits.max_size}")
     private int maxPartSize;
 
-    public SkinService(SkinRepository skinRepository, SkinCurrentOwnersRepository skinCurrentOwnersRepository, SkinTrendingRepository skinTrendingRepository, PlayerRepository playerRepository,
+    public SkinService(SkinRepository skinRepository, SkinCurrentOwnersRepository skinCurrentOwnersRepository, SkinTrendingRepository skinTrendingRepository, PlayerRepository playerRepository, PlayerSkinAdoptionRepository playerSkinAdoptionRepository,
                        StorageService storageService, WebRequest webRequest, StatisticsService statisticsService,
                        PlatformTransactionManager transactionManager,
                        @Lazy LegacySkinCheckService legacySkinCheckService) {
@@ -99,6 +102,7 @@ public class SkinService {
         this.skinCurrentOwnersRepository = skinCurrentOwnersRepository;
         this.skinTrendingRepository = skinTrendingRepository;
         this.playerRepository = playerRepository;
+        this.playerSkinAdoptionRepository = playerSkinAdoptionRepository;
         this.storageService = storageService;
         this.webRequest = webRequest;
         this.statisticsService = statisticsService;
@@ -132,6 +136,24 @@ public class SkinService {
         skin.setCurrentOwners(this.skinCurrentOwnersRepository.findById(skinRow.getId()).map(SkinCurrentOwnersRow::getOwners).orElse(0L));
 
         return skin;
+    }
+
+    /**
+     * Gets one page of the players that have used a skin.
+     *
+     * @param query  the skin to list owners of, in any form {@link #getSkinByQuery} accepts
+     * @param page   the page to get, starting at 1
+     * @param sort   {@code newest}, {@code oldest} or {@code username}
+     * @param prefix case-insensitive username prefix to filter by, or null for all owners
+     * @return the page of owners
+     */
+    public Pagination.Page<SkinOwnerEntry> getPaginatedOwners(String query, int page, String sort, String prefix) {
+        SkinRow skin = this.getSkinByQuery(query);
+        String pattern = OwnerPages.likePattern(prefix);
+        return OwnerPages.page(this.playerSkinAdoptionRepository.countOwners(skin.getId(), pattern), page, sort,
+                pageRequest -> this.playerSkinAdoptionRepository.findOwnersNewest(skin.getId(), pattern, pageRequest),
+                pageRequest -> this.playerSkinAdoptionRepository.findOwnersOldest(skin.getId(), pattern, pageRequest),
+                pageRequest -> this.playerSkinAdoptionRepository.findOwnersByUsername(skin.getId(), pattern, pageRequest));
     }
 
     public SkinRow getSkinByQuery(String query) {
