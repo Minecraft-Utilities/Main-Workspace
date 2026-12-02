@@ -356,6 +356,12 @@ public class SkinService {
             return cached;
         }
 
+        // Warm the texture caches first so the render metric doesn't include storage reads or Mojang downloads.
+        this.getSkinTexture(skin.getTextureId(), skin.getRawTextureUrl(), true);
+        if (options.cape() != null) {
+            CapeService.INSTANCE.getCapeTexture(options.cape());
+        }
+
         long renderStart = System.currentTimeMillis();
         byte[] bytes = ImageUtils.imageToBytes(skin.render(part, size, options), 1);
         if (cacheEnabled) {

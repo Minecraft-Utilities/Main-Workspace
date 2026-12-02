@@ -274,6 +274,9 @@ public class CapeService {
             return cached;
         }
 
+        // Warm the texture cache first so the render metric doesn't include storage reads or Mojang downloads.
+        this.getCapeTexture(cape);
+
         long renderStart = System.currentTimeMillis();
         byte[] bytes = ImageUtils.imageToBytes(((Cape) cape).render(part, size, RenderOptions.DEFAULT), 1);
         if (cacheEnabled) {
