@@ -36,13 +36,13 @@ import xyz.mcutils.backend.repository.postgres.PlayerCreateRepository;
 import xyz.mcutils.backend.repository.postgres.PlayerRefreshRepository;
 import xyz.mcutils.backend.repository.postgres.PlayerRefreshRepository.DuePlayer;
 import xyz.mcutils.backend.repository.postgres.PlayerRefreshRepository.ScheduleUpdate;
-import xyz.mcutils.backend.repository.postgres.PlayerListRepository;
-import xyz.mcutils.backend.repository.postgres.PlayerMonthlyViewsRepository;
 import xyz.mcutils.backend.common.Pagination;
 import xyz.mcutils.backend.exception.impl.BadRequestException;
 import xyz.mcutils.backend.model.domain.player.BasicPlayer;
-import xyz.mcutils.backend.model.domain.player.PlayerListEntry;
-import xyz.mcutils.backend.model.domain.player.PlayerListSort;
+import xyz.mcutils.backend.leaderboard.Leaderboard;
+import xyz.mcutils.backend.leaderboard.impl.player.PlayerListEntry;
+import xyz.mcutils.backend.leaderboard.impl.player.monthlyviews.MonthlyViewsLeaderboard;
+import xyz.mcutils.backend.leaderboard.impl.player.submitteduuids.SubmittedUuidsLeaderboard;
 import java.util.function.Function;
 import xyz.mcutils.backend.repository.postgres.PlayerRefreshStateRepository;
 import xyz.mcutils.backend.repository.postgres.PlayerRepository;
@@ -91,9 +91,9 @@ public class PlayerService {
     private final PlayerRefreshRepository playerRefreshRepository;
     private final PlayerRefreshStateRepository playerRefreshStateRepository;
     private final PlayerCreateRepository playerCreateRepository;
-    private final PlayerMonthlyViewsRepository playerMonthlyViewsRepository;
+    private final MonthlyViewsLeaderboard monthlyViewsLeaderboard;
+    private final SubmittedUuidsLeaderboard submittedUuidsLeaderboard;
     private final PreviousUsernameCheckRepository previousUsernameCheckRepository;
-    private final PlayerListRepository playerListRepository;
     private final PlayerService self;
 
     // A stale player stays stale until its refresh lands; without this every view in that window starts another Mojang call.
@@ -104,8 +104,10 @@ public class PlayerService {
                          PlayerRepository playerRepository, UsernameChangeEventRepository usernameChangeEventRepository,
                          PlayerSkinAdoptionRepository playerSkinAdoptionRepository, PlayerCapeAdoptionRepository playerCapeAdoptionRepository,
                          PlayerRefreshRepository playerRefreshRepository, PlayerRefreshStateRepository playerRefreshStateRepository,
-                         PlayerMonthlyViewsRepository playerMonthlyViewsRepository, PlayerCreateRepository playerCreateRepository,
-                         PreviousUsernameCheckRepository previousUsernameCheckRepository, PlayerListRepository playerListRepository,
+                         MonthlyViewsLeaderboard monthlyViewsLeaderboard,
+                         SubmittedUuidsLeaderboard submittedUuidsLeaderboard,
+                         PlayerCreateRepository playerCreateRepository,
+                         PreviousUsernameCheckRepository previousUsernameCheckRepository,
                          @Lazy PlayerService self,
                          @Value("${mc-utils.player-refresh.concurrent-persists:64}") int concurrentPersists) {
         this.mojangService = mojangService;
@@ -118,10 +120,10 @@ public class PlayerService {
         this.playerCapeAdoptionRepository = playerCapeAdoptionRepository;
         this.playerRefreshRepository = playerRefreshRepository;
         this.playerRefreshStateRepository = playerRefreshStateRepository;
-        this.playerMonthlyViewsRepository = playerMonthlyViewsRepository;
+        this.monthlyViewsLeaderboard = monthlyViewsLeaderboard;
+        this.submittedUuidsLeaderboard = submittedUuidsLeaderboard;
         this.playerCreateRepository = playerCreateRepository;
         this.previousUsernameCheckRepository = previousUsernameCheckRepository;
-        this.playerListRepository = playerListRepository;
         this.self = self;
         this.persistSemaphore = new Semaphore(concurrentPersists);
     }
@@ -160,7 +162,7 @@ public class PlayerService {
             // refresh and submit queue.
             PlayerRefreshStateRow refreshState = this.playerRefreshStateRepository.findById(playerRow.getId()).orElse(null);
             if (refreshState != null && refreshState.getNextRefreshAt().isBefore(Instant.now())
-                    && this.playerMonthlyViewsRepository.existsById(playerRow.getId())
+                    && this.monthlyViewsLeaderboard.valueOf(playerRow.getId()) > 0
                     && this.refreshesInFlight.add(playerRow.getId())) {
                 Main.EXECUTOR.execute(() -> {
                     try {
@@ -376,15 +378,11 @@ public class PlayerService {
                 refreshState.getChangeCount(),
                 refreshState.getObservedDays(),
                 refreshState.getLastUpdated(),
-                this.getMonthlyViews(playerRow.getId())
+                this.monthlyViewsLeaderboard.valueOf(playerRow.getId())
         );
         List<ScheduleUpdate> unchanged = new ArrayList<>(1);
         this.persistPlayerRefresh(new PlayerUpdate(player, token), unchanged);
         this.persistUnchangedRefreshes(unchanged);
-    }
-
-    public long getMonthlyViews(UUID playerId) {
-        return this.playerMonthlyViewsRepository.findById(playerId).map(PlayerMonthlyViewsRow::getViews).orElse(0L);
     }
 
     @Transactional(readOnly = true)
@@ -578,27 +576,27 @@ public class PlayerService {
     }
 
     /**
-     * Gets one page of the players list. Only the first {@value MAX_PAGES} pages exist, so
+     * Gets one page of a leaderboard. Only the first {@value MAX_PAGES} pages exist, so
      * the reported totals are capped there.
      *
      * @throws BadRequestException when the page is outside the list
      */
-    public Pagination.Page<PlayerListEntry> getPlayerList(PlayerListSort sort, int page) {
+    public Pagination.Page<PlayerListEntry> getPlayerList(Leaderboard<UUID> leaderboard, int page) {
         if (page > MAX_PAGES) {
             throw new BadRequestException("Invalid or unknown page '%s'".formatted(page));
         }
-        long totalItems = this.playerListRepository.countRanked(sort, PLAYERS_PER_PAGE * MAX_PAGES);
+        long totalItems = leaderboard.count(PLAYERS_PER_PAGE * MAX_PAGES);
         Pagination<PlayerListEntry> pagination = new Pagination<PlayerListEntry>()
                 .setItemsPerPage(PLAYERS_PER_PAGE)
                 .setTotalItems(totalItems);
         return pagination.getPage(page, (callback) -> {
-            List<PlayerListRepository.RankedPlayer> ranked = this.playerListRepository.findPage(sort, callback.limit(), callback.skip());
-            Map<UUID, PlayerRow> playersById = this.playerRepository.findAllById(ranked.stream().map(PlayerListRepository.RankedPlayer::playerId).toList()).stream()
+            List<Leaderboard.Ranked<UUID>> ranked = leaderboard.page(callback.limit(), callback.skip());
+            Map<UUID, PlayerRow> playersById = this.playerRepository.findAllById(ranked.stream().map(Leaderboard.Ranked::id).toList()).stream()
                     .collect(Collectors.toMap(PlayerRow::getId, Function.identity()));
             List<PlayerListEntry> entries = new ArrayList<>(ranked.size());
             for (int i = 0; i < ranked.size(); i++) {
-                PlayerListRepository.RankedPlayer entry = ranked.get(i);
-                PlayerRow player = playersById.get(entry.playerId());
+                Leaderboard.Ranked<UUID> entry = ranked.get(i);
+                PlayerRow player = playersById.get(entry.id());
                 if (player != null) {
                     entries.add(new PlayerListEntry(callback.skip() + i + 1, BasicPlayer.fromRow(player), entry.value()));
                 }
@@ -607,8 +605,22 @@ public class PlayerService {
         });
     }
 
+    /**
+     * Gets the players with the most submitted UUIDs, highest first.
+     *
+     * <p>The leaderboard yields ids in rank order and {@code findAllById} drops that order, so the
+     * hydrated rows are put back in the leaderboard's order.
+     */
     public List<PlayerRow> getTopSubmittedPlayers(int amount) {
-        return this.playerRepository.findTopSubmitted(PageRequest.of(0, amount)).stream().toList();
+        List<UUID> playerIds = this.submittedUuidsLeaderboard.page(amount, 0).stream()
+                .map(Leaderboard.Ranked::id)
+                .toList();
+        Map<UUID, PlayerRow> playersById = this.playerRepository.findAllById(playerIds).stream()
+                .collect(Collectors.toMap(PlayerRow::getId, Function.identity()));
+        return playerIds.stream()
+                .map(playersById::get)
+                .filter(Objects::nonNull)
+                .toList();
     }
 
     public Set<UUID> getExistingPlayerIds(List<UUID> ids) {

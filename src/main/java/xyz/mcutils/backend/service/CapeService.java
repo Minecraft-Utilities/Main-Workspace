@@ -16,6 +16,8 @@ import xyz.mcutils.backend.common.renderer.RenderOptions;
 import xyz.mcutils.backend.config.AppConfig;
 import xyz.mcutils.backend.exception.impl.BadRequestException;
 import xyz.mcutils.backend.exception.impl.NotFoundException;
+import xyz.mcutils.backend.leaderboard.Leaderboard;
+import xyz.mcutils.backend.leaderboard.impl.cape.top.TopCapesLeaderboard;
 import xyz.mcutils.backend.metric.impl.cape.CapeRenderMetric;
 import xyz.mcutils.backend.model.domain.cape.Cape;
 import xyz.mcutils.backend.model.domain.cape.impl.VanillaCape;
@@ -29,6 +31,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Collection;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.Optional;
@@ -43,6 +46,7 @@ public class CapeService {
     private final PlayerService playerService;
     private final CapeRepository capeRepository;
     private final PlayerRepository playerRepository;
+    private final TopCapesLeaderboard topCapesLeaderboard;
     private final WebRequest webRequest;
     private final CoalescingLoader<String, byte[]> textureLoader = new CoalescingLoader<>(Main.EXECUTOR);
     private final CoalescingLoader<String, CapeRow> capeCreationLoader = new CoalescingLoader<>(Runnable::run);
@@ -68,12 +72,14 @@ public class CapeService {
     private String newCapeDiscoveredWebhook;
 
     public CapeService(StorageService storageService, @Lazy PlayerService playerService,
-                       CapeRepository capeRepository, PlayerRepository playerRepository, WebRequest webRequest,
+                       CapeRepository capeRepository, PlayerRepository playerRepository,
+                       TopCapesLeaderboard topCapesLeaderboard, WebRequest webRequest,
                        PlatformTransactionManager transactionManager) {
         this.storageService = storageService;
         this.playerService = playerService;
         this.capeRepository = capeRepository;
         this.playerRepository = playerRepository;
+        this.topCapesLeaderboard = topCapesLeaderboard;
         this.webRequest = webRequest;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
@@ -171,8 +177,23 @@ public class CapeService {
         }
     }
 
+    /**
+     * Gets every cape ranked by unique owners.
+     *
+     * <p>The leaderboard yields ids in rank order and {@code findAllById} drops that order, so the
+     * hydrated rows are put back in the leaderboard's order.
+     */
     public List<VanillaCape> getCapes() {
-        return this.capeRepository.findAllOrderByUniqueOwnersDescIdAsc().stream().map(VanillaCape::fromRow).toList();
+        List<Long> capeIds = this.topCapesLeaderboard.page(Integer.MAX_VALUE, 0).stream()
+                .map(Leaderboard.Ranked::id)
+                .toList();
+        Map<Long, CapeRow> capesById = this.capeRepository.findAllById(capeIds).stream()
+                .collect(Collectors.toMap(CapeRow::getId, Function.identity()));
+        return capeIds.stream()
+                .map(capesById::get)
+                .filter(Objects::nonNull)
+                .map(VanillaCape::fromRow)
+                .toList();
     }
 
     /**

@@ -11,11 +11,12 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import xyz.mcutils.backend.common.IPUtils;
 import xyz.mcutils.backend.common.Pagination;
-import xyz.mcutils.backend.model.domain.player.PlayerListEntry;
-import xyz.mcutils.backend.model.domain.player.PlayerListSort;
 import xyz.mcutils.backend.model.domain.player.BasicPlayer;
 import xyz.mcutils.backend.model.domain.player.FullPlayer;
 import xyz.mcutils.backend.model.domain.player.PlayerType;
+import xyz.mcutils.backend.leaderboard.Leaderboard;
+import xyz.mcutils.backend.leaderboard.LeaderboardRegistry;
+import xyz.mcutils.backend.leaderboard.impl.player.PlayerListEntry;
 import xyz.mcutils.backend.model.domain.player.history.RecentUsernameChange;
 import xyz.mcutils.backend.model.dto.request.PlayerViewRequest;
 import xyz.mcutils.backend.model.dto.request.SubmitPlayersRequest;
@@ -26,6 +27,7 @@ import xyz.mcutils.backend.service.PlayerSubmitService;
 import xyz.mcutils.backend.service.PlayerViewService;
 
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
 @RestController
@@ -35,11 +37,14 @@ public class PlayerController {
     private final PlayerService playerService;
     private final PlayerViewService playerViewService;
     private final PlayerSubmitService playerSubmitService;
+    private final LeaderboardRegistry<UUID> leaderboardRegistry;
 
-    public PlayerController(PlayerService playerService, PlayerViewService playerViewService, PlayerSubmitService playerSubmitService) {
+    public PlayerController(PlayerService playerService, PlayerViewService playerViewService, PlayerSubmitService playerSubmitService,
+                            LeaderboardRegistry<UUID> leaderboardRegistry) {
         this.playerService = playerService;
         this.playerViewService = playerViewService;
         this.playerSubmitService = playerSubmitService;
+        this.leaderboardRegistry = leaderboardRegistry;
     }
 
     @GetMapping(value = "/search", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -70,11 +75,13 @@ public class PlayerController {
 
     @GetMapping(value = "", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<Pagination.Page<PlayerListEntry>> getPlayerList(
-            @Parameter(description = "The statistic to rank players by", example = "MONTHLY_VIEWS") @RequestParam(defaultValue = "MONTHLY_VIEWS") PlayerListSort sort,
+            @Parameter(description = "The statistic to rank players by: MONTHLY_VIEWS, NAME_CHANGES or SUBMITTED_UUIDS", example = "MONTHLY_VIEWS")
+            @RequestParam(defaultValue = "MONTHLY_VIEWS") String sort,
             @Parameter(description = "The page of the players list to get (20 players per page, up to page 50)", example = "1") @RequestParam(defaultValue = "1") int page) {
+        Leaderboard<UUID> leaderboard = this.leaderboardRegistry.get(sort);
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.maxAge(5, TimeUnit.MINUTES).cachePublic())
-                .body(this.playerService.getPlayerList(sort, page));
+                .body(this.playerService.getPlayerList(leaderboard, page));
     }
 
     @PostMapping(value = "/submit", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)

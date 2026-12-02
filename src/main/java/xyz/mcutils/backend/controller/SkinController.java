@@ -6,6 +6,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.extern.slf4j.Slf4j;
 import org.jetbrains.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
@@ -15,9 +16,9 @@ import org.springframework.web.bind.annotation.*;
 import xyz.mcutils.backend.common.EnumUtils;
 import xyz.mcutils.backend.common.Pagination;
 import xyz.mcutils.backend.common.renderer.RenderOptions;
+import xyz.mcutils.backend.leaderboard.LeaderboardRegistry;
 import xyz.mcutils.backend.model.domain.cape.impl.VanillaCape;
 import xyz.mcutils.backend.model.domain.skin.Skin;
-import xyz.mcutils.backend.model.domain.skin.SkinLookupSort;
 import xyz.mcutils.backend.service.CapeService;
 import xyz.mcutils.backend.service.SkinService;
 
@@ -31,18 +32,21 @@ import java.util.concurrent.TimeUnit;
 public class SkinController {
     private final SkinService skinService;
     private final CapeService capeService;
+    private final LeaderboardRegistry<Long> skinLeaderboards;
 
     @Autowired
-    public SkinController(SkinService skinService, CapeService capeService) {
+    public SkinController(SkinService skinService, CapeService capeService,
+                          @Qualifier("skinLeaderboards") LeaderboardRegistry<Long> skinLeaderboards) {
         this.skinService = skinService;
         this.capeService = capeService;
+        this.skinLeaderboards = skinLeaderboards;
     }
 
     @GetMapping(value = "", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<Pagination.Page<Skin>> getSkins(
             @Parameter(description = "The page of skins to get", example = "1") @RequestParam(required = false, defaultValue = "1") int page,
-            @Parameter(description = "The sort order", schema = @Schema(implementation = SkinLookupSort.class)) @RequestParam(required = false, defaultValue = "TRENDING") String sort) {
-        return ResponseEntity.ok().body(skinService.getPaginatedSkins(page, SkinLookupSort.valueOf(sort.toUpperCase())));
+            @Parameter(description = "The sort order", schema = @Schema(allowableValues = {"TRENDING", "LATEST", "TOP"})) @RequestParam(required = false, defaultValue = "TRENDING") String sort) {
+        return ResponseEntity.ok().body(this.skinService.getPaginatedSkins(page, this.skinLeaderboards.get(sort.toUpperCase())));
     }
 
     @GetMapping(value = "/{id}", produces = MediaType.APPLICATION_JSON_VALUE)

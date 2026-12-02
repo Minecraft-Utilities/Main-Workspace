@@ -41,10 +41,6 @@ public interface PlayerRepository extends JpaRepository<PlayerRow, UUID> {
             LIMIT :limit
             """, nativeQuery = true)
     List<PlayerRow> searchByUsernamePrefix(@Param("prefix") String prefix, @Param("limit") int limit);
-    /** The literal {@code > 0} must stay: it is what lets the partial index {@code idx_players_submitted_uuids_ranked} serve the query. */
-    @EntityGraph(attributePaths = {"skin", "cape"})
-    @Query("SELECT p FROM PlayerRow p WHERE p.submittedUuids > 0 ORDER BY p.submittedUuids DESC, p.id")
-    List<PlayerRow> findTopSubmitted(Pageable pageable);
 
     @Override
     @EntityGraph(attributePaths = {"skin", "cape"})

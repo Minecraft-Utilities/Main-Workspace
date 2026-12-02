@@ -8,8 +8,6 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -19,9 +17,9 @@ import xyz.mcutils.backend.common.*;
 import xyz.mcutils.backend.common.renderer.RenderOptions;
 import xyz.mcutils.backend.exception.impl.BadRequestException;
 import xyz.mcutils.backend.exception.impl.NotFoundException;
+import xyz.mcutils.backend.leaderboard.Leaderboard;
 import xyz.mcutils.backend.metric.impl.skin.SkinRenderMetric;
 import xyz.mcutils.backend.model.domain.skin.Skin;
-import xyz.mcutils.backend.model.domain.skin.SkinLookupSort;
 import xyz.mcutils.backend.model.domain.skin.VanillaSkinTextureIds;
 import xyz.mcutils.backend.model.persistence.postgres.PlayerRow;
 import xyz.mcutils.backend.model.persistence.postgres.SkinCurrentOwnersRow;
@@ -37,6 +35,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Collection;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.Optional;
@@ -221,21 +220,32 @@ public class SkinService {
         }));
     }
 
-    public Pagination.Page<Skin> getPaginatedSkins(int page, SkinLookupSort sort) {
-        if (sort == SkinLookupSort.TRENDING) {
-            Pageable trendingPage = PageRequest.of(page - 1, SKINS_PER_PAGE);
-            Pagination<Skin> pagination = new Pagination<Skin>().setItemsPerPage(SKINS_PER_PAGE).setTotalItems(this.statisticsService.getTrendingSkinCount());
-            return pagination.getPage(page, (_) ->
-                this.skinRepository.findTrendingSkins(trendingPage).map(Skin::fromRow).stream().toList()
-            );
-        }
-
-        Sort pageSort = Sort.by(Sort.Direction.DESC, sort.getFieldName()).and(Sort.by(Sort.Direction.ASC, "id"));
-        Pageable pageable = PageRequest.of(page - 1, SKINS_PER_PAGE, pageSort);
-        Pagination<Skin> pagination = new Pagination<Skin>().setItemsPerPage(SKINS_PER_PAGE).setTotalItems(this.statisticsService.getTrackedSkinCount());
-        return pagination.getPage(page, (_) ->
-            this.skinRepository.findAllSkins(pageable).stream().map(Skin::fromRow).toList()
-        );
+    /**
+     * Gets one page of skins ranked by the given leaderboard.
+     *
+     * <p>The leaderboard yields the ranked ids, which are hydrated in rank order because
+     * {@code findAllById} returns rows in no particular order.
+     *
+     * @param page        the page to get, starting at 1
+     * @param leaderboard the ranking whose ids make up the page
+     * @return the page of hydrated skins
+     */
+    public Pagination.Page<Skin> getPaginatedSkins(int page, Leaderboard<Long> leaderboard) {
+        Pagination<Skin> pagination = new Pagination<Skin>()
+                .setItemsPerPage(SKINS_PER_PAGE)
+                .setTotalItems(leaderboard.count(Integer.MAX_VALUE));
+        return pagination.getPage(page, (_) -> {
+            List<Long> ids = leaderboard.page(SKINS_PER_PAGE, (page - 1) * SKINS_PER_PAGE).stream()
+                    .map(Leaderboard.Ranked::id)
+                    .toList();
+            Map<Long, SkinRow> byId = this.skinRepository.findAllById(ids).stream()
+                    .collect(Collectors.toMap(SkinRow::getId, Function.identity()));
+            return ids.stream()
+                    .map(byId::get)
+                    .filter(Objects::nonNull)
+                    .map(Skin::fromRow)
+                    .toList();
+        });
     }
 
     /**
