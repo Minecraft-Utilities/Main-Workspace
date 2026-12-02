@@ -29,7 +29,7 @@ export default function PlayerCapes({ player }: PlayerCapesProps) {
 
   return (
     <PlayerSection title="Minecraft capes" count={capes.length}>
-      <div className="flex flex-wrap gap-2">
+      <div className="grid grid-cols-6 gap-2">
         {capes.map(cape => {
           const capeLabel = cape.name ? `${cape.name} Cape` : "Unknown Cape";
 
@@ -58,7 +58,7 @@ export default function PlayerCapes({ player }: PlayerCapesProps) {
                   alt={`${player.username}'s ${capeLabel}`}
                   width={64 * CAPE_ASPECT_RATIO}
                   height={64}
-                  className="pixelated h-16 w-10 object-cover"
+                  className="pixelated aspect-[480/768] h-auto w-full object-cover"
                 />
               </Link>
             </SimpleTooltip>
