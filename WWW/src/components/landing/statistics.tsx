@@ -4,15 +4,15 @@ import { mcUtilsApi } from "@/common/mc-utils";
 import { formatNumberWithCommas } from "@/common/utils";
 import { useQuery } from "@tanstack/react-query";
 import type { Statistics as StatisticsResponse } from "mcutils-js-api";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import CountUp from "react-countup";
 
 const REFETCH_INTERVAL_MS = 5 * 60 * 1000;
 const TICK_INTERVAL_MS = 1000;
 
 export interface StatisticsProps {
-  /** Statistics fetched on the server and when they were fetched, so the counters exist before the first client fetch. */
-  initialStatistics?: { data: StatisticsResponse; fetchedAt: number };
+  /** Statistics fetched on the server, so the counters exist before the first client fetch. */
+  initialStatistics?: { data: StatisticsResponse };
 }
 
 /**
@@ -30,16 +30,18 @@ export default function Statistics({ initialStatistics }: StatisticsProps) {
       return statistics;
     },
     initialData: initialStatistics?.data,
-    initialDataUpdatedAt: initialStatistics?.fetchedAt,
     refetchInterval: REFETCH_INTERVAL_MS,
   });
 
   // The server markup carries the real counts for crawlers but stays invisible, so clients never see
   // it flash before the count-up from zero takes over after hydration.
-  const [hydrated, setHydrated] = useState(false);
+  const hydrated = useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false
+  );
   const [now, setNow] = useState(() => dataUpdatedAt);
   useEffect(() => {
-    setHydrated(true);
     const interval = setInterval(() => setNow(Date.now()), TICK_INTERVAL_MS);
     return () => clearInterval(interval);
   }, []);

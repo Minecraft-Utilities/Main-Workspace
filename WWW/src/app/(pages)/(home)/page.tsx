@@ -66,8 +66,6 @@ export default async function HomePage() {
     mcUtilsApi.statistics(),
   ]);
 
-  const fetchedAt = Date.now();
-
   return (
     <>
       <JsonLd id="homepage-jsonld" data={jsonLd} />
@@ -84,7 +82,7 @@ export default async function HomePage() {
           <LandingQuerySearch />
         </header>
 
-        <Statistics initialStatistics={statistics ? { data: statistics, fetchedAt } : undefined} />
+        <Statistics initialStatistics={statistics ? { data: statistics } : undefined} />
 
         <ToolCards />
 
