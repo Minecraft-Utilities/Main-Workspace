@@ -220,8 +220,14 @@ V64 and V68.
 
 ## ClickHouse
 
-Version 26.8 LTS, the same image locally and in prod. Schema in `src/main/resources/db/clickhouse`, applied by Flyway
-at startup.
+Version 26.8 LTS, the same image locally and in prod. Schema in `src/main/resources/db/clickhouse` as `V<n>__<description>.sql`, applied at startup by
+`ClickHouseMigrator`. Flyway and Liquibase have no ClickHouse support for the versions Boot 4.2 ships, and ClickHouse
+DDL isn't transactional, so a small runner does the job:
+
+- Files apply in version order; each is recorded in `schema_migrations` with a SHA-256 checksum.
+- An edited applied file, a missing applied file, or a duplicate version fails startup.
+- A Postgres advisory lock serialises two instances starting at once.
+- Statements must be idempotent (`IF NOT EXISTS`), so rerunning a file that failed halfway completes it.
 
 ### `events`
 
@@ -335,7 +341,7 @@ one resumes the claimed batch. Two containers during a deploy never relay at onc
 
 - **Uncommitted rows** are invisible to the claim and land in a later batch; there's no cursor to skip past them.
 - **ClickHouse down**: writes continue and the outbox grows, then drains. ClickHouse reads return 503. The app doesn't
-  start without ClickHouse, because its Flyway runs at startup.
+  start without ClickHouse, because its schema migrations run at startup.
 - **Lag**: about a second for history, owner counts and pages; the refresh interval for rankings.
 
 ### Reconciliation (`EventReconcileJob`, nightly)
@@ -371,7 +377,7 @@ No cache hides a slow path:
 
 | Path | Purpose |
 |---|---|
-| `config/ClickHouseConfig.java` | `client-v2` for relay inserts, JDBC `JdbcClient` for reads, timeouts, ClickHouse Flyway |
+| `config/ClickHouseConfig.java` | `client-v2` for inserts and reads, timeouts; the `Client` bean is only handed out after `ClickHouseMigrator` has run |
 | `event/EventKind.java`, `event/EventPayload.java` (`SkinPayload`, `CapePayload`, `NamePayload`) | event model |
 | `event/EventOutboxRepository.java` | batched insert in the caller's transaction; claim, read, delete |
 | `event/RelayBatchBuilder.java` | batch + looked-up state → rows for every table |
@@ -436,10 +442,10 @@ The `player-views-rebuild`, `skin-trending-rebuild` and `owner-count-fold` jobs 
 - Both mount `docker/clickhouse/disable-logs.xml`, which turns off every system log table and file logging.
 - `benchmark/docker-compose.yml` gets the same service.
 
-### Dependencies (need approval before touching `pom.xml`)
+### Dependencies
 
-`com.clickhouse:client-v2`, `com.clickhouse:clickhouse-jdbc`, `org.flywaydb:flyway-database-clickhouse`, and
-`org.testcontainers:clickhouse` (test scope).
+`com.clickhouse:client-v2`, and `org.testcontainers:testcontainers-junit-jupiter` and
+`testcontainers-postgresql` (test scope).
 
 ## Migration
 
@@ -550,7 +556,7 @@ Also update `PlayerNameChangeBroadcastTest` and the benchmark's `seed.sh`, `sql/
 
 Each step is one commit with its tests.
 
-1. ClickHouse config, Flyway and the `events` table.
+1. ClickHouse config, `ClickHouseMigrator` and the `events` table.
 2. Outbox, `EventRelayJob`, relay tests.
 3. Derived tables, `RelayBatchBuilder`, rankings, read repositories, `ClickHouseLeaderboard`, reconciliation.
 4. Service rewrites and deletion of the replaced code.
@@ -560,7 +566,7 @@ Each step is one commit with its tests.
 
 ## Decisions
 
-- The four `pom.xml` additions are approved.
+- The `pom.xml` additions are approved.
 - The lag described under "Failure behaviour" is acceptable.
 - The maintenance window may take hours but not days; the rehearsal must show that.
 - Cold players are swept, not scheduled individually. A change found by the sweep, or a profile view, makes the
