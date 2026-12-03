@@ -181,7 +181,7 @@ class EventRelayTest {
                 super.deleteBatch(batch);
             }
         };
-        EventRelay crashingRelay = new EventRelay(crashing, client, 10, () -> dataSource.getConnection());
+        EventRelay crashingRelay = new EventRelay(crashing, client, 10, new RelayLock(() -> dataSource.getConnection()));
 
         assertThrows(IllegalStateException.class, () -> crashingRelay.relay(() -> true));
         assertEquals(5, eventCount());
@@ -255,7 +255,7 @@ class EventRelayTest {
                 return super.claimBatch(size);
             }
         };
-        EventRelay holder = new EventRelay(waiting, client, 10, () -> dataSource.getConnection());
+        EventRelay holder = new EventRelay(waiting, client, 10, new RelayLock(() -> dataSource.getConnection()));
 
         try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
             Future<Boolean> held = executor.submit(() -> holder.relay(() -> true));
@@ -279,7 +279,7 @@ class EventRelayTest {
         try (ExecutorService executor = Executors.newFixedThreadPool(4)) {
             List<Callable<Boolean>> runs = new ArrayList<>();
             for (int i = 0; i < 4; i++) {
-                EventRelay competing = new EventRelay(repository, client, 7, () -> dataSource.getConnection());
+                EventRelay competing = new EventRelay(repository, client, 7, new RelayLock(() -> dataSource.getConnection()));
                 runs.add(() -> competing.relay(() -> true));
             }
             for (Future<Boolean> run : executor.invokeAll(runs)) {
@@ -326,7 +326,7 @@ class EventRelayTest {
         emptyStores();
         append(derivedScenario());
 
-        EventRelay crashing = new EventRelay(repository, client, 7, () -> dataSource.getConnection(), crashAfter(table, batchIndex));
+        EventRelay crashing = new EventRelay(repository, client, 7, new RelayLock(() -> dataSource.getConnection()), crashAfter(table, batchIndex));
         assertThrows(IllegalStateException.class, () -> crashing.relay(() -> true));
         assertTrue(outboxSize() > 0);
 
@@ -342,7 +342,7 @@ class EventRelayTest {
                 new OutboxEvent(1, new EventPayload.SkinPayload(10, null), MINUTE_START),
                 new OutboxEvent(2, new EventPayload.SkinPayload(10, null), MINUTE_START),
                 new OutboxEvent(3, new EventPayload.CapePayload(20L, null), MINUTE_START)));
-        EventRelay crashing = new EventRelay(repository, client, 10, () -> dataSource.getConnection(), crashAfter("cape_owners", 1));
+        EventRelay crashing = new EventRelay(repository, client, 10, new RelayLock(() -> dataSource.getConnection()), crashAfter("cape_owners", 1));
 
         assertThrows(IllegalStateException.class, () -> crashing.relay(() -> true));
         assertEquals(List.of("(10,1,1)", "(10,2,2)"),
@@ -427,7 +427,7 @@ class EventRelayTest {
     }
 
     private static RelayRun relay(int batchSize) {
-        return new RelayRun(new EventRelay(repository, client, batchSize, () -> dataSource.getConnection()));
+        return new RelayRun(new EventRelay(repository, client, batchSize, new RelayLock(() -> dataSource.getConnection())));
     }
 
     private record RelayRun(EventRelay relay) {

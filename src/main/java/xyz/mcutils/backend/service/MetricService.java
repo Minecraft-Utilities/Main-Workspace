@@ -10,6 +10,7 @@ import xyz.mcutils.backend.metric.impl.api.RequestsMetric;
 import xyz.mcutils.backend.metric.impl.cape.CapeRenderMetric;
 import xyz.mcutils.backend.metric.impl.cape.TrackedCapesMetric;
 import xyz.mcutils.backend.metric.impl.dns.DnsQueryMetric;
+import xyz.mcutils.backend.metric.impl.event.EventReconcileMismatchesMetric;
 import xyz.mcutils.backend.metric.impl.ip.IpLookupMetric;
 import xyz.mcutils.backend.metric.impl.jvm.*;
 import xyz.mcutils.backend.metric.impl.mojang.MojangBlockedServersMetric;
@@ -94,6 +95,9 @@ public class MetricService {
         // Mojang
         this.registerMetric(new MojangBlockedServersMetric(mojangService));
         this.registerMetric(new RateLimiterRateMetric());
+
+        // Event store
+        this.registerMetric(new EventReconcileMismatchesMetric());
 
         // WebSocket
         this.registerMetric(new WebSocketConnectionsMetric());

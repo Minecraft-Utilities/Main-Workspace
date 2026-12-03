@@ -9,7 +9,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.jdbc.autoconfigure.DataSourceProperties;
 import org.springframework.stereotype.Component;
 import xyz.mcutils.backend.common.clickhouse.RowBinaryWriter;
 import xyz.mcutils.backend.event.RelayBatchBuilder.FirstRow;
@@ -20,9 +19,6 @@ import xyz.mcutils.backend.event.RelayBatchBuilder.RelayRows;
 import xyz.mcutils.backend.event.RelayBatchBuilder.TotalsRow;
 
 import java.sql.Connection;
-import java.sql.DriverManager;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -43,13 +39,11 @@ import java.util.function.Consumer;
  * ClickHouse when the retry sends the same rows again. The derived tables are computed by
  * {@link RelayBatchBuilder} and written in the same batch.
  *
- * <p>Only one relay may run at a time: it holds a session advisory lock on a connection of its own,
- * outside the pool, so the lock dies with the connection instead of lingering in a pooled one.
+ * <p>Only one relay may run at a time, enforced by {@link RelayLock}.
  */
 @Component
 public class EventRelay {
     private static final Logger LOGGER = LoggerFactory.getLogger(EventRelay.class);
-    private static final long ADVISORY_LOCK_KEY = 0x4D43_5554_494C_5253L;
     private static final int CONNECTION_CHECK_TIMEOUT_SECONDS = 5;
     private static final List<String> EVENT_COLUMNS = List.of("id", "pid", "kind", "value", "at");
     private static final QuerySettings LOOKUP_SETTINGS = new QuerySettings().serverSetting("max_query_size", "16777216");
@@ -62,22 +56,17 @@ public class EventRelay {
     private final EventOutboxRepository repository;
     private final Client client;
     private final int batchSize;
-    private final LockConnectionFactory lockConnections;
+    private final RelayLock lock;
     private final Consumer<String> afterInsert;
 
     @Autowired
     public EventRelay(
             EventOutboxRepository repository,
             Client client,
-            DataSourceProperties dataSource,
-            @Value("${mc-utils.event-relay.batch-size}") int batchSize
+            @Value("${mc-utils.event-relay.batch-size}") int batchSize,
+            RelayLock lock
     ) {
-        this(repository, client, batchSize, () -> DriverManager.getConnection(
-                dataSource.determineUrl(), dataSource.determineUsername(), dataSource.determinePassword()));
-    }
-
-    EventRelay(EventOutboxRepository repository, Client client, int batchSize, LockConnectionFactory lockConnections) {
-        this(repository, client, batchSize, lockConnections, (table) -> {
+        this(repository, client, batchSize, lock, (table) -> {
         });
     }
 
@@ -85,12 +74,12 @@ public class EventRelay {
      * @param afterInsert called with the table name after each successful insert, so a test can
      *                    simulate a crash between two inserts
      */
-    EventRelay(EventOutboxRepository repository, Client client, int batchSize, LockConnectionFactory lockConnections, Consumer<String> afterInsert) {
+    EventRelay(EventOutboxRepository repository, Client client, int batchSize, RelayLock lock, Consumer<String> afterInsert) {
         this.afterInsert = afterInsert;
         this.repository = repository;
         this.client = client;
         this.batchSize = batchSize;
-        this.lockConnections = lockConnections;
+        this.lock = lock;
     }
 
     /**
@@ -101,16 +90,7 @@ public class EventRelay {
      * relay holds the lock
      */
     public boolean relay(BooleanSupplier running) throws SQLException {
-        try (Connection lock = this.lockConnections.open()) {
-            if (!tryLock(lock)) {
-                return false;
-            }
-            try {
-                return relayBatches(lock, running);
-            } finally {
-                unlock(lock);
-            }
-        }
+        return this.lock.runLocked((connection) -> relayBatches(connection, running)).orElse(false);
     }
 
     private boolean relayBatches(Connection lock, BooleanSupplier running) throws SQLException {
@@ -281,29 +261,5 @@ public class EventRelay {
             }
             case EventPayload.NamePayload name -> rows.writeInt8(VARIANT_STRING).writeString(name.name());
         }
-    }
-
-    private static boolean tryLock(Connection lock) throws SQLException {
-        try (PreparedStatement statement = lock.prepareStatement("SELECT pg_try_advisory_lock(?)")) {
-            statement.setLong(1, ADVISORY_LOCK_KEY);
-            try (ResultSet result = statement.executeQuery()) {
-                return result.next() && result.getBoolean(1);
-            }
-        }
-    }
-
-    private static void unlock(Connection lock) {
-        try (PreparedStatement statement = lock.prepareStatement("SELECT pg_advisory_unlock(?)")) {
-            statement.setLong(1, ADVISORY_LOCK_KEY);
-            statement.execute();
-        } catch (SQLException exception) {
-            // Closing the connection releases the lock anyway.
-            LOGGER.warn("Could not release the relay lock explicitly", exception);
-        }
-    }
-
-    @FunctionalInterface
-    interface LockConnectionFactory {
-        Connection open() throws SQLException;
     }
 }
