@@ -19,6 +19,7 @@ import xyz.mcutils.backend.metric.impl.server.ServerLookupMetric;
 import xyz.mcutils.backend.metric.impl.skin.SkinRenderMetric;
 import xyz.mcutils.backend.metric.impl.skin.TrackedSkinsMetric;
 import xyz.mcutils.backend.metric.impl.storage.StorageOperationMetric;
+import xyz.mcutils.backend.metric.impl.vm.VictoriaMetricsCallsMetric;
 import xyz.mcutils.backend.metric.impl.websocket.WebSocketConnectionsMetric;
 import xyz.mcutils.backend.repository.postgres.PreviousUsernameCheckRepository;
 
@@ -45,6 +46,9 @@ public class MetricService {
 
         // Storage
         this.registerMetric(new StorageOperationMetric());
+
+        // VictoriaMetrics
+        this.registerMetric(new VictoriaMetricsCallsMetric());
 
         // JVM
         this.registerMetric(new MemoryUsageMetric());

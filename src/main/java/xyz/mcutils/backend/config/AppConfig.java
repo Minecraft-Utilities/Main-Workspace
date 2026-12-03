@@ -62,7 +62,7 @@ public class AppConfig {
             protected boolean shouldNotFilter(HttpServletRequest request) {
                 String path = request.getRequestURI();
                 // Image handlers set their own ETag, so buffering their bytes here buys nothing.
-                return "/metrics".equals(path) || "/health".equals(path) || path.endsWith(".png");
+                return "/metrics".equals(path) || "/health".equals(path) || "/status".equals(path) || path.startsWith("/status/") || path.endsWith(".png");
             }
         };
         filter.setWriteWeakETag(true);

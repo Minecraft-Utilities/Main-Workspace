@@ -24,7 +24,9 @@ public class CacheConfig {
             buildCache("capeByTextureId", 12, TimeUnit.HOURS, 5_000),
             buildCache("geyserXuid", 6, TimeUnit.HOURS, 100_000),
             buildCache("geyserGamertag", 6, TimeUnit.HOURS, 100_000),
-            buildCache("geyserSkin", 1, TimeUnit.HOURS, 100_000)
+            buildCache("geyserSkin", 1, TimeUnit.HOURS, 100_000),
+            buildCache("mojangStatus", 60, TimeUnit.SECONDS, 1),
+            buildCache("mojangStatusHistory", 60, TimeUnit.SECONDS, 100)
         ));
         return manager;
     }

@@ -110,9 +110,9 @@ mc-utils:
 
   # S3 Storage
   s3:
-    endpoint: ""
-    accessKey: ""
-    secretKey: ""
+    endpoint: "http://127.0.0.1:9200"
+    accessKey: "mcutils"
+    secretKey: "mcutils-secret"
 
   # Cache Settings
   cache:
@@ -184,11 +184,20 @@ mc-utils:
     api-url: https://api.mojang.com
     textures-url: https://textures.minecraft.net
 
+  # Stamped on every metric written to VictoriaMetrics and used to filter reads, so environments sharing one instance stay apart.
+  environment: development
+
   # VictoriaMetrics, where probe results (e.g. the Mojang status) are stored and read back from.
   # Its retention must be at least 30 days for the status history.
   victoria-metrics:
     url: http://localhost:8428
-    timeout-seconds: 10
+    connect-timeout: 5s
+    query-timeout: 30s
+    write-timeout: 30s
+
+  # How often the Mojang status probes are pushed to VictoriaMetrics.
+  metrics:
+    refresh-interval: 1m
 
   # Geyser API, used for Bedrock player lookups
   geyser:
@@ -238,7 +247,7 @@ mc-utils:
       enabled: true
     metrics-refresh:
       enabled: true
-    metrics-push:
+    mojang-status:
       enabled: true
     owner-count-fold:
       enabled: true
