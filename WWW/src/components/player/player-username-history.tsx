@@ -38,9 +38,9 @@ export default function PlayerUsernameHistory({ player }: PlayerUsernameHistoryP
                   {entry.newUsername}
                 </span>
                 {!isFirstName && (
-                  <span className="text-muted-foreground flex items-center gap-3 text-xs tabular-nums">
+                  <span className="text-muted-foreground flex shrink-0 items-center gap-3 text-xs whitespace-nowrap tabular-nums">
                     <span className="hidden sm:inline">{formatDate(seenAt, "Do MMMM, YYYY HH:mm a")}</span>
-                    <span className="w-24 text-right">
+                    <span className="min-w-24 text-right">
                       <TimeAgo date={seenAt} rounded />
                     </span>
                   </span>
