@@ -472,6 +472,10 @@ export interface components {
             seenSkins: number;
             /** Format: int64 */
             seenCapes: number;
+            /** Format: double */
+            playersPerSecond: number;
+            /** Format: double */
+            skinsPerSecond: number;
         };
         PagePlayerListEntry: {
             items: components["schemas"]["PlayerListEntry"][];

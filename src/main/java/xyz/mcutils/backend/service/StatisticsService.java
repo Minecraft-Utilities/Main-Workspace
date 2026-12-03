@@ -3,6 +3,7 @@ package xyz.mcutils.backend.service;
 import lombok.Getter;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import xyz.mcutils.backend.Main;
 import xyz.mcutils.backend.model.dto.response.StatisticsResponse;
@@ -12,8 +13,11 @@ import xyz.mcutils.backend.repository.postgres.SkinRepository;
 import xyz.mcutils.backend.repository.postgres.SkinTrendingRepository;
 import xyz.mcutils.backend.repository.postgres.UsernameChangeEventRepository;
 
+import java.util.ArrayDeque;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.ToLongFunction;
 
 @Service
 @Getter
@@ -32,6 +36,14 @@ public class StatisticsService {
     private final AtomicLong trackedCapeCount = new AtomicLong();
     private final AtomicLong trendingSkinCount = new AtomicLong();
     private final AtomicLong nameChangesCount = new AtomicLong();
+
+    private static final long SAMPLE_INTERVAL_MS = 60_000;
+    private static final long VELOCITY_WINDOW_MS = TimeUnit.HOURS.toMillis(1);
+    private static final double MIN_VELOCITY_SPAN_SECONDS = 60;
+
+    private record CountSample(long timeMillis, long players, long skins) {}
+
+    private final ArrayDeque<CountSample> samples = new ArrayDeque<>();
 
     private volatile boolean trackedPlayerCountLoaded;
     private volatile boolean trackedSkinCountLoaded;
@@ -64,6 +76,21 @@ public class StatisticsService {
         this.capeRepository = capeRepository;
         this.usernameChangeEventRepository = usernameChangeEventRepository;
         INSTANCE = this;
+    }
+
+    @Scheduled(fixedRate = SAMPLE_INTERVAL_MS)
+    void recordSample() {
+        long now = System.currentTimeMillis();
+        synchronized (this.samples) {
+            // Counters are zero until the initial DB load finishes; sampling then would read the load as growth.
+            if (!this.trackedPlayerCountLoaded || !this.trackedSkinCountLoaded) {
+                return;
+            }
+            this.samples.addLast(new CountSample(now, getTrackedPlayerCount(), getTrackedSkinCount()));
+            while (now - this.samples.peekFirst().timeMillis() > VELOCITY_WINDOW_MS) {
+                this.samples.removeFirst();
+            }
+        }
     }
 
     public static void addTrackedPlayerCount(long delta) {
@@ -134,11 +161,49 @@ public class StatisticsService {
     }
 
     /**
-     * Gets the statistics for the app.
+     * Gets the statistics for the app, with growth rates fitted over the last hour.
      *
      * @return the statistics
      */
     public StatisticsResponse getStatistics() {
-        return new StatisticsResponse(getTrackedPlayerCount(), getTrackedSkinCount(), getTrackedCapeCount());
+        double playersPerSecond;
+        double skinsPerSecond;
+        synchronized (this.samples) {
+            playersPerSecond = velocity(CountSample::players);
+            skinsPerSecond = velocity(CountSample::skins);
+        }
+        return new StatisticsResponse(getTrackedPlayerCount(), getTrackedSkinCount(), getTrackedCapeCount(), playersPerSecond, skinsPerSecond);
+    }
+
+    /**
+     * Least-squares slope in counts per second. A fit over the whole window keeps one bulk import
+     * from dominating the rate the way a first-to-last difference would. Must hold {@code samples}.
+     */
+    private double velocity(ToLongFunction<CountSample> counter) {
+        if (this.samples.size() < 2) {
+            return 0;
+        }
+        long startMillis = this.samples.peekFirst().timeMillis();
+        double spanSeconds = (this.samples.peekLast().timeMillis() - startMillis) / 1000.0;
+        if (spanSeconds < MIN_VELOCITY_SPAN_SECONDS) {
+            return 0;
+        }
+        double sumX = 0;
+        double sumY = 0;
+        double sumXY = 0;
+        double sumXX = 0;
+        for (CountSample sample : this.samples) {
+            double x = (sample.timeMillis() - startMillis) / 1000.0;
+            double y = counter.applyAsLong(sample);
+            sumX += x;
+            sumY += y;
+            sumXY += x * y;
+            sumXX += x * x;
+        }
+        double denominator = this.samples.size() * sumXX - sumX * sumX;
+        if (denominator == 0) {
+            return 0;
+        }
+        return Math.max(0, (this.samples.size() * sumXY - sumX * sumY) / denominator);
     }
 }
