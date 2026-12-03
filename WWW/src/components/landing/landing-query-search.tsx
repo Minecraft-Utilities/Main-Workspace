@@ -1,12 +1,26 @@
 "use client";
 
+import { env } from "@/common/env";
+import Image from "next/image";
 import { useRef } from "react";
 import QuerySearch, { type QuerySearchHandle } from "../lookup/query-search";
 
-const examples = [
-  { label: "Notch", query: "Notch" },
+interface Example {
+  label: string;
+  query: string;
+  /** Java username whose head is shown beside the label; omitted for gamertags and servers. */
+  head?: string;
+}
+
+const examples: Example[] = [
+  { label: "Notch", query: "Notch", head: "Notch" },
+  { label: "jeb_", query: "jeb_", head: "jeb_" },
+  { label: "Dinnerbone", query: "Dinnerbone", head: "Dinnerbone" },
+  { label: "ImFascinated", query: "ImFascinated", head: "ImFascinated" },
   { label: ".Fascinated4250", query: ".Fascinated4250" },
   { label: "hypixel.net", query: "hypixel.net" },
+  { label: "2b2t.org", query: "2b2t.org" },
+  { label: "play.cubecraft.net", query: "play.cubecraft.net" },
 ];
 
 export default function LandingQuerySearch() {
@@ -27,8 +41,17 @@ export default function LandingQuerySearch() {
             key={example.label}
             type="button"
             onClick={() => searchRef.current?.submit(example.query)}
-            className="border-border bg-control text-muted-foreground hover:bg-control-hover hover:text-foreground focus-visible:outline-ring h-8 rounded-sm border px-2.5 text-[13px] font-medium transition-colors duration-[120ms] ease-out focus-visible:outline-2 focus-visible:outline-offset-2"
+            className="border-border bg-control inline-flex items-center gap-1.5 text-muted-foreground hover:bg-control-hover hover:text-foreground focus-visible:outline-ring h-8 rounded-sm border px-2.5 text-[13px] font-medium transition-colors duration-[120ms] ease-out focus-visible:outline-2 focus-visible:outline-offset-2"
           >
+            {example.head && (
+              <Image
+                src={`${env.NEXT_PUBLIC_API_URL}/skins/${encodeURIComponent(example.head)}/HEAD_ISO.png?size=48`}
+                alt=""
+                width={20}
+                height={20}
+                className="pixelated size-5 object-contain"
+              />
+            )}
             {example.label}
           </button>
         ))}
