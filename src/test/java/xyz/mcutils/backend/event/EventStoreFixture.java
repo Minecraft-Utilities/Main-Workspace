@@ -13,7 +13,6 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.json.JsonMapper;
 import xyz.mcutils.backend.common.clickhouse.ClickHouseMigrator;
 import xyz.mcutils.backend.metric.impl.event.EventStoreMetrics;
-import xyz.mcutils.backend.repository.clickhouse.ReconciliationRepository;
 import xyz.mcutils.backend.repository.clickhouse.RelayStateRepository;
 
 import java.sql.SQLException;
@@ -43,7 +42,6 @@ public final class EventStoreFixture {
     private final TransactionTemplate transaction;
     private final EventOutboxRepository outbox;
     private final RelayStateRepository relayState;
-    private final ReconciliationRepository reconciliation;
     private final EventRelay relay;
 
     private EventStoreFixture() throws Exception {
@@ -82,7 +80,6 @@ public final class EventStoreFixture {
         this.transaction = new TransactionTemplate(this.transactionManager);
         this.outbox = new EventOutboxRepository(this.jdbc, this.transactionManager, JsonMapper.builder().build());
         this.relayState = new RelayStateRepository(this.client);
-        this.reconciliation = new ReconciliationRepository(this.client, LONG_QUERY_TIMEOUT_MILLIS);
         this.relay = relay(1000);
     }
 
@@ -127,10 +124,6 @@ public final class EventStoreFixture {
 
     public RelayStateRepository relayState() {
         return this.relayState;
-    }
-
-    public ReconciliationRepository reconciliation() {
-        return this.reconciliation;
     }
 
     /**

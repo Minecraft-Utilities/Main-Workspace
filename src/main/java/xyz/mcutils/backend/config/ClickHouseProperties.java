@@ -7,8 +7,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * interface, which is what the client-v2 library speaks.
  *
  * <p>{@code socketTimeoutMs} bounds the request-serving reads. {@code longQueryTimeoutMs} is the explicit
- * network timeout of everything that may legitimately run for a while: migrations, relay inserts and
- * the reconciliation. {@code maxConnections} caps the pool the virtual-threaded request handlers share.
+ * network timeout of everything that may legitimately run for a while: migrations and relay inserts.
+ * {@code maxConnections} caps the pool the virtual-threaded request handlers share.
  */
 @ConfigurationProperties("mc-utils.clickhouse")
 public record ClickHouseProperties(

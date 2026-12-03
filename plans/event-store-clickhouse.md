@@ -347,11 +347,8 @@ one resumes the claimed batch. Two containers during a deploy never relay at onc
   start without ClickHouse, because its schema migrations run at startup.
 - **Lag**: about a second for history, owner counts and pages; the refresh interval for rankings.
 
-### Reconciliation (`EventReconcileJob`, nightly)
-
-Holds the relay lock, then in one `REPEATABLE READ` snapshot compares current owners per skin and cape in `players`
-(plus pending outbox deltas) with `skin_totals` / `cape_totals`, and `unique_owners` with each id's highest ordinal.
-Mismatches are logged and counted as a metric.
+The relay is exact by construction, so there's no recurring cross-store check. The migration script's count-and-total
+verification is the only one.
 
 ## Reads
 
@@ -384,7 +381,7 @@ No cache hides a slow path:
 | `event/EventKind.java`, `event/EventPayload.java` (`SkinPayload`, `CapePayload`, `NamePayload`) | event model |
 | `event/EventOutboxRepository.java` | batched insert in the caller's transaction; claim, read, delete |
 | `event/RelayBatchBuilder.java` | batch + looked-up state → rows for every table |
-| `job/impl/EventRelayJob.java`, `job/impl/EventReconcileJob.java` | relay, reconciliation |
+| `job/impl/EventRelayJob.java` | relay |
 | `job/impl/MonthlyViewsExpiryJob.java`, `repository/postgres/PlayerViewRepository.java` | monthly views |
 | `repository/clickhouse/PlayerHistoryRepository.java` | skin, cape and name history |
 | `repository/clickhouse/OwnerRepository.java` | owner pages, counts, first owner |
@@ -428,8 +425,6 @@ mc-utils:
     enabled: true
   jobs:
     event-relay:
-      enabled: true
-    event-reconcile:
       enabled: true
     monthly-views-expiry:
       enabled: true
@@ -516,7 +511,7 @@ Old adoptions only recorded first-seen and last-equipped times, so equips in bet
 ### Restores
 
 After `V75` the history exists only in ClickHouse, which is on a different VM from Postgres. Restore both VMs from
-the same point in time. After a restore, keep the relay off until reconciliation has run once; if ClickHouse is
+the same point in time. After a restore, keep the relay off and check ClickHouse against Postgres; if it is
 behind, rebuild the affected totals with the statements in `scripts/clickhouse-rebuild/` (also used to add a new
 derived table later).
 
@@ -524,7 +519,7 @@ derived table later).
 
 Through `MetricService`:
 
-- Relay: outbox size and oldest row age, batch size and duration, failures, reconciliation mismatches.
+- Relay: outbox size and oldest row age, batch size and duration, failures.
 - Freshness: ClickHouse query latency per repository, ranking refresh duration and staleness (`system.view_refreshes`).
 - Scheduling: monthly views expired per run, sweep pass progress, hot set size, promotions and demotions.
 
@@ -561,7 +556,7 @@ Each step is one commit with its tests.
 
 1. ClickHouse config, `ClickHouseMigrator` and the `events` table.
 2. Outbox, `EventRelayJob`, relay tests.
-3. Derived tables, `RelayBatchBuilder`, rankings, read repositories, `ClickHouseLeaderboard`, reconciliation.
+3. Derived tables, `RelayBatchBuilder`, rankings, read repositories, `ClickHouseLeaderboard`.
 4. Service rewrites and deletion of the replaced code.
 5. Refresh scheduling and monthly views.
 6. `V74`, the migrator, and the bench rehearsal.

@@ -119,11 +119,6 @@ mc-utils:
   event-relay:
     batch-size: 50000
 
-  # Ids per reconciliation chunk, and how long a step waits for the relay to release its lock.
-  event-reconcile:
-    chunk-size: 100000
-    lock-wait-ms: 60000
-
   # Redis - This is used for caching
   redis:
     host: "127.0.0.1"
@@ -272,8 +267,6 @@ mc-utils:
     name-model-sweep:
       enabled: true
     event-relay:
-      enabled: true
-    event-reconcile:
       enabled: true
     monthly-views-expiry:
       enabled: true

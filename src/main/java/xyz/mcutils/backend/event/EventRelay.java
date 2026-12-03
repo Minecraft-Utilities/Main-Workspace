@@ -102,18 +102,6 @@ public class EventRelay {
         }
     }
 
-    /**
-     * Finishes the batch a crashed relay left claimed, if any, so the outbox holds only rows that
-     * ClickHouse has not seen. For a caller that already holds the lock and needs that to be true.
-     */
-    void finishClaimedBatch(Connection lockConnection) throws SQLException {
-        verifyStoredPosition();
-        OptionalLong claimed = this.outbox.claimedBatch();
-        if (claimed.isPresent()) {
-            relayBatch(lockConnection, claimed.getAsLong());
-        }
-    }
-
     private boolean relayBatches(Connection lockConnection, BooleanSupplier running) throws SQLException {
         verifyStoredPosition();
         boolean relayed = false;
