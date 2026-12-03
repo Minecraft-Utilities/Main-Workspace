@@ -15,6 +15,7 @@ const STATIC_ENTRIES: MetadataRoute.Sitemap = [
   { url: `${BASE_URL}/names`, changeFrequency: "hourly", priority: 0.7 },
   { url: `${BASE_URL}/players`, changeFrequency: "daily", priority: 0.6 },
   { url: `${BASE_URL}/ip`, changeFrequency: "monthly", priority: 0.5 },
+  { url: `${BASE_URL}/status`, changeFrequency: "hourly", priority: 0.6 },
 ];
 
 async function collectCapes(): Promise<MetadataRoute.Sitemap> {

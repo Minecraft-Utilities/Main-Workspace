@@ -15,6 +15,7 @@ export const TOOL_LINKS: FooterLink[] = [
   { name: "Names", href: "/names" },
   { name: "Players", href: "/players" },
   { name: "IP lookup", href: "/ip" },
+  { name: "Status", href: "/status" },
 ];
 
 export const RESOURCE_LINKS: FooterLink[] = [

@@ -2,7 +2,16 @@
 
 import { cn } from "@/common/utils";
 import type { LucideIcon } from "lucide-react";
-import { AtSignIcon, ExternalLink, GlobeIcon, MenuIcon, ScanFaceIcon, ShirtIcon, TrophyIcon } from "lucide-react";
+import {
+  ActivityIcon,
+  AtSignIcon,
+  ExternalLink,
+  GlobeIcon,
+  MenuIcon,
+  ScanFaceIcon,
+  ShirtIcon,
+  TrophyIcon,
+} from "lucide-react";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { type ReactNode, useState } from "react";
@@ -18,6 +27,7 @@ const TOOL_ICONS: Record<string, LucideIcon> = {
   "/names": AtSignIcon,
   "/players": TrophyIcon,
   "/ip": GlobeIcon,
+  "/status": ActivityIcon,
 };
 
 function isActivePath(pathname: string, href: string) {
