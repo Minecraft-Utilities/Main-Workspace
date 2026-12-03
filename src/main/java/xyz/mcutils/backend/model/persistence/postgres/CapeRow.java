@@ -6,7 +6,6 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 import java.time.Instant;
-import java.util.UUID;
 
 @Entity
 @Table(name = "capes")
@@ -25,22 +24,12 @@ public class CapeRow {
     @Column(nullable = false, unique = true, columnDefinition = "bytea")
     private String textureId;
 
-    @Column(nullable = false, name = "unique_owners")
-    private long uniqueOwners;
-
-    @Column(nullable = false, name = "current_owners", insertable = false, updatable = false)
-    private long currentOwners;
-
     @Column(nullable = false, name = "first_seen")
     private Instant firstSeen;
 
-    @Column(name = "first_seen_using_player_id")
-    private UUID firstSeenUsingPlayerId;
-
-    public CapeRow(String name, String textureId, long uniqueOwners, Instant firstSeen) {
+    public CapeRow(String name, String textureId, Instant firstSeen) {
         this.name = name;
         this.textureId = textureId;
-        this.uniqueOwners = uniqueOwners;
         this.firstSeen = firstSeen;
     }
 }

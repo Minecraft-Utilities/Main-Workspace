@@ -2,7 +2,6 @@ package xyz.mcutils.backend.metric.impl.player;
 
 import io.prometheus.metrics.core.metrics.GaugeWithCallback;
 import xyz.mcutils.backend.metric.Metric;
-import xyz.mcutils.backend.model.persistence.postgres.PlayerRow;
 import xyz.mcutils.backend.service.MetricService;
 import xyz.mcutils.backend.service.PlayerService;
 
@@ -20,7 +19,7 @@ import java.util.concurrent.atomic.AtomicReference;
  */
 public class TopSubmittedPlayersMetric extends Metric<TopSubmittedPlayersMetric.Holder> {
 
-    private static final AtomicReference<List<PlayerRow>> SNAPSHOT = new AtomicReference<>(List.of());
+    private static final AtomicReference<List<PlayerService.SubmittedPlayer>> SNAPSHOT = new AtomicReference<>(List.of());
 
     private final PlayerService playerService;
 
@@ -31,8 +30,8 @@ public class TopSubmittedPlayersMetric extends Metric<TopSubmittedPlayersMetric.
                         .help("Submitted UUID count for the top 10 players by submission count")
                         .labelNames("username")
                         .callback(callback -> {
-                            for (PlayerRow player : SNAPSHOT.get()) {
-                                callback.call(player.getSubmittedUuids(), player.getUsername());
+                            for (PlayerService.SubmittedPlayer player : SNAPSHOT.get()) {
+                                callback.call(player.submittedUuids(), player.username());
                             }
                         })
                         .register(MetricService.REGISTRY)

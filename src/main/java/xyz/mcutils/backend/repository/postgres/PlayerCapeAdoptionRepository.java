@@ -21,18 +21,20 @@ public interface PlayerCapeAdoptionRepository extends JpaRepository<PlayerCapeAd
     List<PlayerCapeAdoptionRow> findByPlayerIdOrderByFirstSeenAsc(@Param("playerId") UUID playerId);
 
     @Query("""
-            SELECT new xyz.mcutils.backend.model.domain.cape.CapeOwnerEntry(p.id, p.username, a.firstSeen)
+            SELECT new xyz.mcutils.backend.model.domain.cape.CapeOwnerEntry(p.uuid, p.username, a.firstSeen)
             FROM PlayerCapeAdoptionRow a, PlayerRow p
-            WHERE a.capeId = :capeId AND p.id = a.playerId
+            WHERE a.capeId = :capeId AND p.uuid = a.playerId
             ORDER BY a.firstSeen DESC, a.playerId ASC
             """)
     List<CapeOwnerEntry> findOwnersNewest(@Param("capeId") long capeId, Pageable pageable);
 
     @Query("""
-            SELECT new xyz.mcutils.backend.model.domain.cape.CapeOwnerEntry(p.id, p.username, a.firstSeen)
+            SELECT new xyz.mcutils.backend.model.domain.cape.CapeOwnerEntry(p.uuid, p.username, a.firstSeen)
             FROM PlayerCapeAdoptionRow a, PlayerRow p
-            WHERE a.capeId = :capeId AND p.id = a.playerId
+            WHERE a.capeId = :capeId AND p.uuid = a.playerId
             ORDER BY a.firstSeen ASC, a.playerId ASC
             """)
     List<CapeOwnerEntry> findOwnersOldest(@Param("capeId") long capeId, Pageable pageable);
+
+    long countByCapeId(long capeId);
 }

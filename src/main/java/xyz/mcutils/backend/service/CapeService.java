@@ -100,14 +100,8 @@ public class CapeService {
         CapeRow capeRow = this.getCapeByQuery(query);
         VanillaCape cape = VanillaCape.fromRow(capeRow);
 
-        if (capeRow.getFirstSeenUsingPlayerId() != null) {
-            this.playerRepository.findById(capeRow.getFirstSeenUsingPlayerId())
-                    .ifPresent(p -> cape.setFirstSeenUsing(p.getUsername()));
-        }
-
         List<String> usersOwning = this.playerRepository.findUsernamesByCapeId(capeRow.getId(), PageRequest.of(0, 250));
         cape.setAccountsSeenOwning(usersOwning);
-        cape.setCurrentOwners(capeRow.getCurrentOwners());
 
         return cape;
     }
@@ -122,7 +116,7 @@ public class CapeService {
      */
     public Pagination.Page<CapeOwnerEntry> getPaginatedOwners(String query, int page, String sort) {
         CapeRow cape = this.getCapeByQuery(query);
-        return OwnerPages.page(cape.getUniqueOwners(), page, sort,
+        return OwnerPages.page(this.playerCapeAdoptionRepository.countByCapeId(cape.getId()), page, sort,
                 pageRequest -> this.playerCapeAdoptionRepository.findOwnersNewest(cape.getId(), pageRequest),
                 pageRequest -> this.playerCapeAdoptionRepository.findOwnersOldest(cape.getId(), pageRequest));
     }
@@ -175,8 +169,7 @@ public class CapeService {
             if (existing.isPresent()) {
                 return existing.get();
             }
-            CapeRow row = new CapeRow(null, textureId, 0, Instant.now());
-            row.setFirstSeenUsingPlayerId(playerId);
+            CapeRow row = new CapeRow(null, textureId, Instant.now());
             CapeRow saved = this.capeRepository.save(row);
             StatisticsService.addTrackedCapeCount(1);
             notifyNewCapeDiscovered(token, saved);

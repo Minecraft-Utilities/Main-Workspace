@@ -9,7 +9,6 @@ import org.hibernate.dialect.type.PostgreSQLEnumJdbcType;
 import xyz.mcutils.backend.model.domain.skin.Skin;
 
 import java.time.Instant;
-import java.util.UUID;
 
 @Entity
 @Table(name = "skins")
@@ -33,20 +32,13 @@ public class SkinRow {
     @Column(nullable = false)
     private boolean legacy;
 
-    @Column(nullable = false, name = "unique_owners")
-    private long uniqueOwners;
-
     @Column(nullable = false, name = "first_seen")
     private Instant firstSeen;
 
-    @Column(name = "first_seen_using_player_id")
-    private UUID firstSeenUsingPlayerId;
-
-    public SkinRow(String textureId, Skin.Model model, boolean legacy, long uniqueOwners, Instant firstSeen) {
+    public SkinRow(String textureId, Skin.Model model, boolean legacy, Instant firstSeen) {
         this.textureId = textureId;
         this.model = model;
         this.legacy = legacy;
-        this.uniqueOwners = uniqueOwners;
         this.firstSeen = firstSeen;
     }
 }

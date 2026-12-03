@@ -45,15 +45,15 @@ public class FullPlayer extends BasicPlayer {
 
     public static FullPlayer fromRow(PlayerRow playerRow, PlayerService playerService) {
         CapeRow cape = playerRow.getCape();
-        PlayerRefreshRepository.PlayerStats stats = playerService.getPlayerStats(playerRow.getId());
+        PlayerRefreshRepository.PlayerStats stats = playerService.getPlayerStats(playerRow.getUuid());
         return FullPlayer.builder()
-                .uniqueId(playerRow.getId())
+                .uniqueId(playerRow.getUuid())
                 .username(playerRow.getUsername())
-                .skin(Skin.fromRowForPlayer(playerRow.getSkin(), playerRow.getId()))
-                .cape(cape != null ? VanillaCape.fromRowForPlayer(cape, playerRow.getId()) : null)
+                .skin(Skin.fromRowForPlayer(playerRow.getSkin(), playerRow.getUuid()))
+                .cape(cape != null ? VanillaCape.fromRowForPlayer(cape, playerRow.getUuid()) : null)
                 .firstSeen(playerRow.getFirstSeen())
                 .legacyAccount(playerRow.isLegacyAccount())
-                .submittedUuids(playerRow.getSubmittedUuids())
+                .submittedUuids(playerService.getSubmittedUuids(playerRow))
                 .monthlyViews(stats.monthlyViews())
                 .skinHistory(playerService.getSkinHistory(playerRow))
                 .capeHistory(playerService.getCapeHistory(playerRow))

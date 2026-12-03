@@ -82,9 +82,11 @@ class PlayerNameChangeBroadcastTest {
                 null,
                 null,
                 null,
+                null,
+                null,
                 previousUsernameCheckRepository,
                 // Stands in for the @Lazy self proxy Spring injects, which owns the REQUIRES_NEW boundary.
-                new PlayerService(null, skinService, capeService, this.playerRepository, usernameChangeEventRepository, null, null, this.playerRefreshRepository, null, null, null, null, previousUsernameCheckRepository, null, 64),
+                new PlayerService(null, skinService, capeService, this.playerRepository, usernameChangeEventRepository, null, null, this.playerRefreshRepository, null, null, null, null, null, null, previousUsernameCheckRepository, null, 64),
                 64
         );
 
@@ -95,7 +97,7 @@ class PlayerNameChangeBroadcastTest {
     void pushesEachUsernameChangeTheMomentItIsPersisted() {
         UUID playerId = UUID.randomUUID();
         PlayerRow playerRow = playerRow(playerId, "OldName");
-        when(this.playerRepository.findByIdForUpdate(playerId)).thenReturn(Optional.of(playerRow));
+        when(this.playerRepository.findByUuidForUpdate(playerId)).thenReturn(Optional.of(playerRow));
 
         assertTrue(this.playerService.persistPlayerRefresh(new PlayerService.PlayerUpdate(duePlayer(playerRow), profile(playerId, "NewName")), new ArrayList<>()));
 
@@ -109,7 +111,7 @@ class PlayerNameChangeBroadcastTest {
     void pushesNothingWhenTheUsernameIsUnchanged() {
         UUID playerId = UUID.randomUUID();
         PlayerRow playerRow = playerRow(playerId, "SameName");
-        when(this.playerRepository.findByIdForUpdate(playerId)).thenReturn(Optional.of(playerRow));
+        when(this.playerRepository.findByUuidForUpdate(playerId)).thenReturn(Optional.of(playerRow));
 
         assertTrue(this.playerService.persistPlayerRefresh(new PlayerService.PlayerUpdate(duePlayer(playerRow), profile(playerId, "SameName")), new ArrayList<>()));
 
@@ -140,12 +142,12 @@ class PlayerNameChangeBroadcastTest {
     private static PlayerRow playerRow(UUID playerId, String username) {
         SkinRow skin = mock(SkinRow.class);
         when(skin.getTextureId()).thenReturn("skin-texture");
-        return new PlayerRow(playerId, username, false, 0, skin, null, LAST_UPDATED);
+        return new PlayerRow(playerId, username, false, skin, null, LAST_UPDATED);
     }
 
     private static PlayerRefreshRepository.DuePlayer duePlayer(PlayerRow row) {
         return new PlayerRefreshRepository.DuePlayer(
-                row.getId(), row.getUsername(), false, "skin-texture", null, 0, 0, LAST_UPDATED, 0);
+                row.getUuid(), row.getUsername(), false, "skin-texture", null, 0, 0, LAST_UPDATED, 0);
     }
 
     /**

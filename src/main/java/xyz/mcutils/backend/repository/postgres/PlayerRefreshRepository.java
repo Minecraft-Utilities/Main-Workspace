@@ -28,7 +28,8 @@ import java.util.UUID;
 public class PlayerRefreshRepository {
     private static final String SELECT_DUE_VIEWED = """
             SELECT s.player_id FROM player_monthly_views v
-            JOIN player_refresh_state s ON s.player_id = v.player_id
+            JOIN players p ON p.pid = v.pid
+            JOIN player_refresh_state s ON s.player_id = p.uuid
             WHERE s.next_refresh_at < :now
             ORDER BY v.views DESC, s.next_refresh_at ASC
             LIMIT :limit
@@ -36,7 +37,7 @@ public class PlayerRefreshRepository {
     private static final String SELECT_DUE_BY_CHANGE_COUNT = """
             SELECT s.player_id FROM player_refresh_state s
             WHERE s.next_refresh_at < :now AND %s
-              AND NOT EXISTS (SELECT 1 FROM player_monthly_views v WHERE v.player_id = s.player_id)
+              AND NOT EXISTS (SELECT 1 FROM player_monthly_views v JOIN players p ON p.pid = v.pid WHERE p.uuid = s.player_id)
             ORDER BY %s
             LIMIT :limit
             """;
@@ -49,10 +50,10 @@ public class PlayerRefreshRepository {
             SELECT s.player_id, s.change_count, s.observed_days, s.last_updated, COALESCE(v.views, 0) AS monthly_views,
                    p.username, p.legacy_account, sk.texture_id AS skin_texture_id, c.texture_id AS cape_texture_id
             FROM player_refresh_state s
-            JOIN players p ON p.id = s.player_id
+            JOIN players p ON p.uuid = s.player_id
             JOIN skins sk ON sk.id = p.skin_id
             LEFT JOIN capes c ON c.id = p.cape_id
-            LEFT JOIN player_monthly_views v ON v.player_id = s.player_id
+            LEFT JOIN player_monthly_views v ON v.pid = p.pid
             WHERE s.player_id = ANY(:ids::uuid[])
             """;
 
@@ -119,7 +120,8 @@ public class PlayerRefreshRepository {
         return this.jdbc.sql("""
                         SELECT s.last_updated, COALESCE(v.views, 0) AS views
                         FROM player_refresh_state s
-                        LEFT JOIN player_monthly_views v ON v.player_id = s.player_id
+                        JOIN players p ON p.uuid = s.player_id
+                        LEFT JOIN player_monthly_views v ON v.pid = p.pid
                         WHERE s.player_id = :id
                         """)
                 .param("id", playerId)

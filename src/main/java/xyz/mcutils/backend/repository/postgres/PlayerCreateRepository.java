@@ -42,32 +42,29 @@ public class PlayerCreateRepository {
         String[] ids = new String[n];
         String[] names = new String[n];
         boolean[] legacy = new boolean[n];
-        long[] submitted = new long[n];
         long[] skinIds = new long[n];
         Long[] capeIds = new Long[n];
         long[] firstSeen = new long[n];
         for (int i = 0; i < n; i++) {
             PlayerRow row = rows.get(i);
-            ids[i] = row.getId().toString();
+            ids[i] = row.getUuid().toString();
             names[i] = row.getUsername();
             legacy[i] = row.isLegacyAccount();
-            submitted[i] = row.getSubmittedUuids();
             skinIds[i] = row.getSkin().getId();
             capeIds[i] = row.getCape() != null ? row.getCape().getId() : null;
             firstSeen[i] = row.getFirstSeen().toEpochMilli();
         }
         return this.jdbc.sql("""
-                        INSERT INTO players (id, username, legacy_account, submitted_uuids, skin_id, cape_id, first_seen)
-                        SELECT v.id::uuid, v.username, v.legacy, v.submitted, v.skin_id, v.cape_id, to_timestamp(v.first_seen / 1000.0)
-                        FROM unnest(:ids::text[], :names::text[], :legacy::boolean[], :submitted::bigint[],
+                        INSERT INTO players (uuid, username, legacy_account, skin_id, cape_id, first_seen)
+                        SELECT v.uuid::uuid, v.username, v.legacy, v.skin_id, v.cape_id, to_timestamp(v.first_seen / 1000.0)
+                        FROM unnest(:ids::text[], :names::text[], :legacy::boolean[],
                                     :skins::bigint[], :capes::bigint[], :seen::bigint[])
-                             AS v(id, username, legacy, submitted, skin_id, cape_id, first_seen)
-                        ON CONFLICT (id) DO NOTHING
+                             AS v(uuid, username, legacy, skin_id, cape_id, first_seen)
+                        ON CONFLICT (uuid) DO NOTHING
                         """)
                 .param("ids", ids)
                 .param("names", names)
                 .param("legacy", legacy)
-                .param("submitted", submitted)
                 .param("skins", skinIds)
                 .param("capes", capeIds)
                 .param("seen", firstSeen)

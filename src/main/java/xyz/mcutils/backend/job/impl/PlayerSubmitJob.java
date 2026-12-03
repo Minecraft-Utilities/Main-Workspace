@@ -84,7 +84,7 @@ public class PlayerSubmitJob implements Job {
         }
         List<QueueEntry> toProcess = filterExisting(entries);
         Map<UUID, Long> submitterCounts = processEntries(toProcess, context);
-        submitterCounts.forEach(playerService::incrementSubmittedUuids);
+        playerService.incrementSubmittedUuids(submitterCounts);
     }
 
     private List<QueueEntry> parseEntries(List<String> batch) {

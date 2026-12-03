@@ -114,11 +114,6 @@ public class SkinService {
         SkinRow skinRow = this.getSkinByQuery(query);
         Skin skin = Skin.fromRow(skinRow);
 
-        if (skinRow.getFirstSeenUsingPlayerId() != null) {
-            this.playerRepository.findById(skinRow.getFirstSeenUsingPlayerId())
-                    .ifPresent(p -> skin.setFirstSeenUsing(p.getUsername()));
-        }
-
         List<String> usersUsing = this.playerRepository.findUsernamesBySkinId(skinRow.getId(), PageRequest.of(0, 250));
         skin.setAccountsSeenUsing(usersUsing);
         skin.setCurrentOwners(this.skinCurrentOwnersRepository.findById(skinRow.getId()).map(SkinCurrentOwnersRow::getOwners).orElse(0L));
@@ -136,7 +131,7 @@ public class SkinService {
      */
     public Pagination.Page<SkinOwnerEntry> getPaginatedOwners(String query, int page, String sort) {
         SkinRow skin = this.getSkinByQuery(query);
-        return OwnerPages.page(skin.getUniqueOwners(), page, sort,
+        return OwnerPages.page(this.playerSkinAdoptionRepository.countBySkinId(skin.getId()), page, sort,
                 pageRequest -> this.playerSkinAdoptionRepository.findOwnersNewest(skin.getId(), pageRequest),
                 pageRequest -> this.playerSkinAdoptionRepository.findOwnersOldest(skin.getId(), pageRequest));
     }
@@ -172,7 +167,7 @@ public class SkinService {
         boolean isUsername = !UUIDUtils.isUuid(playerQuery);
         Optional<SkinRow> optionalSkinRow = isUsername
                 ? this.playerRepository.findSkinByUsernameIgnoreCase(playerQuery)
-                : this.playerRepository.findSkinById(UUIDUtils.parseUuid(playerQuery));
+                : this.playerRepository.findSkinByUuid(UUIDUtils.parseUuid(playerQuery));
         if (optionalSkinRow.isEmpty()) {
             throw new NotFoundException("Skin not found for player '%s'".formatted(playerQuery));
         }
@@ -190,7 +185,7 @@ public class SkinService {
         boolean isUsername = !UUIDUtils.isUuid(query);
         Optional<PlayerRow> player = isUsername
                 ? this.playerRepository.findByUsernameIgnoreCase(query)
-                : this.playerRepository.findById(UUIDUtils.parseUuid(query));
+                : this.playerRepository.findByUuid(UUIDUtils.parseUuid(query));
         return player.map(PlayerRow::getUsername);
     }
 
@@ -218,8 +213,7 @@ public class SkinService {
             Skin.Model model = token.metadata() == null
                     ? Skin.Model.DEFAULT
                     : Skin.Model.valueOf(token.metadata().model().toUpperCase());
-            SkinRow row = new SkinRow(textureId, model, false, 0, Instant.now());
-            row.setFirstSeenUsingPlayerId(playerId);
+            SkinRow row = new SkinRow(textureId, model, false, Instant.now());
             SkinRow saved = this.skinRepository.save(row);
             StatisticsService.addTrackedSkinCount(1);
             this.legacySkinCheckService.enqueue(textureId);

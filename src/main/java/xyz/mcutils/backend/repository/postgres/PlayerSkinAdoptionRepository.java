@@ -26,18 +26,20 @@ public interface PlayerSkinAdoptionRepository extends JpaRepository<PlayerSkinAd
     List<PlayerSkinAdoptionRow> findByPlayerIdOrderByFirstSeenAsc(@Param("playerId") UUID playerId);
 
     @Query("""
-            SELECT new xyz.mcutils.backend.model.domain.skin.SkinOwnerEntry(p.id, p.username, a.firstSeen)
+            SELECT new xyz.mcutils.backend.model.domain.skin.SkinOwnerEntry(p.uuid, p.username, a.firstSeen)
             FROM PlayerSkinAdoptionRow a, PlayerRow p
-            WHERE a.skinId = :skinId AND p.id = a.playerId
+            WHERE a.skinId = :skinId AND p.uuid = a.playerId
             ORDER BY a.firstSeen DESC, a.playerId ASC
             """)
     List<SkinOwnerEntry> findOwnersNewest(@Param("skinId") long skinId, Pageable pageable);
 
     @Query("""
-            SELECT new xyz.mcutils.backend.model.domain.skin.SkinOwnerEntry(p.id, p.username, a.firstSeen)
+            SELECT new xyz.mcutils.backend.model.domain.skin.SkinOwnerEntry(p.uuid, p.username, a.firstSeen)
             FROM PlayerSkinAdoptionRow a, PlayerRow p
-            WHERE a.skinId = :skinId AND p.id = a.playerId
+            WHERE a.skinId = :skinId AND p.uuid = a.playerId
             ORDER BY a.firstSeen ASC, a.playerId ASC
             """)
     List<SkinOwnerEntry> findOwnersOldest(@Param("skinId") long skinId, Pageable pageable);
+
+    long countBySkinId(long skinId);
 }

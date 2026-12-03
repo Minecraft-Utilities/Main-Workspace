@@ -68,7 +68,7 @@ Not events, and why:
 |---|---|
 | Views | Postgres counter (see "Monthly views"): deduplicated, no history needed |
 | Submitted UUIDs | `player_submissions`: a plain counter |
-| Legacy flag | `players.legacy`: nothing reads its history |
+| Legacy flag | `players.legacy_account`: nothing reads its history |
 
 ## Postgres
 
@@ -81,7 +81,7 @@ CREATE TABLE players (
 	username   TEXT        NOT NULL,
 	skin_id    BIGINT      NOT NULL REFERENCES skins (id),
 	cape_id    BIGINT      REFERENCES capes (id),
-	legacy     BOOLEAN     NOT NULL,
+	legacy_account BOOLEAN   NOT NULL,
 	first_seen TIMESTAMPTZ NOT NULL
 );
 CREATE INDEX idx_players_username_upper ON players (upper(username) text_pattern_ops);
@@ -201,6 +201,11 @@ CREATE TABLE refresh_sweep_checkpoints (
 - **Cold players** have no row. A cursor sweeps `players` in `pid` order with whatever capacity the hot players leave.
   A change found by the sweep makes the player hot; a hot player whose evidence decays and whose `viewed_until` has
   passed is deleted and goes back to the sweep.
+- **Each refresh run** takes the due hot players first and fills the rest of its chunk from the cursor. A cold check
+  that finds a change inserts a `refresh_hot` row with one change observed over the time since the sweep last passed
+  the player; a cold check that fails or finds nothing writes nothing. At the end of `players` the cursor goes back to
+  0 and `pass` increments.
+- **A view** inserts or updates the player's `refresh_hot` row with `viewed_until`, so a viewed cold player becomes hot.
 - **"Last updated" for a cold player** is the oldest checkpoint of the current pass with `cursor_pid ≥ pid` (when the
   cursor passed them), else the last checkpoint of the previous pass. The sweep writes one checkpoint a minute and
   prunes those older than two passes.
@@ -450,14 +455,14 @@ The `player-views-rebuild`, `skin-trending-rebuild` and `owner-count-fold` jobs 
 One cutover, one direction. Release N contains only the new code; nothing in it reads the old tables. Flyway changes
 the schema, and a one-off migrator moves the data during a maintenance window.
 
-### `V73` (release N)
+### `V74` (release N; `V73` creates the outbox)
 
 - Drop the old triggers and functions, and the old tables' foreign keys to `players`. The old tables stay where they
-  are, untouched, until `V74`.
+  are, untouched, until `V75`.
 - `players`: add `pid` as an identity column (one table rewrite), move the primary key to it (`uuid` stays unique),
   change `username` to `TEXT`.
 - Create `player_submissions` from `submitted_uuids > 0`, then drop that column and its index.
-- `skins` / `capes`: drop the count columns and their index. `first_seen_using_player_id` stays until `V74` for the
+- `skins` / `capes`: drop the count columns and their index. `first_seen_using_player_id` stays until `V75` for the
   migrator.
 - Rename the old `player_monthly_views` out of the way and create the new tables empty.
 
@@ -467,7 +472,7 @@ the schema, and a one-off migrator moves the data during a maintenance window.
 the `postgresql()` table function, using a temporary named collection built from environment variables so
 credentials stay out of the repo and the query logs.
 
-It refuses to start unless `V73` is the latest migration, the ClickHouse schema is current, and every target table is
+It refuses to start unless `V74` is the latest migration, the ClickHouse schema is current, and every target table is
 empty. `--reset` empties the targets for a clean retry. Each step prints its duration and row count.
 
 1. **Postgres**, one transaction:
@@ -492,7 +497,7 @@ empty. `--reset` empties the targets for a clean retry. Each step prints its dur
    - Current owners, against `players`.
    - Name change counts, first owners, monthly views.
 
-### `V74` (release N+1)
+### `V75` (release N+1)
 
 Drop the old tables and `first_seen_using_player_id`, and delete the migrator.
 
@@ -500,7 +505,7 @@ Drop the old tables and `first_seen_using_player_id`, and delete the migrator.
 
 1. Rehearse on a clone of the bench database; record each step's time and the table sizes before and after.
 2. Maintenance mode on (Coolify), all jobs off, snapshot the Postgres VM.
-3. Deploy release N (`V73` and the ClickHouse schema run at startup).
+3. Deploy release N (`V74` and the ClickHouse schema run at startup).
 4. Run the migrator until verification passes.
 5. Jobs on, maintenance off, confirm relay lag stays under 5 seconds.
 
@@ -510,7 +515,7 @@ Old adoptions only recorded first-seen and last-equipped times, so equips in bet
 
 ### Restores
 
-After `V74` the history exists only in ClickHouse, which is on a different VM from Postgres. Restore both VMs from
+After `V75` the history exists only in ClickHouse, which is on a different VM from Postgres. Restore both VMs from
 the same point in time. After a restore, keep the relay off until reconciliation has run once; if ClickHouse is
 behind, rebuild the affected totals with the statements in `scripts/clickhouse-rebuild/` (also used to add a new
 derived table later).
@@ -544,7 +549,7 @@ Testcontainers with Postgres and ClickHouse.
 - **Scheduling**: sweep order, promotion, demotion, new players start hot, "last updated" from checkpoints.
 - **Reads**: history, owner pages both ways, every leaderboard, stats. At bench scale with caches off, every read
   meets its target at the deepest page.
-- **Migrator**: from a `V72` database seeded with old-schema fixtures, `V73` then `run.sh` exits 0 with the expected
+- **Migrator**: from a `V72` database seeded with old-schema fixtures, `V74` then `run.sh` exits 0 with the expected
   contents; a corrupted fixture makes verification fail.
 
 Also update `PlayerNameChangeBroadcastTest` and the benchmark's `seed.sh`, `sql/*` and `run-app.sh` (which sets
@@ -559,8 +564,8 @@ Each step is one commit with its tests.
 3. Derived tables, `RelayBatchBuilder`, rankings, read repositories, `ClickHouseLeaderboard`, reconciliation.
 4. Service rewrites and deletion of the replaced code.
 5. Refresh scheduling and monthly views.
-6. `V73`, the migrator, and the bench rehearsal.
-7. Prod cutover, then `V74`.
+6. `V74`, the migrator, and the bench rehearsal.
+7. Prod cutover, then `V75`.
 
 ## Decisions
 

@@ -43,10 +43,10 @@ public class PlayerViewService {
             throw new BadRequestException("Invalid Turnstile Token");
         }
         PlayerRow player = this.playerService.getPlayer(request.playerQuery());
-        boolean alreadyViewed = playerViewEventRepository.existsByPlayerIdAndIpAddressAndViewedAtAfter(player.getId(), ipHash,
+        boolean alreadyViewed = playerViewEventRepository.existsByPlayerIdAndIpAddressAndViewedAtAfter(player.getUuid(), ipHash,
                 Instant.now().minus(MonthlyViewsLeaderboard.VIEW_WINDOW));
         if (!alreadyViewed) {
-            this.playerViewEventRepository.save(new PlayerViewEventRow(player.getId(), ipHash, Instant.now()));
+            this.playerViewEventRepository.save(new PlayerViewEventRow(player.getUuid(), ipHash, Instant.now()));
         }
     }
 }

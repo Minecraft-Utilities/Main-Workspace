@@ -11,21 +11,24 @@ import java.util.UUID;
 @Table(name = "players")
 @Getter
 @Setter
-@AllArgsConstructor
 @NoArgsConstructor
 public class PlayerRow {
+    /**
+     * Internal key that every other table and ClickHouse reference. It never leaves the backend; the API speaks {@link #uuid}.
+     */
     @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Setter(AccessLevel.NONE)
-    private UUID id;
+    private long pid;
+
+    @Column(nullable = false, unique = true, updatable = false)
+    private UUID uuid;
 
     @Column(nullable = false)
     private String username;
 
     @Column(nullable = false)
     private boolean legacyAccount;
-
-    @Column(nullable = false, name = "submitted_uuids")
-    private long submittedUuids;
 
     @ManyToOne
     @JoinColumn(nullable = false, name = "skin_id")
@@ -38,4 +41,13 @@ public class PlayerRow {
 
     @Column(nullable = false)
     private Instant firstSeen;
+
+    public PlayerRow(UUID uuid, String username, boolean legacyAccount, SkinRow skin, @Nullable CapeRow cape, Instant firstSeen) {
+        this.uuid = uuid;
+        this.username = username;
+        this.legacyAccount = legacyAccount;
+        this.skin = skin;
+        this.cape = cape;
+        this.firstSeen = firstSeen;
+    }
 }

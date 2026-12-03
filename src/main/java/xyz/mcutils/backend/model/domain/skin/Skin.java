@@ -193,7 +193,7 @@ public class Skin extends Texture implements PartRenderable<Skin, Skin.SkinPart>
                 skinRow.getId(),
                 skinRow.getTextureId(),
                 skinRow.getModel(),
-                skinRow.getUniqueOwners(),
+                0,
                 skinRow.isLegacy(),
                 skinRow.getFirstSeen()
         );

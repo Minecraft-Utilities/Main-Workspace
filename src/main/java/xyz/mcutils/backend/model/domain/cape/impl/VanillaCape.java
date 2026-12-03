@@ -132,7 +132,7 @@ public class VanillaCape extends Cape<VanillaCape.Part> {
                 capeRow.getId(),
                 capeRow.getName(),
                 capeRow.getTextureId(),
-                capeRow.getUniqueOwners(),
+                0,
                 capeRow.getFirstSeen()
         );
     }

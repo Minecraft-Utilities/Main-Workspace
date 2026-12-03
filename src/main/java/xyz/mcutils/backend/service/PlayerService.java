@@ -29,6 +29,8 @@ import xyz.mcutils.backend.model.token.mojang.MojangProfileToken;
 import xyz.mcutils.backend.model.token.mojang.MojangUsernameToUuidToken;
 import xyz.mcutils.backend.model.token.mojang.SkinTextureToken;
 import xyz.mcutils.backend.repository.postgres.PlayerCapeAdoptionRepository;
+import xyz.mcutils.backend.repository.postgres.PlayerIdRepository;
+import xyz.mcutils.backend.repository.postgres.PlayerIdRepository.PlayerIdentity;
 import xyz.mcutils.backend.repository.postgres.PlayerCreateRepository;
 import xyz.mcutils.backend.repository.postgres.PlayerRefreshRepository;
 import xyz.mcutils.backend.repository.postgres.PlayerRefreshRepository.DuePlayer;
@@ -44,6 +46,7 @@ import java.util.function.Function;
 import xyz.mcutils.backend.repository.postgres.PlayerRefreshStateRepository;
 import xyz.mcutils.backend.repository.postgres.PlayerRepository;
 import xyz.mcutils.backend.repository.postgres.PlayerSkinAdoptionRepository;
+import xyz.mcutils.backend.repository.postgres.PlayerSubmissionRepository;
 import xyz.mcutils.backend.repository.postgres.PreviousUsernameCheckRepository;
 import xyz.mcutils.backend.repository.postgres.UsernameChangeEventRepository;
 import xyz.mcutils.backend.websocket.WebSocketManager;
@@ -89,6 +92,8 @@ public class PlayerService {
     private final PlayerCreateRepository playerCreateRepository;
     private final MonthlyViewsLeaderboard monthlyViewsLeaderboard;
     private final SubmittedUuidsLeaderboard submittedUuidsLeaderboard;
+    private final PlayerIdRepository playerIdRepository;
+    private final PlayerSubmissionRepository playerSubmissionRepository;
     private final PreviousUsernameCheckRepository previousUsernameCheckRepository;
     private final PlayerService self;
 
@@ -103,6 +108,8 @@ public class PlayerService {
                          MonthlyViewsLeaderboard monthlyViewsLeaderboard,
                          SubmittedUuidsLeaderboard submittedUuidsLeaderboard,
                          PlayerCreateRepository playerCreateRepository,
+                         PlayerIdRepository playerIdRepository,
+                         PlayerSubmissionRepository playerSubmissionRepository,
                          PreviousUsernameCheckRepository previousUsernameCheckRepository,
                          @Lazy PlayerService self,
                          @Value("${mc-utils.player-refresh.concurrent-persists:64}") int concurrentPersists) {
@@ -118,6 +125,8 @@ public class PlayerService {
         this.monthlyViewsLeaderboard = monthlyViewsLeaderboard;
         this.submittedUuidsLeaderboard = submittedUuidsLeaderboard;
         this.playerCreateRepository = playerCreateRepository;
+        this.playerIdRepository = playerIdRepository;
+        this.playerSubmissionRepository = playerSubmissionRepository;
         this.previousUsernameCheckRepository = previousUsernameCheckRepository;
         this.self = self;
         this.persistSemaphore = new Semaphore(concurrentPersists);
@@ -132,7 +141,7 @@ public class PlayerService {
         return playerLoader.get(query, () -> {
             boolean isUsername = !UUIDUtils.isUuid(query);
             UUID parsedUuid = isUsername ? null : UUIDUtils.parseUuid(query);
-            Optional<PlayerRow> optionalPlayerRow = isUsername ? this.playerRepository.findByUsernameIgnoreCase(query) : this.playerRepository.findById(parsedUuid);
+            Optional<PlayerRow> optionalPlayerRow = isUsername ? this.playerRepository.findByUsernameIgnoreCase(query) : this.playerRepository.findByUuid(parsedUuid);
             if (optionalPlayerRow.isEmpty()) {
                 UUID uuid = parsedUuid;
                 if (isUsername) {
@@ -153,22 +162,22 @@ public class PlayerService {
 
             PlayerRow playerRow = optionalPlayerRow.get();
             // Only refresh on-demand for viewed players; the background loop owns the long tail.
-            PlayerRefreshStateRow refreshState = this.playerRefreshStateRepository.findById(playerRow.getId()).orElse(null);
+            PlayerRefreshStateRow refreshState = this.playerRefreshStateRepository.findById(playerRow.getUuid()).orElse(null);
             if (refreshState != null && refreshState.getNextRefreshAt().isBefore(Instant.now())
-                    && this.monthlyViewsLeaderboard.valueOf(playerRow.getId()) > 0
-                    && this.refreshesInFlight.add(playerRow.getId())) {
+                    && this.monthlyViewsLeaderboard.valueOf(playerRow.getPid()) > 0
+                    && this.refreshesInFlight.add(playerRow.getUuid())) {
                 Main.EXECUTOR.execute(() -> {
                     try {
-                        MojangProfileToken token = this.mojangService.getProfile(playerRow.getId().toString());
+                        MojangProfileToken token = this.mojangService.getProfile(playerRow.getUuid().toString());
                         if (token == null) {
-                            this.bumpRefreshFailure(playerRow.getId());
+                            this.bumpRefreshFailure(playerRow.getUuid());
                             return;
                         }
                         this.self.updatePlayer(playerRow, refreshState, token);
                     } catch (Exception e) {
-                        this.bumpRefreshFailure(playerRow.getId());
+                        this.bumpRefreshFailure(playerRow.getUuid());
                     } finally {
-                        this.refreshesInFlight.remove(playerRow.getId());
+                        this.refreshesInFlight.remove(playerRow.getUuid());
                     }
                 });
             }
@@ -189,7 +198,7 @@ public class PlayerService {
         if (!UUIDUtils.isUuid(query)) {
             return this.playerRepository.findByUsernameIgnoreCase(query);
         }
-        return this.playerRepository.findById(UUIDUtils.parseUuid(query));
+        return this.playerRepository.findByUuid(UUIDUtils.parseUuid(query));
     }
 
     @Transactional
@@ -207,7 +216,6 @@ public class PlayerService {
                 id,
                 token.getName(),
                 token.getLegacy() != null && token.getLegacy(),
-                0,
                 skin,
                 cape,
                 now
@@ -268,7 +276,7 @@ public class PlayerService {
         capeFutures.forEach((textureId, future) -> capesByTextureId.put(textureId, future.join()));
 
         List<UUID> ids = tokens.stream().map(t -> UUIDUtils.parseUuid(t.getId())).toList();
-        Set<UUID> existingIds = this.playerRepository.findExistingIds(ids);
+        Set<UUID> existingIds = this.playerRepository.findExistingUuids(ids);
 
         List<PlayerRow> playerRows = new ArrayList<>();
         List<PlayerRefreshStateRow> refreshStates = new ArrayList<>();
@@ -291,7 +299,7 @@ public class PlayerService {
                 capeAdoptions.add(new PlayerCapeAdoptionRow(id, cape.getId(), now, null));
             }
             playerRows.add(new PlayerRow(id, token.getName(), token.getLegacy() != null && token.getLegacy(),
-                    0, skin, cape, now));
+                    skin, cape, now));
             refreshStates.add(new PlayerRefreshStateRow(id, now.plus(PlayerRefreshSchedule.BASE_INTERVAL), 0, 0, now));
         }
 
@@ -358,7 +366,7 @@ public class PlayerService {
     public void updatePlayer(PlayerRow playerRow, PlayerRefreshStateRow refreshState, MojangProfileToken token) {
         CapeRow cape = playerRow.getCape();
         DuePlayer player = new DuePlayer(
-                playerRow.getId(),
+                playerRow.getUuid(),
                 playerRow.getUsername(),
                 playerRow.isLegacyAccount(),
                 playerRow.getSkin().getTextureId(),
@@ -366,7 +374,7 @@ public class PlayerService {
                 refreshState.getChangeCount(),
                 refreshState.getObservedDays(),
                 refreshState.getLastUpdated(),
-                this.monthlyViewsLeaderboard.valueOf(playerRow.getId())
+                this.monthlyViewsLeaderboard.valueOf(playerRow.getPid())
         );
         List<ScheduleUpdate> unchanged = new ArrayList<>(1);
         this.persistPlayerRefresh(new PlayerUpdate(player, token), unchanged);
@@ -437,7 +445,7 @@ public class PlayerService {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public UsernameChangeEventRow persistPlayerUpdate(PreparedPlayerUpdate prepared) {
         Instant now = Instant.now();
-        Optional<PlayerRow> locked = this.playerRepository.findByIdForUpdate(prepared.player().id());
+        Optional<PlayerRow> locked = this.playerRepository.findByUuidForUpdate(prepared.player().id());
         if (locked.isEmpty()) {
             return null;
         }
@@ -476,7 +484,7 @@ public class PlayerService {
         String previousUsername = playerRow.getUsername();
         if (!previousUsername.equals(token.getName())) {
             playerRow.setUsername(token.getName());
-            usernameChangeEventRow = new UsernameChangeEventRow(playerRow.getId(), token.getName(), previousUsername, now);
+            usernameChangeEventRow = new UsernameChangeEventRow(playerRow.getUuid(), token.getName(), previousUsername, now);
             changeCount++;
             MetricService.getMetric(PlayerChangesDetectedMetric.class).record(PlayerChangesDetectedMetric.USERNAME);
         }
@@ -484,10 +492,10 @@ public class PlayerService {
         boolean hadChanges = changeCount > 0;
         this.playerRefreshRepository.recordSchedules(List.of(scheduleRefresh(prepared.player(), hadChanges, now)));
         if (equippedSkinId != null) {
-            recordSkinEquips(List.of(new PlayerSkinAdoptionRow(playerRow.getId(), equippedSkinId, now, now)), now);
+            recordSkinEquips(List.of(new PlayerSkinAdoptionRow(playerRow.getUuid(), equippedSkinId, now, now)), now);
         }
         if (equippedCapeId != null) {
-            recordCapeEquips(List.of(new PlayerCapeAdoptionRow(playerRow.getId(), equippedCapeId, now, now)), now);
+            recordCapeEquips(List.of(new PlayerCapeAdoptionRow(playerRow.getUuid(), equippedCapeId, now, now)), now);
         }
         if (usernameChangeEventRow != null) {
             this.usernameChangeEventRepository.save(usernameChangeEventRow);
@@ -510,7 +518,7 @@ public class PlayerService {
 
     public Set<UsernameHistory> getUsernameHistory(PlayerRow player) {
         List<UsernameChangeEventRow> events = this.usernameChangeEventRepository
-                .findByPlayerIdOrderByTimestampDesc(player.getId())
+                .findByPlayerIdOrderByTimestampDesc(player.getUuid())
                 .stream()
                 .filter(row -> row.getPreviousUsername() != null)
                 .toList();
@@ -535,7 +543,7 @@ public class PlayerService {
 
     @Transactional(readOnly = true)
     public Set<Skin> getSkinHistory(PlayerRow player) {
-        List<PlayerSkinAdoptionRow> adoptions = this.playerSkinAdoptionRepository.findByPlayerIdOrderByFirstSeenAsc(player.getId());
+        List<PlayerSkinAdoptionRow> adoptions = this.playerSkinAdoptionRepository.findByPlayerIdOrderByFirstSeenAsc(player.getUuid());
         return adoptions.stream()
                 .filter(adoption -> adoption.getSkin() != null)
                 .map(adoption -> {
@@ -548,7 +556,7 @@ public class PlayerService {
 
     @Transactional(readOnly = true)
     public Set<VanillaCape> getCapeHistory(PlayerRow player) {
-        List<PlayerCapeAdoptionRow> adoptions = this.playerCapeAdoptionRepository.findByPlayerIdOrderByFirstSeenAsc(player.getId());
+        List<PlayerCapeAdoptionRow> adoptions = this.playerCapeAdoptionRepository.findByPlayerIdOrderByFirstSeenAsc(player.getUuid());
         return adoptions.stream()
                 .filter(adoption -> adoption.getCape() != null)
                 .map(adoption -> {
@@ -569,7 +577,7 @@ public class PlayerService {
      *
      * @throws BadRequestException when the page is outside the list
      */
-    public Pagination.Page<PlayerListEntry> getPlayerList(Leaderboard<UUID> leaderboard, int page) {
+    public Pagination.Page<PlayerListEntry> getPlayerList(Leaderboard<Long> leaderboard, int page) {
         if (page > MAX_PAGES) {
             throw new BadRequestException("Invalid or unknown page '%s'".formatted(page));
         }
@@ -578,13 +586,13 @@ public class PlayerService {
                 .setItemsPerPage(PLAYERS_PER_PAGE)
                 .setTotalItems(totalItems);
         return pagination.getPage(page, (callback) -> {
-            List<Leaderboard.Ranked<UUID>> ranked = leaderboard.page(callback.limit(), callback.skip());
-            Map<UUID, PlayerRow> playersById = this.playerRepository.findAllById(ranked.stream().map(Leaderboard.Ranked::id).toList()).stream()
-                    .collect(Collectors.toMap(PlayerRow::getId, Function.identity()));
+            List<Leaderboard.Ranked<Long>> ranked = leaderboard.page(callback.limit(), callback.skip());
+            Map<Long, PlayerRow> playersByPid = this.playerRepository.findAllById(ranked.stream().map(Leaderboard.Ranked::id).toList()).stream()
+                    .collect(Collectors.toMap(PlayerRow::getPid, Function.identity()));
             List<PlayerListEntry> entries = new ArrayList<>(ranked.size());
             for (int i = 0; i < ranked.size(); i++) {
-                Leaderboard.Ranked<UUID> entry = ranked.get(i);
-                PlayerRow player = playersById.get(entry.id());
+                Leaderboard.Ranked<Long> entry = ranked.get(i);
+                PlayerRow player = playersByPid.get(entry.id());
                 if (player != null) {
                     entries.add(new PlayerListEntry(callback.skip() + i + 1, BasicPlayer.fromRow(player), entry.value()));
                 }
@@ -594,29 +602,43 @@ public class PlayerService {
     }
 
     /**
+     * A player's name and how many UUIDs have been submitted for them.
+     */
+    public record SubmittedPlayer(String username, long submittedUuids) {}
+
+    /**
      * Gets the players with the most submitted UUIDs, highest first.
      *
-     * <p>The leaderboard yields ids in rank order and {@code findAllById} drops that order, so the
-     * hydrated rows are put back in the leaderboard's order.
+     * <p>Leaderboard entries whose player no longer exists are dropped.
      */
-    public List<PlayerRow> getTopSubmittedPlayers(int amount) {
-        List<UUID> playerIds = this.submittedUuidsLeaderboard.page(amount, 0).stream()
-                .map(Leaderboard.Ranked::id)
+    public List<SubmittedPlayer> getTopSubmittedPlayers(int amount) {
+        List<Leaderboard.Ranked<Long>> ranked = this.submittedUuidsLeaderboard.page(amount, 0);
+        Map<Long, PlayerIdentity> identities = this.playerIdRepository.findByPids(ranked.stream().map(Leaderboard.Ranked::id).toList());
+        return ranked.stream()
+                .filter(entry -> identities.containsKey(entry.id()))
+                .map(entry -> new SubmittedPlayer(identities.get(entry.id()).username(), entry.value()))
                 .toList();
-        Map<UUID, PlayerRow> playersById = this.playerRepository.findAllById(playerIds).stream()
-                .collect(Collectors.toMap(PlayerRow::getId, Function.identity()));
-        return playerIds.stream()
-                .map(playersById::get)
-                .filter(Objects::nonNull)
-                .toList();
+    }
+
+    public long getSubmittedUuids(PlayerRow player) {
+        return this.playerSubmissionRepository.countFor(player.getPid());
     }
 
     public Set<UUID> getExistingPlayerIds(List<UUID> ids) {
-        return this.playerRepository.findExistingIds(ids);
+        return this.playerRepository.findExistingUuids(ids);
     }
 
-    public void incrementSubmittedUuids(UUID playerId, long count) {
-        this.playerRepository.incrementSubmittedUuids(playerId, count);
+    /**
+     * Adds each submitter's count to their total. Submitters who are not tracked players are skipped.
+     */
+    public void incrementSubmittedUuids(Map<UUID, Long> countsBySubmitter) {
+        Map<UUID, Long> pids = this.playerIdRepository.findPidsByUuids(countsBySubmitter.keySet());
+        countsBySubmitter.forEach((submitter, count) -> {
+            Long pid = pids.get(submitter);
+            if (pid != null) {
+                this.playerSubmissionRepository.increment(pid, count);
+            }
+        });
     }
 
     public void bumpRefreshFailure(UUID playerId) {

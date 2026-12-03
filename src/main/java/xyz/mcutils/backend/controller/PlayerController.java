@@ -27,7 +27,6 @@ import xyz.mcutils.backend.service.PlayerSubmitService;
 import xyz.mcutils.backend.service.PlayerViewService;
 
 import java.util.List;
-import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
 @RestController
@@ -37,10 +36,10 @@ public class PlayerController {
     private final PlayerService playerService;
     private final PlayerViewService playerViewService;
     private final PlayerSubmitService playerSubmitService;
-    private final LeaderboardRegistry<UUID> leaderboardRegistry;
+    private final LeaderboardRegistry<Long> leaderboardRegistry;
 
     public PlayerController(PlayerService playerService, PlayerViewService playerViewService, PlayerSubmitService playerSubmitService,
-                            LeaderboardRegistry<UUID> leaderboardRegistry) {
+                            LeaderboardRegistry<Long> leaderboardRegistry) {
         this.playerService = playerService;
         this.playerViewService = playerViewService;
         this.playerSubmitService = playerSubmitService;
@@ -78,7 +77,7 @@ public class PlayerController {
             @Parameter(description = "The statistic to rank players by: MONTHLY_VIEWS, NAME_CHANGES or SUBMITTED_UUIDS", example = "MONTHLY_VIEWS")
             @RequestParam(defaultValue = "MONTHLY_VIEWS") String sort,
             @Parameter(description = "The page of the players list to get (20 players per page, up to page 50)", example = "1") @RequestParam(defaultValue = "1") int page) {
-        Leaderboard<UUID> leaderboard = this.leaderboardRegistry.get(sort);
+        Leaderboard<Long> leaderboard = this.leaderboardRegistry.get(sort);
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.maxAge(5, TimeUnit.MINUTES).cachePublic())
                 .body(this.playerService.getPlayerList(leaderboard, page));

@@ -250,8 +250,6 @@ mc-utils:
       enabled: true
     mojang-blocked-servers:
       enabled: true
-    player-views-rebuild:
-      enabled: true
     skin-trending-rebuild:
       enabled: true
     server-registry-update:

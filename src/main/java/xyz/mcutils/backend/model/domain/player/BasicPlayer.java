@@ -57,10 +57,10 @@ public class BasicPlayer {
     public static BasicPlayer fromRow(PlayerRow row) {
         CapeRow cape = row.getCape();
         return BasicPlayer.builder()
-                .uniqueId(row.getId())
+                .uniqueId(row.getUuid())
                 .username(row.getUsername())
-                .skin(Skin.fromRowForPlayer(row.getSkin(), row.getId()))
-                .cape(cape != null ? VanillaCape.fromRowForPlayer(cape, row.getId()) : null)
+                .skin(Skin.fromRowForPlayer(row.getSkin(), row.getUuid()))
+                .cape(cape != null ? VanillaCape.fromRowForPlayer(cape, row.getUuid()) : null)
                 .firstSeen(row.getFirstSeen())
                 .build();
     }
