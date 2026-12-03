@@ -81,12 +81,18 @@ export default function NameChanges({
                 />
               </SimpleLink>
 
-              <div className="flex min-w-0 flex-1 items-center gap-1.5 text-sm">
-                <span className="text-muted-foreground truncate">{change.previousUsername}</span>
-                <ArrowRightIcon className="text-muted-foreground size-3 shrink-0" aria-hidden />
+              <div className="flex min-w-0 flex-1 flex-col-reverse items-start text-sm sm:flex-row sm:items-center sm:gap-1.5">
+                <span className="text-muted-foreground max-w-full truncate text-xs sm:text-sm">
+                  <span className="sm:hidden">was </span>
+                  {change.previousUsername}
+                </span>
+                <ArrowRightIcon
+                  className="text-muted-foreground hidden size-3 shrink-0 sm:block"
+                  aria-hidden
+                />
                 <SimpleLink
                   href={`/player/${change.newUsername}`}
-                  className="text-foreground font-medium hover:underline"
+                  className="text-foreground max-w-full truncate font-medium hover:underline"
                 >
                   {change.newUsername}
                 </SimpleLink>
