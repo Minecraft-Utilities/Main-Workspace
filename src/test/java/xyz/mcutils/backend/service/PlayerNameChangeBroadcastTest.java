@@ -71,7 +71,6 @@ class PlayerNameChangeBroadcastTest {
 
         this.playerService = new PlayerService(
                 null,
-                null,
                 skinService,
                 capeService,
                 this.playerRepository,
@@ -85,7 +84,7 @@ class PlayerNameChangeBroadcastTest {
                 null,
                 previousUsernameCheckRepository,
                 // Stands in for the @Lazy self proxy Spring injects, which owns the REQUIRES_NEW boundary.
-                new PlayerService(null, null, skinService, capeService, this.playerRepository, usernameChangeEventRepository, null, null, this.playerRefreshRepository, null, null, null, null, previousUsernameCheckRepository, null, 64),
+                new PlayerService(null, skinService, capeService, this.playerRepository, usernameChangeEventRepository, null, null, this.playerRefreshRepository, null, null, null, null, previousUsernameCheckRepository, null, 64),
                 64
         );
 
