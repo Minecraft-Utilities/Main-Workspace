@@ -25,37 +25,19 @@ public interface PlayerSkinAdoptionRepository extends JpaRepository<PlayerSkinAd
             """)
     List<PlayerSkinAdoptionRow> findByPlayerIdOrderByFirstSeenAsc(@Param("playerId") UUID playerId);
 
-    /**
-     * Counts a skin's owners whose uppercased username matches {@code pattern}, a LIKE pattern
-     * esskind with {@code !}. Uppercase so the {@code upper(username) text_pattern_ops} index serves prefixes.
-     */
-    @Query("""
-            SELECT COUNT(a) FROM PlayerSkinAdoptionRow a, PlayerRow p
-            WHERE a.skinId = :skinId AND p.id = a.playerId AND UPPER(p.username) LIKE :pattern ESCAPE '!'
-            """)
-    long countOwners(@Param("skinId") long skinId, @Param("pattern") String pattern);
-
     @Query("""
             SELECT new xyz.mcutils.backend.model.domain.skin.SkinOwnerEntry(p.id, p.username, a.firstSeen)
             FROM PlayerSkinAdoptionRow a, PlayerRow p
-            WHERE a.skinId = :skinId AND p.id = a.playerId AND UPPER(p.username) LIKE :pattern ESCAPE '!'
+            WHERE a.skinId = :skinId AND p.id = a.playerId
             ORDER BY a.firstSeen DESC, a.playerId ASC
             """)
-    List<SkinOwnerEntry> findOwnersNewest(@Param("skinId") long skinId, @Param("pattern") String pattern, Pageable pageable);
+    List<SkinOwnerEntry> findOwnersNewest(@Param("skinId") long skinId, Pageable pageable);
 
     @Query("""
             SELECT new xyz.mcutils.backend.model.domain.skin.SkinOwnerEntry(p.id, p.username, a.firstSeen)
             FROM PlayerSkinAdoptionRow a, PlayerRow p
-            WHERE a.skinId = :skinId AND p.id = a.playerId AND UPPER(p.username) LIKE :pattern ESCAPE '!'
+            WHERE a.skinId = :skinId AND p.id = a.playerId
             ORDER BY a.firstSeen ASC, a.playerId ASC
             """)
-    List<SkinOwnerEntry> findOwnersOldest(@Param("skinId") long skinId, @Param("pattern") String pattern, Pageable pageable);
-
-    @Query("""
-            SELECT new xyz.mcutils.backend.model.domain.skin.SkinOwnerEntry(p.id, p.username, a.firstSeen)
-            FROM PlayerSkinAdoptionRow a, PlayerRow p
-            WHERE a.skinId = :skinId AND p.id = a.playerId AND UPPER(p.username) LIKE :pattern ESCAPE '!'
-            ORDER BY p.username ASC, a.playerId ASC
-            """)
-    List<SkinOwnerEntry> findOwnersByUsername(@Param("skinId") long skinId, @Param("pattern") String pattern, Pageable pageable);
+    List<SkinOwnerEntry> findOwnersOldest(@Param("skinId") long skinId, Pageable pageable);
 }

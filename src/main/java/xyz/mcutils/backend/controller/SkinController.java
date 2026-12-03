@@ -62,11 +62,10 @@ public class SkinController {
     public ResponseEntity<Pagination.Page<SkinOwnerEntry>> getSkinOwners(
             @Parameter(description = "The skin ID, texture ID, or the UUID or username of a player", example = "ImFascinated") @PathVariable String id,
             @Parameter(description = "The page of owners to get (24 per page)", example = "1") @RequestParam(required = false, defaultValue = "1") int page,
-            @Parameter(description = "The sort order", schema = @Schema(allowableValues = {"newest", "oldest", "username"})) @RequestParam(required = false, defaultValue = "newest") String sort,
-            @Parameter(description = "Only list owners whose username starts with this (case-insensitive)", example = "Imf") @RequestParam(required = false) String q) {
+            @Parameter(description = "The sort order", schema = @Schema(allowableValues = {"newest", "oldest"})) @RequestParam(required = false, defaultValue = "newest") String sort) {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.maxAge(5, TimeUnit.MINUTES).cachePublic())
-                .body(this.skinService.getPaginatedOwners(id, page, sort, q));
+                .body(this.skinService.getPaginatedOwners(id, page, sort));
     }
 
     @GetMapping(value = "/{query}/texture.png", produces = MediaType.IMAGE_PNG_VALUE)

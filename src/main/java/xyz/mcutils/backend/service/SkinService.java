@@ -142,19 +142,16 @@ public class SkinService {
     /**
      * Gets one page of the players that have used a skin.
      *
-     * @param query  the skin to list owners of, in any form {@link #getSkinByQuery} accepts
-     * @param page   the page to get, starting at 1
-     * @param sort   {@code newest}, {@code oldest} or {@code username}
-     * @param prefix case-insensitive username prefix to filter by, or null for all owners
+     * @param query the skin to list owners of, in any form {@link #getSkinByQuery} accepts
+     * @param page  the page to get, starting at 1
+     * @param sort  {@code newest} or {@code oldest}
      * @return the page of owners
      */
-    public Pagination.Page<SkinOwnerEntry> getPaginatedOwners(String query, int page, String sort, String prefix) {
+    public Pagination.Page<SkinOwnerEntry> getPaginatedOwners(String query, int page, String sort) {
         SkinRow skin = this.getSkinByQuery(query);
-        String pattern = OwnerPages.likePattern(prefix);
-        return OwnerPages.page(this.playerSkinAdoptionRepository.countOwners(skin.getId(), pattern), page, sort,
-                pageRequest -> this.playerSkinAdoptionRepository.findOwnersNewest(skin.getId(), pattern, pageRequest),
-                pageRequest -> this.playerSkinAdoptionRepository.findOwnersOldest(skin.getId(), pattern, pageRequest),
-                pageRequest -> this.playerSkinAdoptionRepository.findOwnersByUsername(skin.getId(), pattern, pageRequest));
+        return OwnerPages.page(skin.getUniqueOwners(), page, sort,
+                pageRequest -> this.playerSkinAdoptionRepository.findOwnersNewest(skin.getId(), pageRequest),
+                pageRequest -> this.playerSkinAdoptionRepository.findOwnersOldest(skin.getId(), pageRequest));
     }
 
     public SkinRow getSkinByQuery(String query) {
@@ -249,7 +246,7 @@ public class SkinService {
      * <p>The leaderboard yields the ranked ids, which are hydrated in rank order because
      * {@code findAllById} returns rows in no particular order.
      *
-     * @param page        the page to get, starting at 1
+     * @param page       the page to get, starting at 1
      * @param leaderboard the ranking whose ids make up the page
      * @return the page of hydrated skins
      */

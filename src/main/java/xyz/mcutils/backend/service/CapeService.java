@@ -115,19 +115,16 @@ public class CapeService {
     /**
      * Gets one page of the players that own a cape.
      *
-     * @param query  the cape to list owners of, in any form {@link #getCapeByQuery} accepts
-     * @param page   the page to get, starting at 1
-     * @param sort   {@code newest}, {@code oldest} or {@code username}
-     * @param prefix case-insensitive username prefix to filter by, or null for all owners
+     * @param query the cape to list owners of, in any form {@link #getCapeByQuery} accepts
+     * @param page  the page to get, starting at 1
+     * @param sort  {@code newest} or {@code oldest}
      * @return the page of owners
      */
-    public Pagination.Page<CapeOwnerEntry> getPaginatedOwners(String query, int page, String sort, String prefix) {
+    public Pagination.Page<CapeOwnerEntry> getPaginatedOwners(String query, int page, String sort) {
         CapeRow cape = this.getCapeByQuery(query);
-        String pattern = OwnerPages.likePattern(prefix);
-        return OwnerPages.page(this.playerCapeAdoptionRepository.countOwners(cape.getId(), pattern), page, sort,
-                pageRequest -> this.playerCapeAdoptionRepository.findOwnersNewest(cape.getId(), pattern, pageRequest),
-                pageRequest -> this.playerCapeAdoptionRepository.findOwnersOldest(cape.getId(), pattern, pageRequest),
-                pageRequest -> this.playerCapeAdoptionRepository.findOwnersByUsername(cape.getId(), pattern, pageRequest));
+        return OwnerPages.page(cape.getUniqueOwners(), page, sort,
+                pageRequest -> this.playerCapeAdoptionRepository.findOwnersNewest(cape.getId(), pageRequest),
+                pageRequest -> this.playerCapeAdoptionRepository.findOwnersOldest(cape.getId(), pageRequest));
     }
 
     public CapeRow getCapeByQuery(String query) {

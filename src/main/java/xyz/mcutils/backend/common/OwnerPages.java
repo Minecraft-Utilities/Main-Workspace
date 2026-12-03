@@ -13,34 +13,19 @@ import java.util.function.Function;
 public final class OwnerPages {
     public static final int OWNERS_PER_PAGE = 24;
 
-    private OwnerPages() {}
-
-    /**
-     * Builds the LIKE pattern, escaped with {@code !}, matching uppercased usernames that start with the prefix.
-     * Uppercase so the {@code upper(username) text_pattern_ops} index serves prefixes.
-     *
-     * @param prefix the username prefix, or null for all owners
-     */
-    public static String likePattern(String prefix) {
-        return (prefix == null ? "" : prefix.strip().toUpperCase(Locale.ROOT)
-                .replace("!", "!!").replace("%", "!%").replace("_", "!_")) + "%";
-    }
-
     /**
      * Resolves one page of owners.
      *
-     * @param totalOwners the number of owners matching the filter
+     * @param totalOwners the number of owners in the list
      * @param page        the page to get, starting at 1
-     * @param sort        {@code newest}, {@code oldest} or {@code username}
+     * @param sort        {@code newest} or {@code oldest}
      * @param newest      loads a page ordered by first seen, descending
      * @param oldest      loads a page ordered by first seen, ascending
-     * @param byUsername  loads a page ordered by username
      * @throws BadRequestException if the sort is unknown
      */
     public static <T> Pagination.Page<T> page(long totalOwners, int page, String sort,
                                               Function<PageRequest, List<T>> newest,
-                                              Function<PageRequest, List<T>> oldest,
-                                              Function<PageRequest, List<T>> byUsername) {
+                                              Function<PageRequest, List<T>> oldest) {
         Pagination<T> pagination = new Pagination<T>()
                 .setItemsPerPage(OWNERS_PER_PAGE)
                 .setTotalItems(totalOwners);
@@ -52,7 +37,6 @@ public final class OwnerPages {
             return switch (sort.toLowerCase(Locale.ROOT)) {
                 case "newest" -> newest.apply(pageRequest);
                 case "oldest" -> oldest.apply(pageRequest);
-                case "username" -> byUsername.apply(pageRequest);
                 default -> throw new BadRequestException("Invalid sort '%s'".formatted(sort));
             };
         });
