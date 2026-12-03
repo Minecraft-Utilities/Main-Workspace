@@ -34,17 +34,19 @@ export default function PlayerUsernameHistory({ player }: PlayerUsernameHistoryP
                 <span className="text-primary w-6 shrink-0 text-sm font-semibold tabular-nums">
                   {sorted.length - index}
                 </span>
-                <span className="text-foreground min-w-0 flex-1 truncate text-sm font-medium">
-                  {entry.newUsername}
-                </span>
-                {!isFirstName && (
-                  <span className="text-muted-foreground flex shrink-0 items-center gap-3 text-xs whitespace-nowrap tabular-nums">
-                    <span className="hidden sm:inline">{formatDate(seenAt, "Do MMMM, YYYY HH:mm a")}</span>
-                    <span className="min-w-24 text-right">
-                      <TimeAgo date={seenAt} rounded />
-                    </span>
+                <div className="flex min-w-0 flex-1 flex-col justify-center py-1.5 sm:flex-row sm:items-center sm:gap-3 sm:py-0">
+                  <span className="text-foreground min-w-0 truncate text-sm font-medium sm:flex-1">
+                    {entry.newUsername}
                   </span>
-                )}
+                  {!isFirstName && (
+                    <span className="text-muted-foreground flex shrink-0 items-center gap-3 text-xs whitespace-nowrap tabular-nums">
+                      <span className="hidden sm:inline">{formatDate(seenAt, "Do MMMM, YYYY HH:mm a")}</span>
+                      <span className="sm:min-w-24 sm:text-right">
+                        <TimeAgo date={seenAt} rounded />
+                      </span>
+                    </span>
+                  )}
+                </div>
                 <CopyButton
                   variant="icon"
                   value={entry.newUsername}
