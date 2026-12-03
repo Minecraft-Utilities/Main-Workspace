@@ -23,7 +23,8 @@ public class Pagination<T> {
     }
 
     /**
-     * Gets the items for this page.
+     * Gets the items for this page. Page 1 of an empty listing is a valid empty page and never reaches
+     * the fetcher; any other page outside the listing is rejected.
      *
      * @param page    the page to get the items on
      * @param fetcher the fetcher to fetch the items
@@ -31,6 +32,9 @@ public class Pagination<T> {
      */
     public Page<T> getPage(int page, Function<PageCallback, List<T>> fetcher) {
         int skip = (page - 1) * this.itemsPerPage;
+        if (page == 1 && this.totalItems == 0 && this.itemsPerPage > 0) {
+            return this.empty();
+        }
         if (this.itemsPerPage == 0 || skip >= this.totalItems || page < 1) {
             throw new BadRequestException("Invalid or unknown page '%s'".formatted(page));
         }

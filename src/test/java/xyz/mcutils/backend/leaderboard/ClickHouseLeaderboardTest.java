@@ -3,8 +3,11 @@ package xyz.mcutils.backend.leaderboard;
 import com.clickhouse.client.api.Client;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import xyz.mcutils.backend.common.Pagination;
 import xyz.mcutils.backend.event.EventStoreFixture;
 import xyz.mcutils.backend.leaderboard.Leaderboard.Ranked;
+import xyz.mcutils.backend.leaderboard.impl.player.submitteduuids.SubmittedUuidsLeaderboard;
 import xyz.mcutils.backend.leaderboard.impl.cape.top.TopCapesLeaderboard;
 import xyz.mcutils.backend.leaderboard.impl.skin.VanillaSkinSeeder;
 import xyz.mcutils.backend.leaderboard.impl.skin.latest.LatestSkinsLeaderboard;
@@ -130,6 +133,28 @@ class ClickHouseLeaderboardTest {
     }
 
     @Test
+    void pageOneOfAnEmptyClickHouseLeaderboardIsAnEmptyPage() {
+        refresh("skin_trending_ranking");
+
+        Pagination.Page<Ranked<Long>> page = firstPage(new TrendingSkinsLeaderboard(client));
+
+        assertTrue(page.getItems().isEmpty());
+        assertEquals(0, page.getTotalItems());
+        assertEquals(0, page.getTotalPages());
+    }
+
+    @Test
+    void pageOneOfAnEmptyTableLeaderboardIsAnEmptyPage() {
+        EventStoreFixture.get().reset();
+
+        Pagination.Page<Ranked<Long>> page = firstPage(new SubmittedUuidsLeaderboard(JdbcClient.create(EventStoreFixture.get().dataSource())));
+
+        assertTrue(page.getItems().isEmpty());
+        assertEquals(0, page.getTotalItems());
+        assertEquals(0, page.getTotalPages());
+    }
+
+    @Test
     void refreshReplacesTheRankingInsteadOfAppending() {
         execute("INSERT INTO skin_totals (id, unique_owners, current_owners) VALUES (1, 5, 0), (2, 6, 0)");
         refresh("skin_ranking");
@@ -176,6 +201,13 @@ class ClickHouseLeaderboardTest {
         }
 
         assertEquals(0, client.queryAll("SELECT id FROM vanilla_skins").size());
+    }
+
+    private static Pagination.Page<Ranked<Long>> firstPage(Leaderboard<Long> leaderboard) {
+        return new Pagination<Ranked<Long>>()
+                .setItemsPerPage(10)
+                .setTotalItems(leaderboard.count(Integer.MAX_VALUE))
+                .getPage(1, (callback) -> leaderboard.page(callback.limit(), callback.skip()));
     }
 
     private static void execute(String sql) {
