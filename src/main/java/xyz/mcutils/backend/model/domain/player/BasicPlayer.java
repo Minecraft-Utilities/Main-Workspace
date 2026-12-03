@@ -54,13 +54,13 @@ public class BasicPlayer {
         return PlayerUtils.getLocatorBarColor(uniqueId);
     }
 
-    public static BasicPlayer fromRow(PlayerRow row) {
+    public static BasicPlayer fromRow(PlayerRow row, PlayerOwnerCounts ownerCounts) {
         CapeRow cape = row.getCape();
         return BasicPlayer.builder()
                 .uniqueId(row.getUuid())
                 .username(row.getUsername())
-                .skin(Skin.fromRowForPlayer(row.getSkin(), row.getUuid()))
-                .cape(cape != null ? VanillaCape.fromRowForPlayer(cape, row.getUuid()) : null)
+                .skin(Skin.fromRowForPlayer(row.getSkin(), row.getUuid(), ownerCounts.skin(row.getSkin().getId())))
+                .cape(cape != null ? VanillaCape.fromRowForPlayer(cape, row.getUuid(), ownerCounts.cape(cape.getId())) : null)
                 .firstSeen(row.getFirstSeen())
                 .build();
     }

@@ -12,12 +12,10 @@ import org.springframework.web.bind.annotation.*;
 import xyz.mcutils.backend.common.IPUtils;
 import xyz.mcutils.backend.common.Pagination;
 import xyz.mcutils.backend.model.domain.player.BasicPlayer;
-import xyz.mcutils.backend.model.domain.player.FullPlayer;
 import xyz.mcutils.backend.model.domain.player.PlayerType;
 import xyz.mcutils.backend.leaderboard.Leaderboard;
 import xyz.mcutils.backend.leaderboard.LeaderboardRegistry;
 import xyz.mcutils.backend.leaderboard.impl.player.PlayerListEntry;
-import xyz.mcutils.backend.model.domain.player.history.RecentUsernameChange;
 import xyz.mcutils.backend.model.dto.request.PlayerViewRequest;
 import xyz.mcutils.backend.model.dto.request.SubmitPlayersRequest;
 import xyz.mcutils.backend.model.dto.response.SubmitPlayersResponse;
@@ -50,9 +48,8 @@ public class PlayerController {
     public ResponseEntity<List<BasicPlayer>> searchPlayers(
             @Parameter(description = "The query to search for (username prefix, case-insensitive)", example = "ImFascinated") @RequestParam String query,
             @Parameter(description = "The type of player data to return", example = "basic") @RequestParam(defaultValue = "BASIC") PlayerType type) {
-        List<BasicPlayer> entries = this.playerService.searchPlayers(query).stream()
-                .map(player -> type == PlayerType.FULL ? FullPlayer.fromRow(player, this.playerService) : BasicPlayer.fromRow(player))
-                .toList();
+        List<PlayerRow> players = this.playerService.searchPlayers(query);
+        List<BasicPlayer> entries = type == PlayerType.FULL ? List.copyOf(this.playerService.toFullPlayers(players)) : this.playerService.toBasicPlayers(players);
         return ResponseEntity.ok().body(entries);
     }
 
@@ -61,15 +58,8 @@ public class PlayerController {
             @Parameter(description = "The UUID or Username of the player", example = "ImFascinated") @PathVariable String id,
             @Parameter(description = "The type of player data to return", example = "basic") @RequestParam(defaultValue = "BASIC") PlayerType type) {
         PlayerRow player = this.playerService.getPlayer(id);
-        BasicPlayer result = type == PlayerType.FULL ? FullPlayer.fromRow(player, this.playerService) : BasicPlayer.fromRow(player);
+        BasicPlayer result = type == PlayerType.FULL ? this.playerService.toFullPlayers(List.of(player)).getFirst() : this.playerService.toBasicPlayers(List.of(player)).getFirst();
         return ResponseEntity.ok().cacheControl(CacheControl.maxAge(1, TimeUnit.HOURS).cachePublic()).body(result);
-    }
-
-    @GetMapping(value = "/name-changes", produces = MediaType.APPLICATION_JSON_VALUE)
-    public ResponseEntity<List<RecentUsernameChange>> getRecentNameChanges() {
-        return ResponseEntity.ok()
-                .cacheControl(CacheControl.maxAge(5, TimeUnit.MINUTES).cachePublic())
-                .body(this.playerService.getRecentNameChanges());
     }
 
     @GetMapping(value = "", produces = MediaType.APPLICATION_JSON_VALUE)

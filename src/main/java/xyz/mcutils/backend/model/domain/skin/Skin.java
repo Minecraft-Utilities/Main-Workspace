@@ -188,19 +188,19 @@ public class Skin extends Texture implements PartRenderable<Skin, Skin.SkinPart>
         }
     }
 
-    public static Skin fromRow(SkinRow skinRow) {
+    public static Skin fromRow(SkinRow skinRow, long uniqueOwners) {
         return new Skin(
                 skinRow.getId(),
                 skinRow.getTextureId(),
                 skinRow.getModel(),
-                0,
+                uniqueOwners,
                 skinRow.isLegacy(),
                 skinRow.getFirstSeen()
         );
     }
 
-    public static Skin fromRowForPlayer(SkinRow skinRow, UUID playerId) {
-        Skin skin = fromRow(skinRow);
+    public static Skin fromRowForPlayer(SkinRow skinRow, UUID playerId, long uniqueOwners) {
+        Skin skin = fromRow(skinRow, uniqueOwners);
         skin.usePlayerUrls(playerId);
         return skin;
     }

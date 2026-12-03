@@ -26,8 +26,10 @@ import xyz.mcutils.backend.model.persistence.postgres.CapeRow;
 import xyz.mcutils.backend.model.token.mojang.CapeTextureToken;
 import xyz.mcutils.backend.common.OwnerPages;
 import xyz.mcutils.backend.model.domain.cape.CapeOwnerEntry;
+import xyz.mcutils.backend.repository.clickhouse.CosmeticFamily;
+import xyz.mcutils.backend.repository.clickhouse.OwnerRepository;
 import xyz.mcutils.backend.repository.postgres.CapeRepository;
-import xyz.mcutils.backend.repository.postgres.PlayerCapeAdoptionRepository;
+import xyz.mcutils.backend.repository.postgres.PlayerIdRepository;
 import xyz.mcutils.backend.repository.postgres.PlayerRepository;
 
 import java.io.IOException;
@@ -49,7 +51,9 @@ public class CapeService {
     private final PlayerService playerService;
     private final CapeRepository capeRepository;
     private final PlayerRepository playerRepository;
-    private final PlayerCapeAdoptionRepository playerCapeAdoptionRepository;
+    private final OwnerRepository ownerRepository;
+    private final PlayerIdRepository playerIdRepository;
+    private final OwnerPages ownerPages;
     private final TopCapesLeaderboard topCapesLeaderboard;
     private final WebRequest webRequest;
     private final CoalescingLoader<String, byte[]> textureLoader = new CoalescingLoader<>(Main.EXECUTOR);
@@ -77,14 +81,16 @@ public class CapeService {
 
     public CapeService(StorageService storageService, @Lazy PlayerService playerService,
                        CapeRepository capeRepository, PlayerRepository playerRepository,
-                       PlayerCapeAdoptionRepository playerCapeAdoptionRepository,
+                       OwnerRepository ownerRepository, PlayerIdRepository playerIdRepository, OwnerPages ownerPages,
                        TopCapesLeaderboard topCapesLeaderboard, WebRequest webRequest,
                        PlatformTransactionManager transactionManager) {
         this.storageService = storageService;
         this.playerService = playerService;
         this.capeRepository = capeRepository;
         this.playerRepository = playerRepository;
-        this.playerCapeAdoptionRepository = playerCapeAdoptionRepository;
+        this.ownerRepository = ownerRepository;
+        this.playerIdRepository = playerIdRepository;
+        this.ownerPages = ownerPages;
         this.topCapesLeaderboard = topCapesLeaderboard;
         this.webRequest = webRequest;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
@@ -97,10 +103,16 @@ public class CapeService {
 
     public VanillaCape getCape(String query) {
         CapeRow capeRow = this.getCapeByQuery(query);
-        VanillaCape cape = VanillaCape.fromRow(capeRow);
+        OwnerRepository.Counts counts = this.ownerRepository.counts(CosmeticFamily.CAPE, capeRow.getId());
+        VanillaCape cape = VanillaCape.fromRow(capeRow, counts.uniqueOwners());
+
+        this.ownerRepository.firstOwner(CosmeticFamily.CAPE, capeRow.getId())
+                .map((firstOwner) -> this.playerIdRepository.findByPids(List.of(firstOwner.pid())).get(firstOwner.pid()))
+                .ifPresent((player) -> cape.setFirstSeenUsing(player.username()));
 
         List<String> usersOwning = this.playerRepository.findUsernamesByCapeId(capeRow.getId(), PageRequest.of(0, 250));
         cape.setAccountsSeenOwning(usersOwning);
+        cape.setCurrentOwners(counts.currentOwners());
 
         return cape;
     }
@@ -115,9 +127,15 @@ public class CapeService {
      */
     public Pagination.Page<CapeOwnerEntry> getPaginatedOwners(String query, int page, String sort) {
         CapeRow cape = this.getCapeByQuery(query);
-        return OwnerPages.page(this.playerCapeAdoptionRepository.countByCapeId(cape.getId()), page, sort,
-                pageRequest -> this.playerCapeAdoptionRepository.findOwnersNewest(cape.getId(), pageRequest),
-                pageRequest -> this.playerCapeAdoptionRepository.findOwnersOldest(cape.getId(), pageRequest));
+        return this.ownerPages.page(CosmeticFamily.CAPE, cape.getId(), page, sort, CapeOwnerEntry::new);
+    }
+
+    /**
+     * Loads cape rows by id. Ids that do not exist are absent from the result.
+     */
+    public Map<Long, CapeRow> getCapeRows(Collection<Long> ids) {
+        return this.capeRepository.findAllById(ids).stream()
+                .collect(Collectors.toMap(CapeRow::getId, Function.identity()));
     }
 
     public CapeRow getCapeByQuery(String query) {
@@ -201,10 +219,11 @@ public class CapeService {
                 .toList();
         Map<Long, CapeRow> capesById = this.capeRepository.findAllById(capeIds).stream()
                 .collect(Collectors.toMap(CapeRow::getId, Function.identity()));
+        Map<Long, Long> uniqueOwners = this.ownerRepository.uniqueOwners(CosmeticFamily.CAPE, capeIds);
         return capeIds.stream()
                 .map(capesById::get)
                 .filter(Objects::nonNull)
-                .map(VanillaCape::fromRow)
+                .map((capeRow) -> VanillaCape.fromRow(capeRow, uniqueOwners.getOrDefault(capeRow.getId(), 0L)))
                 .toList();
     }
 

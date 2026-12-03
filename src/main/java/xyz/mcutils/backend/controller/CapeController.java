@@ -53,7 +53,7 @@ public class CapeController {
 
     @GetMapping(value = "/{query}/texture.png", produces = MediaType.IMAGE_PNG_VALUE)
     public ResponseEntity<byte[]> getCapeTexture(@Parameter(description = "The UUID or Username of the player or the capes's texture id", example = "dbc21e222528e30dc88445314f7be6ff12d3aeebc3c192054fba7e3b3f8c77b1") @PathVariable String query, WebRequest webRequest) {
-        Cape<?> cape = VanillaCape.fromRow(this.capeService.getCapeByQuery(query));
+        Cape<?> cape = VanillaCape.fromRow(this.capeService.getCapeByQuery(query), 0);
         String etag = ETags.of(cape.getTextureId());
         CacheControl cacheControl = CacheControl.maxAge(365, TimeUnit.DAYS).cachePublic();
         ResponseEntity<byte[]> notModified = ConditionalResponses.notModified(webRequest, etag, cacheControl);
@@ -66,7 +66,7 @@ public class CapeController {
 
     @GetMapping(value = "/{query}/{part}.png", produces = MediaType.IMAGE_PNG_VALUE)
     public ResponseEntity<byte[]> getCapePart(@Parameter(description = "The UUID or Username of the player or the cape's texture id", example = "dbc21e222528e30dc88445314f7be6ff12d3aeebc3c192054fba7e3b3f8c77b1") @PathVariable String query, @Parameter(description = "The part of the cape", schema = @Schema(example = "front")) @PathVariable String part, @Parameter(description = "The size of the image (height; width derived per part)", example = "768") @RequestParam(required = false, defaultValue = "768") int size, WebRequest webRequest) {
-        Cape<?> cape = VanillaCape.fromRow(this.capeService.getCapeByQuery(query));
+        Cape<?> cape = VanillaCape.fromRow(this.capeService.getCapeByQuery(query), 0);
         this.capeService.validateRenderRequest(cape, part, size);
         String etag = ETags.of(cape.getTextureId(), part, size);
         CacheControl cacheControl = CacheControl.maxAge(365, TimeUnit.DAYS).cachePublic();

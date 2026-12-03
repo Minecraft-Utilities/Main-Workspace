@@ -5,8 +5,6 @@ import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Lazy;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,6 +23,9 @@ import xyz.mcutils.backend.metric.impl.player.PlayerChangesDetectedMetric;
 import xyz.mcutils.backend.metric.impl.player.PlayerRefreshMetric;
 import xyz.mcutils.backend.metric.impl.player.PlayersCreatedMetric;
 import xyz.mcutils.backend.model.domain.cape.impl.VanillaCape;
+import xyz.mcutils.backend.model.domain.player.BasicPlayer;
+import xyz.mcutils.backend.model.domain.player.FullPlayer;
+import xyz.mcutils.backend.model.domain.player.PlayerOwnerCounts;
 import xyz.mcutils.backend.model.domain.player.history.RecentUsernameChange;
 import xyz.mcutils.backend.model.domain.player.history.UsernameHistory;
 import xyz.mcutils.backend.model.domain.skin.Skin;
@@ -33,7 +34,10 @@ import xyz.mcutils.backend.model.token.mojang.CapeTextureToken;
 import xyz.mcutils.backend.model.token.mojang.MojangProfileToken;
 import xyz.mcutils.backend.model.token.mojang.MojangUsernameToUuidToken;
 import xyz.mcutils.backend.model.token.mojang.SkinTextureToken;
-import xyz.mcutils.backend.repository.postgres.PlayerCapeAdoptionRepository;
+import xyz.mcutils.backend.repository.clickhouse.CosmeticFamily;
+import xyz.mcutils.backend.repository.clickhouse.OwnerRepository;
+import xyz.mcutils.backend.repository.clickhouse.PlayerHistoryRepository;
+import xyz.mcutils.backend.repository.clickhouse.PlayerHistoryRepository.Change;
 import xyz.mcutils.backend.repository.postgres.PlayerIdRepository;
 import xyz.mcutils.backend.repository.postgres.PlayerIdRepository.PlayerIdentity;
 import xyz.mcutils.backend.repository.postgres.PlayerCreateRepository;
@@ -44,16 +48,13 @@ import xyz.mcutils.backend.repository.postgres.RefreshHotRepository.HotState;
 import xyz.mcutils.backend.repository.postgres.RefreshHotRepository.ScheduleUpdate;
 import xyz.mcutils.backend.common.Pagination;
 import xyz.mcutils.backend.exception.impl.BadRequestException;
-import xyz.mcutils.backend.model.domain.player.BasicPlayer;
 import xyz.mcutils.backend.leaderboard.Leaderboard;
 import xyz.mcutils.backend.leaderboard.impl.player.PlayerListEntry;
 import xyz.mcutils.backend.leaderboard.impl.player.submitteduuids.SubmittedUuidsLeaderboard;
 import java.util.function.Function;
 import xyz.mcutils.backend.repository.postgres.PlayerRepository;
-import xyz.mcutils.backend.repository.postgres.PlayerSkinAdoptionRepository;
 import xyz.mcutils.backend.repository.postgres.PlayerSubmissionRepository;
 import xyz.mcutils.backend.repository.postgres.PreviousUsernameCheckRepository;
-import xyz.mcutils.backend.repository.postgres.UsernameChangeEventRepository;
 import xyz.mcutils.backend.websocket.WebSocketManager;
 import xyz.mcutils.backend.websocket.impl.NameChangeWebSocket;
 
@@ -89,9 +90,8 @@ public class PlayerService {
     private final SkinService skinService;
     private final CapeService capeService;
     private final PlayerRepository playerRepository;
-    private final UsernameChangeEventRepository usernameChangeEventRepository;
-    private final PlayerSkinAdoptionRepository playerSkinAdoptionRepository;
-    private final PlayerCapeAdoptionRepository playerCapeAdoptionRepository;
+    private final PlayerHistoryRepository playerHistoryRepository;
+    private final OwnerRepository ownerRepository;
     private final PlayerRefreshRepository playerRefreshRepository;
     private final RefreshHotRepository refreshHotRepository;
     private final PlayerCreateRepository playerCreateRepository;
@@ -107,8 +107,8 @@ public class PlayerService {
     private final CoalescingLoader<String, PlayerRow> playerLoader = new CoalescingLoader<>(Runnable::run);
 
     public PlayerService(MojangService mojangService, SkinService skinService, CapeService capeService,
-                         PlayerRepository playerRepository, UsernameChangeEventRepository usernameChangeEventRepository,
-                         PlayerSkinAdoptionRepository playerSkinAdoptionRepository, PlayerCapeAdoptionRepository playerCapeAdoptionRepository,
+                         PlayerRepository playerRepository, PlayerHistoryRepository playerHistoryRepository,
+                         OwnerRepository ownerRepository,
                          PlayerRefreshRepository playerRefreshRepository, RefreshHotRepository refreshHotRepository,
                          SubmittedUuidsLeaderboard submittedUuidsLeaderboard,
                          PlayerCreateRepository playerCreateRepository,
@@ -122,9 +122,8 @@ public class PlayerService {
         this.skinService = skinService;
         this.capeService = capeService;
         this.playerRepository = playerRepository;
-        this.usernameChangeEventRepository = usernameChangeEventRepository;
-        this.playerSkinAdoptionRepository = playerSkinAdoptionRepository;
-        this.playerCapeAdoptionRepository = playerCapeAdoptionRepository;
+        this.playerHistoryRepository = playerHistoryRepository;
+        this.ownerRepository = ownerRepository;
         this.playerRefreshRepository = playerRefreshRepository;
         this.refreshHotRepository = refreshHotRepository;
         this.submittedUuidsLeaderboard = submittedUuidsLeaderboard;
@@ -503,55 +502,128 @@ public class PlayerService {
             boolean changesRow
     ) {}
 
-    public Set<UsernameHistory> getUsernameHistory(PlayerRow player) {
-        List<UsernameChangeEventRow> events = this.usernameChangeEventRepository
-                .findByPlayerIdOrderByTimestampDesc(player.getUuid())
-                .stream()
-                .filter(row -> row.getPreviousUsername() != null)
+    /**
+     * Builds the basic form of every player with one bulk owner-count query per cosmetic family for the
+     * whole list.
+     */
+    public List<BasicPlayer> toBasicPlayers(Collection<PlayerRow> players) {
+        PlayerOwnerCounts ownerCounts = ownerCounts(
+                players.stream().map((player) -> player.getSkin().getId()).toList(),
+                players.stream().map(PlayerRow::getCape).filter(Objects::nonNull).map(CapeRow::getId).toList());
+        return players.stream().map((player) -> BasicPlayer.fromRow(player, ownerCounts)).toList();
+    }
+
+    /**
+     * Builds the full form of every player. Each player's histories are read separately, then the
+     * owner counts of every skin and cape on the response are fetched together.
+     */
+    public List<FullPlayer> toFullPlayers(Collection<PlayerRow> players) {
+        record Histories(PlayerRow player, List<Change<Long>> skins, List<Change<Long>> capes, List<Change<String>> names) {}
+        List<Histories> histories = players.stream()
+                .map((player) -> new Histories(
+                        player,
+                        this.playerHistoryRepository.skinHistory(player.getPid()),
+                        this.playerHistoryRepository.capeHistory(player.getPid()),
+                        this.playerHistoryRepository.nameHistory(player.getPid())))
                 .toList();
 
-        Set<UsernameHistory> history = events.stream()
-                .map(row -> new UsernameHistory(row.getNewUsername(), row.getPreviousUsername(), row.getTimestamp()))
+        Set<Long> skinIds = new HashSet<>();
+        Set<Long> capeIds = new HashSet<>();
+        for (Histories entry : histories) {
+            skinIds.add(entry.player().getSkin().getId());
+            skinIds.addAll(cosmeticIds(entry.skins()));
+            if (entry.player().getCape() != null) {
+                capeIds.add(entry.player().getCape().getId());
+            }
+            capeIds.addAll(cosmeticIds(entry.capes()));
+        }
+        PlayerOwnerCounts ownerCounts = ownerCounts(skinIds, capeIds);
+        Map<Long, SkinRow> skinRows = this.skinService.getSkinRows(skinIds);
+        Map<Long, CapeRow> capeRows = this.capeService.getCapeRows(capeIds);
+
+        List<FullPlayer> fullPlayers = new ArrayList<>(histories.size());
+        for (Histories entry : histories) {
+            PlayerRow player = entry.player();
+            CapeRow cape = player.getCape();
+            PlayerRefreshRepository.PlayerStats stats = getPlayerStats(player.getPid());
+            fullPlayers.add(FullPlayer.builder()
+                    .uniqueId(player.getUuid())
+                    .username(player.getUsername())
+                    .skin(Skin.fromRowForPlayer(player.getSkin(), player.getUuid(), ownerCounts.skin(player.getSkin().getId())))
+                    .cape(cape != null ? VanillaCape.fromRowForPlayer(cape, player.getUuid(), ownerCounts.cape(cape.getId())) : null)
+                    .firstSeen(player.getFirstSeen())
+                    .legacyAccount(player.isLegacyAccount())
+                    .submittedUuids(getSubmittedUuids(player))
+                    .monthlyViews(stats.monthlyViews())
+                    .skinHistory(skinHistory(entry.skins(), skinRows, ownerCounts))
+                    .capeHistory(capeHistory(entry.capes(), capeRows, ownerCounts))
+                    .usernameHistory(usernameHistory(entry.names()))
+                    .lastUpdated(stats.lastUpdated())
+                    .build());
+        }
+        return fullPlayers;
+    }
+
+    private PlayerOwnerCounts ownerCounts(Collection<Long> skinIds, Collection<Long> capeIds) {
+        return new PlayerOwnerCounts(
+                this.ownerRepository.uniqueOwners(CosmeticFamily.SKIN, Set.copyOf(skinIds)),
+                this.ownerRepository.uniqueOwners(CosmeticFamily.CAPE, Set.copyOf(capeIds)));
+    }
+
+    private static Set<Long> cosmeticIds(List<Change<Long>> changes) {
+        return changes.stream().map(Change::value).filter(Objects::nonNull).collect(Collectors.toSet());
+    }
+
+    /**
+     * Newest first, each name with the one it replaced. The first name has no previous.
+     */
+    private static Set<UsernameHistory> usernameHistory(List<Change<String>> changes) {
+        return changes.stream()
+                .map((change) -> new UsernameHistory(change.value(), change.previous(), change.at()))
                 .collect(Collectors.toCollection(LinkedHashSet::new));
+    }
 
-        String initialUsername = events.isEmpty()
-                ? player.getUsername()
-                : events.getLast().getPreviousUsername();
-        history.add(new UsernameHistory(initialUsername, null, player.getFirstSeen()));
-
+    /**
+     * Oldest first. A skin worn again later keeps the time it was first seen on the player.
+     */
+    private static Set<Skin> skinHistory(List<Change<Long>> changes, Map<Long, SkinRow> skinRows, PlayerOwnerCounts ownerCounts) {
+        Set<Skin> history = new LinkedHashSet<>();
+        for (Map.Entry<Long, Instant> firstSeen : firstSeenByCosmetic(changes).entrySet()) {
+            SkinRow row = skinRows.get(firstSeen.getKey());
+            if (row != null) {
+                Skin skin = Skin.fromRow(row, ownerCounts.skin(row.getId()));
+                skin.setFirstSeen(firstSeen.getValue());
+                history.add(skin);
+            }
+        }
         return history;
     }
 
-    public List<RecentUsernameChange> getRecentNameChanges() {
-        return this.usernameChangeEventRepository.findRecentNameChanges(PageRequest.of(0, 50)).stream()
-                .map(row -> new RecentUsernameChange(row.getPlayerId(), row.getNewUsername(), row.getPreviousUsername(), row.getTimestamp()))
-                .toList();
+    private static Set<VanillaCape> capeHistory(List<Change<Long>> changes, Map<Long, CapeRow> capeRows, PlayerOwnerCounts ownerCounts) {
+        Set<VanillaCape> history = new LinkedHashSet<>();
+        for (Map.Entry<Long, Instant> firstSeen : firstSeenByCosmetic(changes).entrySet()) {
+            CapeRow row = capeRows.get(firstSeen.getKey());
+            if (row != null) {
+                VanillaCape cape = VanillaCape.fromRow(row, ownerCounts.cape(row.getId()));
+                cape.setFirstSeen(firstSeen.getValue());
+                history.add(cape);
+            }
+        }
+        return history;
     }
 
-    @Transactional(readOnly = true)
-    public Set<Skin> getSkinHistory(PlayerRow player) {
-        List<PlayerSkinAdoptionRow> adoptions = this.playerSkinAdoptionRepository.findByPlayerIdOrderByFirstSeenAsc(player.getUuid());
-        return adoptions.stream()
-                .filter(adoption -> adoption.getSkin() != null)
-                .map(adoption -> {
-                    Skin skin = Skin.fromRow(adoption.getSkin());
-                    skin.setFirstSeen(adoption.getFirstSeen());
-                    return skin;
-                })
-                .collect(Collectors.toCollection(LinkedHashSet::new));
-    }
-
-    @Transactional(readOnly = true)
-    public Set<VanillaCape> getCapeHistory(PlayerRow player) {
-        List<PlayerCapeAdoptionRow> adoptions = this.playerCapeAdoptionRepository.findByPlayerIdOrderByFirstSeenAsc(player.getUuid());
-        return adoptions.stream()
-                .filter(adoption -> adoption.getCape() != null)
-                .map(adoption -> {
-                    VanillaCape cape = VanillaCape.fromRow(adoption.getCape());
-                    cape.setFirstSeen(adoption.getFirstSeen());
-                    return cape;
-                })
-                .collect(Collectors.toCollection(LinkedHashSet::new));
+    /**
+     * Walks a newest-first history from its end, so each cosmetic maps to the instant it first appeared.
+     * A removed cape (null value) is skipped.
+     */
+    private static Map<Long, Instant> firstSeenByCosmetic(List<Change<Long>> newestFirst) {
+        Map<Long, Instant> firstSeen = new LinkedHashMap<>();
+        for (Change<Long> change : newestFirst.reversed()) {
+            if (change.value() != null) {
+                firstSeen.putIfAbsent(change.value(), change.at());
+            }
+        }
+        return firstSeen;
     }
 
     public List<PlayerRow> searchPlayers(String query) {
@@ -576,13 +648,20 @@ public class PlayerService {
             List<Leaderboard.Ranked<Long>> ranked = leaderboard.page(callback.limit(), callback.skip());
             Map<Long, PlayerRow> playersByPid = this.playerRepository.findAllById(ranked.stream().map(Leaderboard.Ranked::id).toList()).stream()
                     .collect(Collectors.toMap(PlayerRow::getPid, Function.identity()));
-            List<PlayerListEntry> entries = new ArrayList<>(ranked.size());
+            List<Integer> positions = new ArrayList<>(ranked.size());
+            List<PlayerRow> pagePlayers = new ArrayList<>(ranked.size());
             for (int i = 0; i < ranked.size(); i++) {
-                Leaderboard.Ranked<Long> entry = ranked.get(i);
-                PlayerRow player = playersByPid.get(entry.id());
+                PlayerRow player = playersByPid.get(ranked.get(i).id());
                 if (player != null) {
-                    entries.add(new PlayerListEntry(callback.skip() + i + 1, BasicPlayer.fromRow(player), entry.value()));
+                    positions.add(i);
+                    pagePlayers.add(player);
                 }
+            }
+            List<BasicPlayer> basicPlayers = toBasicPlayers(pagePlayers);
+            List<PlayerListEntry> entries = new ArrayList<>(pagePlayers.size());
+            for (int i = 0; i < pagePlayers.size(); i++) {
+                int position = positions.get(i);
+                entries.add(new PlayerListEntry(callback.skip() + position + 1, basicPlayers.get(i), ranked.get(position).value()));
             }
             return entries;
         });

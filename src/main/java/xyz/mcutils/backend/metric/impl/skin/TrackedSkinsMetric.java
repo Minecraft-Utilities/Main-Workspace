@@ -7,10 +7,6 @@ import xyz.mcutils.backend.service.StatisticsService;
 
 public class TrackedSkinsMetric extends GaugeWithCallbackMetric {
     public TrackedSkinsMetric(StatisticsService statisticsService) {
-        super(GaugeWithCallback.builder().name("tracked_skins").callback(callback -> {
-            if (statisticsService.isTrackedSkinCountLoaded()) {
-                callback.call(statisticsService.getTrackedSkinCount());
-            }
-        }).register(MetricService.REGISTRY));
+        super(GaugeWithCallback.builder().name("tracked_skins").callback(callback -> callback.call(statisticsService.getTrackedSkinCount())).register(MetricService.REGISTRY));
     }
 }

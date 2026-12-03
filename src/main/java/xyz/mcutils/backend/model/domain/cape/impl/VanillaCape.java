@@ -115,8 +115,8 @@ public class VanillaCape extends Cape<VanillaCape.Part> {
         }
     }
 
-    public static VanillaCape fromRowForPlayer(CapeRow capeRow, UUID playerId) {
-        VanillaCape cape = fromRow(capeRow);
+    public static VanillaCape fromRowForPlayer(CapeRow capeRow, UUID playerId, long uniqueOwners) {
+        VanillaCape cape = fromRow(capeRow, uniqueOwners);
         String base = "%s/capes/%s".formatted(AppConfig.INSTANCE.getWebPublicUrl(), playerId);
         cape.setTextureUrl(base + "/texture.png");
         Map<String, String> parts = new HashMap<>();
@@ -127,12 +127,12 @@ public class VanillaCape extends Cape<VanillaCape.Part> {
         return cape;
     }
 
-    public static VanillaCape fromRow(CapeRow capeRow) {
+    public static VanillaCape fromRow(CapeRow capeRow, long uniqueOwners) {
         return new VanillaCape(
                 capeRow.getId(),
                 capeRow.getName(),
                 capeRow.getTextureId(),
-                0,
+                uniqueOwners,
                 capeRow.getFirstSeen()
         );
     }

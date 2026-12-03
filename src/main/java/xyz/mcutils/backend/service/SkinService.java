@@ -23,12 +23,12 @@ import xyz.mcutils.backend.metric.impl.skin.SkinRenderMetric;
 import xyz.mcutils.backend.model.domain.skin.Skin;
 import xyz.mcutils.backend.model.domain.skin.SkinOwnerEntry;
 import xyz.mcutils.backend.model.persistence.postgres.PlayerRow;
-import xyz.mcutils.backend.model.persistence.postgres.SkinCurrentOwnersRow;
 import xyz.mcutils.backend.model.persistence.postgres.SkinRow;
 import xyz.mcutils.backend.model.token.mojang.SkinTextureToken;
+import xyz.mcutils.backend.repository.clickhouse.CosmeticFamily;
+import xyz.mcutils.backend.repository.clickhouse.OwnerRepository;
 import xyz.mcutils.backend.repository.postgres.PlayerRepository;
-import xyz.mcutils.backend.repository.postgres.PlayerSkinAdoptionRepository;
-import xyz.mcutils.backend.repository.postgres.SkinCurrentOwnersRepository;
+import xyz.mcutils.backend.repository.postgres.PlayerIdRepository;
 import xyz.mcutils.backend.repository.postgres.SkinRepository;
 
 import java.awt.image.BufferedImage;
@@ -50,9 +50,10 @@ public class SkinService {
     public static SkinService INSTANCE;
 
     private final SkinRepository skinRepository;
-    private final SkinCurrentOwnersRepository skinCurrentOwnersRepository;
+    private final OwnerRepository ownerRepository;
     private final PlayerRepository playerRepository;
-    private final PlayerSkinAdoptionRepository playerSkinAdoptionRepository;
+    private final PlayerIdRepository playerIdRepository;
+    private final OwnerPages ownerPages;
     private final StorageService storageService;
     private final WebRequest webRequest;
     /**
@@ -90,14 +91,15 @@ public class SkinService {
     @Value("${mc-utils.renderer.skin.limits.max_size}")
     private int maxPartSize;
 
-    public SkinService(SkinRepository skinRepository, SkinCurrentOwnersRepository skinCurrentOwnersRepository, PlayerRepository playerRepository, PlayerSkinAdoptionRepository playerSkinAdoptionRepository,
-                       StorageService storageService, WebRequest webRequest,
+    public SkinService(SkinRepository skinRepository, OwnerRepository ownerRepository, PlayerRepository playerRepository, PlayerIdRepository playerIdRepository,
+                       OwnerPages ownerPages, StorageService storageService, WebRequest webRequest,
                        PlatformTransactionManager transactionManager,
                        @Lazy LegacySkinCheckService legacySkinCheckService) {
         this.skinRepository = skinRepository;
-        this.skinCurrentOwnersRepository = skinCurrentOwnersRepository;
+        this.ownerRepository = ownerRepository;
         this.playerRepository = playerRepository;
-        this.playerSkinAdoptionRepository = playerSkinAdoptionRepository;
+        this.playerIdRepository = playerIdRepository;
+        this.ownerPages = ownerPages;
         this.storageService = storageService;
         this.webRequest = webRequest;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
@@ -111,11 +113,16 @@ public class SkinService {
 
     public Skin getSkin(String query) {
         SkinRow skinRow = this.getSkinByQuery(query);
-        Skin skin = Skin.fromRow(skinRow);
+        OwnerRepository.Counts counts = this.ownerRepository.counts(CosmeticFamily.SKIN, skinRow.getId());
+        Skin skin = Skin.fromRow(skinRow, counts.uniqueOwners());
+
+        this.ownerRepository.firstOwner(CosmeticFamily.SKIN, skinRow.getId())
+                .map((firstOwner) -> this.playerIdRepository.findByPids(List.of(firstOwner.pid())).get(firstOwner.pid()))
+                .ifPresent((player) -> skin.setFirstSeenUsing(player.username()));
 
         List<String> usersUsing = this.playerRepository.findUsernamesBySkinId(skinRow.getId(), PageRequest.of(0, 250));
         skin.setAccountsSeenUsing(usersUsing);
-        skin.setCurrentOwners(this.skinCurrentOwnersRepository.findById(skinRow.getId()).map(SkinCurrentOwnersRow::getOwners).orElse(0L));
+        skin.setCurrentOwners(counts.currentOwners());
 
         return skin;
     }
@@ -130,9 +137,15 @@ public class SkinService {
      */
     public Pagination.Page<SkinOwnerEntry> getPaginatedOwners(String query, int page, String sort) {
         SkinRow skin = this.getSkinByQuery(query);
-        return OwnerPages.page(this.playerSkinAdoptionRepository.countBySkinId(skin.getId()), page, sort,
-                pageRequest -> this.playerSkinAdoptionRepository.findOwnersNewest(skin.getId(), pageRequest),
-                pageRequest -> this.playerSkinAdoptionRepository.findOwnersOldest(skin.getId(), pageRequest));
+        return this.ownerPages.page(CosmeticFamily.SKIN, skin.getId(), page, sort, SkinOwnerEntry::new);
+    }
+
+    /**
+     * Loads skin rows by id. Ids that do not exist are absent from the result.
+     */
+    public Map<Long, SkinRow> getSkinRows(Collection<Long> ids) {
+        return this.skinRepository.findAllById(ids).stream()
+                .collect(Collectors.toMap(SkinRow::getId, Function.identity()));
     }
 
     public SkinRow getSkinByQuery(String query) {
@@ -238,10 +251,11 @@ public class SkinService {
                     .toList();
             Map<Long, SkinRow> byId = this.skinRepository.findAllById(ids).stream()
                     .collect(Collectors.toMap(SkinRow::getId, Function.identity()));
+            Map<Long, Long> uniqueOwners = this.ownerRepository.uniqueOwners(CosmeticFamily.SKIN, ids);
             return ids.stream()
                     .map(byId::get)
                     .filter(Objects::nonNull)
-                    .map(Skin::fromRow)
+                    .map((skinRow) -> Skin.fromRow(skinRow, uniqueOwners.getOrDefault(skinRow.getId(), 0L)))
                     .toList();
         });
     }

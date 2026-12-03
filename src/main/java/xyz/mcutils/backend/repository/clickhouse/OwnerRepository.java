@@ -5,6 +5,8 @@ import com.clickhouse.client.api.query.GenericRecord;
 import org.springframework.stereotype.Repository;
 
 import java.time.Instant;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -49,6 +51,22 @@ public class OwnerRepository {
                         + family.totalsTable() + " WHERE id = {id:UInt64}",
                 Map.of("id", id)).getFirst();
         return new Counts(row.getLong("unique_owners"), row.getLong("current_owners"));
+    }
+
+    /**
+     * Unique owner counts of many ids in one query. An id nobody owns is absent from the result.
+     */
+    public Map<Long, Long> uniqueOwners(CosmeticFamily family, Collection<Long> ids) {
+        if (ids.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, Long> uniqueOwners = new HashMap<>();
+        this.client.queryAll(
+                "SELECT id, sum(unique_owners) AS unique_owners FROM " + family.totalsTable()
+                        + " WHERE id IN {ids:Array(UInt64)} GROUP BY id",
+                Map.of("ids", List.copyOf(ids)))
+                .forEach((row) -> uniqueOwners.put(row.getLong("id"), row.getLong("unique_owners")));
+        return uniqueOwners;
     }
 
     public Optional<FirstOwner> firstOwner(CosmeticFamily family, long id) {

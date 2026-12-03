@@ -260,7 +260,7 @@ class PlayerWriteEventsTest {
     }
 
     private PlayerService newPlayerService(PlayerService self) {
-        return new PlayerService(null, this.skinService, this.capeService, this.playerRepository, null, null, null, null,
+        return new PlayerService(null, this.skinService, this.capeService, this.playerRepository, null, null, null,
                 refreshHotRepository, null, playerCreateRepository, eventOutboxRepository, null, null,
                 this.previousUsernameCheckRepository, self, 64);
     }
