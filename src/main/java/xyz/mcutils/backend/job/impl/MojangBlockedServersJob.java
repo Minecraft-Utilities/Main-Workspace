@@ -25,7 +25,7 @@ public class MojangBlockedServersJob implements Job {
 
     @Override
     public JobTrigger trigger() {
-        return JobTrigger.cron("0 0 0 * * *");
+        return JobTrigger.cron("0 */30 * * * *");
     }
 
     @Override
