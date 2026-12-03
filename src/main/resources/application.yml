@@ -206,8 +206,8 @@ mc-utils:
   # Background player refresh (Mojang session server profile lookups).
   player-refresh:
     chunk-size: 1000
-    concurrent-fetches: 45
-    concurrent-persists: 64
+    concurrent-fetches: 80
+    concurrent-persists: 100
 
   # Bulk lookup of released usernames to discover players that are not tracked yet.
   previous-username:
