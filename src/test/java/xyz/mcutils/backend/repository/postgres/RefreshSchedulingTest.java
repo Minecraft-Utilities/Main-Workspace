@@ -10,10 +10,11 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import tools.jackson.databind.json.JsonMapper;
 import xyz.mcutils.backend.common.PlayerRefreshSchedule;
-import xyz.mcutils.backend.model.persistence.postgres.PlayerCapeAdoptionRow;
+import xyz.mcutils.backend.event.EventOutboxRepository;
 import xyz.mcutils.backend.model.persistence.postgres.PlayerRow;
-import xyz.mcutils.backend.model.persistence.postgres.PlayerSkinAdoptionRow;
 import xyz.mcutils.backend.model.persistence.postgres.SkinRow;
 import xyz.mcutils.backend.repository.postgres.PlayerRefreshRepository.DuePlayer;
 import xyz.mcutils.backend.repository.postgres.RefreshHotRepository.HotState;
@@ -71,7 +72,8 @@ class RefreshSchedulingTest {
         hot = new RefreshHotRepository(client);
         sweep = new RefreshSweepRepository(client);
         refresh = new PlayerRefreshRepository(client, hot, sweep);
-        create = new PlayerCreateRepository(client, hot);
+        EventOutboxRepository outbox = new EventOutboxRepository(jdbc, new DataSourceTransactionManager(dataSource), JsonMapper.builder().build());
+        create = new PlayerCreateRepository(client, hot, outbox);
         skinId = jdbc.queryForObject(
                 "INSERT INTO skins (texture_id, model, legacy, first_seen) "
                         + "VALUES (decode(repeat('ab', 32), 'hex'), 'DEFAULT', false, now()) RETURNING id",
@@ -259,7 +261,7 @@ class RefreshSchedulingTest {
         PlayerRow first = newPlayerRow("First");
         PlayerRow second = newPlayerRow("Second");
 
-        int inserted = create.insertAll(List.of(first, second), List.<PlayerSkinAdoptionRow>of(), List.<PlayerCapeAdoptionRow>of(), NOW);
+        int inserted = create.insertAll(List.of(first, second), NOW);
 
         assertEquals(2, inserted);
         assertEquals(2, hotRowCount());
@@ -274,11 +276,11 @@ class RefreshSchedulingTest {
     @Test
     void aRecreatedPlayerDoesNotGetASecondHotRow() {
         PlayerRow player = newPlayerRow("Twice");
-        create.insertAll(List.of(player), List.of(), List.of(), NOW);
+        create.insertAll(List.of(player), NOW);
         long pid = hotPids().getFirst();
         jdbc.update("UPDATE refresh_hot SET change_count = 3 WHERE pid = ?", pid);
 
-        int inserted = create.insertAll(List.of(player), List.of(), List.of(), NOW.plusSeconds(60));
+        int inserted = create.insertAll(List.of(player), NOW.plusSeconds(60));
 
         assertEquals(0, inserted);
         assertEquals(1, hotRowCount());

@@ -14,6 +14,11 @@ import xyz.mcutils.backend.Main;
 import xyz.mcutils.backend.common.CoalescingLoader;
 import xyz.mcutils.backend.common.Tuple;
 import xyz.mcutils.backend.common.UUIDUtils;
+import xyz.mcutils.backend.event.EventOutboxRepository;
+import xyz.mcutils.backend.event.EventPayload.CapePayload;
+import xyz.mcutils.backend.event.EventPayload.NamePayload;
+import xyz.mcutils.backend.event.EventPayload.SkinPayload;
+import xyz.mcutils.backend.event.OutboxEvent;
 import xyz.mcutils.backend.exception.impl.NotFoundException;
 import xyz.mcutils.backend.metric.impl.player.AccountsUpdatedMetric;
 import xyz.mcutils.backend.metric.impl.player.PlayerChangesDetectedMetric;
@@ -90,6 +95,7 @@ public class PlayerService {
     private final PlayerRefreshRepository playerRefreshRepository;
     private final RefreshHotRepository refreshHotRepository;
     private final PlayerCreateRepository playerCreateRepository;
+    private final EventOutboxRepository eventOutboxRepository;
     private final SubmittedUuidsLeaderboard submittedUuidsLeaderboard;
     private final PlayerIdRepository playerIdRepository;
     private final PlayerSubmissionRepository playerSubmissionRepository;
@@ -106,6 +112,7 @@ public class PlayerService {
                          PlayerRefreshRepository playerRefreshRepository, RefreshHotRepository refreshHotRepository,
                          SubmittedUuidsLeaderboard submittedUuidsLeaderboard,
                          PlayerCreateRepository playerCreateRepository,
+                         EventOutboxRepository eventOutboxRepository,
                          PlayerIdRepository playerIdRepository,
                          PlayerSubmissionRepository playerSubmissionRepository,
                          PreviousUsernameCheckRepository previousUsernameCheckRepository,
@@ -122,6 +129,7 @@ public class PlayerService {
         this.refreshHotRepository = refreshHotRepository;
         this.submittedUuidsLeaderboard = submittedUuidsLeaderboard;
         this.playerCreateRepository = playerCreateRepository;
+        this.eventOutboxRepository = eventOutboxRepository;
         this.playerIdRepository = playerIdRepository;
         this.playerSubmissionRepository = playerSubmissionRepository;
         this.previousUsernameCheckRepository = previousUsernameCheckRepository;
@@ -196,51 +204,40 @@ public class PlayerService {
         return this.playerRepository.findByUuid(UUIDUtils.parseUuid(query));
     }
 
+    /**
+     * Creates the player, or returns the existing one when another transaction created it first.
+     */
     @Transactional
     public PlayerRow createPlayer(MojangProfileToken token) {
         UUID id = UUIDUtils.parseUuid(token.getId());
         Instant now = Instant.now();
 
-        SkinRow skin = this.skinService.getOrCreateSkin(token.getSkinAndCape().left(), id);
+        SkinRow skin = this.skinService.getOrCreateSkin(token.getSkinAndCape().left());
         CapeTextureToken capeToken = token.getSkinAndCape().right();
-        CapeRow cape = capeToken != null ? this.capeService.getOrCreateCape(capeToken, id) : null;
+        CapeRow cape = capeToken != null ? this.capeService.getOrCreateCape(capeToken) : null;
 
-        PlayerRow playerRow = this.playerRepository.save(new PlayerRow(
+        this.playerCreateRepository.insertAll(List.of(new PlayerRow(
                 id,
                 token.getName(),
                 token.getLegacy() != null && token.getLegacy(),
                 skin,
                 cape,
                 now
-        ));
-        this.refreshHotRepository.insertNew(List.of(playerRow.getPid()), now);
-
-        this.playerSkinAdoptionRepository.save(new PlayerSkinAdoptionRow(id, skin.getId(), now, null));
-        if (cape != null) {
-            this.playerCapeAdoptionRepository.save(new PlayerCapeAdoptionRow(id, cape.getId(), now, null));
-        }
-
-        StatisticsService.addTrackedPlayerCount(1);
-        return playerRow;
+        )), now);
+        return this.playerRepository.findByUuid(id).orElseThrow();
     }
 
     @Transactional
     public void createPlayers(List<MojangProfileToken> tokens) {
-        // Precompute the first owner of each distinct texture, so the per-texture futures below
-        // don't each re-scan the token list (O(N) instead of O(distinct x N)).
-        Map<String, UUID> firstSkinOwnerByTextureId = new HashMap<>();
-        Map<String, UUID> firstCapeOwnerByTextureId = new HashMap<>();
-        for (MojangProfileToken token : tokens) {
-            SkinTextureToken skin = token.getSkinAndCape().left();
-            firstSkinOwnerByTextureId.computeIfAbsent(skin.getTextureId(), _ -> UUIDUtils.parseUuid(token.getId()));
-            CapeTextureToken cape = token.getSkinAndCape().right();
-            if (cape != null) {
-                firstCapeOwnerByTextureId.computeIfAbsent(cape.getTextureId(), _ -> UUIDUtils.parseUuid(token.getId()));
-            }
-        }
+        Set<String> skinTextureIds = tokens.stream().map(t -> t.getSkinAndCape().left().getTextureId()).collect(Collectors.toSet());
+        Set<String> capeTextureIds = tokens.stream()
+                .map(t -> t.getSkinAndCape().right())
+                .filter(Objects::nonNull)
+                .map(CapeTextureToken::getTextureId)
+                .collect(Collectors.toSet());
 
-        Map<String, SkinRow> skinsByTextureId = new HashMap<>(this.skinService.findByTextureIds(firstSkinOwnerByTextureId.keySet()));
-        Map<String, CapeRow> capesByTextureId = new HashMap<>(this.capeService.findByTextureIds(firstCapeOwnerByTextureId.keySet()));
+        Map<String, SkinRow> skinsByTextureId = new HashMap<>(this.skinService.findByTextureIds(skinTextureIds));
+        Map<String, CapeRow> capesByTextureId = new HashMap<>(this.capeService.findByTextureIds(capeTextureIds));
 
         // Only textures the bulk lookup did not find need a create, which is the rare case.
         Map<String, CompletableFuture<SkinRow>> skinFutures = tokens.stream()
@@ -249,7 +246,7 @@ public class PlayerService {
                 .collect(Collectors.toMap(
                         SkinTextureToken::getTextureId,
                         t -> CompletableFuture.supplyAsync(() ->
-                                this.skinService.getOrCreateSkinCached(t, firstSkinOwnerByTextureId.get(t.getTextureId())),
+                                this.skinService.getOrCreateSkinCached(t),
                                 Main.EXECUTOR),
                         (a, b) -> a));
 
@@ -259,7 +256,7 @@ public class PlayerService {
                 .collect(Collectors.toMap(
                         CapeTextureToken::getTextureId,
                         t -> CompletableFuture.supplyAsync(() ->
-                                this.capeService.getOrCreateCapeCached(t, firstCapeOwnerByTextureId.get(t.getTextureId())),
+                                this.capeService.getOrCreateCapeCached(t),
                                 Main.EXECUTOR),
                         (a, b) -> a));
 
@@ -272,8 +269,6 @@ public class PlayerService {
         Set<UUID> existingIds = this.playerRepository.findExistingUuids(ids);
 
         List<PlayerRow> playerRows = new ArrayList<>();
-        List<PlayerSkinAdoptionRow> skinAdoptions = new ArrayList<>();
-        List<PlayerCapeAdoptionRow> capeAdoptions = new ArrayList<>();
 
         Instant now = Instant.now();
         List<MojangProfileToken> byId = tokens.stream().sorted(Comparator.comparing(t -> UUIDUtils.parseUuid(t.getId()).toString())).toList();
@@ -286,10 +281,6 @@ public class PlayerService {
             CapeTextureToken capeToken = token.getSkinAndCape().right();
             CapeRow cape = capeToken != null ? capesByTextureId.get(capeToken.getTextureId()) : null;
 
-            skinAdoptions.add(new PlayerSkinAdoptionRow(id, skin.getId(), now, null));
-            if (cape != null) {
-                capeAdoptions.add(new PlayerCapeAdoptionRow(id, cape.getId(), now, null));
-            }
             playerRows.add(new PlayerRow(id, token.getName(), token.getLegacy() != null && token.getLegacy(),
                     skin, cape, now));
         }
@@ -298,9 +289,8 @@ public class PlayerService {
             return;
         }
 
-        int inserted = this.playerCreateRepository.insertAll(playerRows, skinAdoptions, capeAdoptions, now);
+        int inserted = this.playerCreateRepository.insertAll(playerRows, now);
         MetricService.getMetric(PlayersCreatedMetric.class).inc(inserted);
-        StatisticsService.addTrackedPlayerCount(inserted);
     }
 
     /**
@@ -325,14 +315,14 @@ public class PlayerService {
                 }
                 return true;
             }
-            UsernameChangeEventRow usernameChangeEvent;
+            RecentUsernameChange usernameChange;
             this.persistSemaphore.acquire();
             try {
-                usernameChangeEvent = this.self.persistPlayerUpdate(prepared);
+                usernameChange = this.self.persistPlayerUpdate(prepared);
             } finally {
                 this.persistSemaphore.release();
             }
-            broadcastUsernameChange(usernameChangeEvent);
+            broadcastUsernameChange(usernameChange);
             return true;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -394,18 +384,13 @@ public class PlayerService {
     /**
      * Pushes one committed username change to every client on the name-change WebSocket.
      *
-     * @param usernameChangeEvent the change to push, or null when the refresh found no change
+     * @param usernameChange the change to push, or null when the refresh found no change
      */
-    void broadcastUsernameChange(UsernameChangeEventRow usernameChangeEvent) {
-        if (usernameChangeEvent == null) {
+    void broadcastUsernameChange(RecentUsernameChange usernameChange) {
+        if (usernameChange == null) {
             return;
         }
-        WebSocketManager.getWebsocket(NameChangeWebSocket.class).sendMessageToAll(new RecentUsernameChange(
-                usernameChangeEvent.getPlayerId(),
-                usernameChangeEvent.getNewUsername(),
-                usernameChangeEvent.getPreviousUsername(),
-                usernameChangeEvent.getTimestamp()
-        ));
+        WebSocketManager.getWebsocket(NameChangeWebSocket.class).sendMessageToAll(usernameChange);
     }
 
     /**
@@ -420,7 +405,7 @@ public class PlayerService {
 
         SkinRow newSkin = null;
         if (skinToken != null && !snapshot.skinTextureId().equals(skinToken.getTextureId())) {
-            newSkin = this.skinService.getOrCreateSkinCached(skinToken, snapshot.uuid());
+            newSkin = this.skinService.getOrCreateSkinCached(skinToken);
         }
 
         // A profile without a textures payload (null skinAndCape) means Mojang returned no skin/cape
@@ -429,7 +414,7 @@ public class PlayerService {
         boolean capeChanged = skinAndCape != null && !Objects.equals(snapshot.capeTextureId(), newCapeTextureId);
         CapeRow newCape = null;
         if (capeChanged && capeToken != null) {
-            newCape = this.capeService.getOrCreateCapeCached(capeToken, snapshot.uuid());
+            newCape = this.capeService.getOrCreateCapeCached(capeToken);
         }
 
         boolean changesRow = newSkin != null || capeChanged
@@ -438,8 +423,13 @@ public class PlayerService {
         return new PreparedPlayerUpdate(snapshot, token, newSkin, newCape, capeChanged, changesRow);
     }
 
+    /**
+     * Applies the changes to the player row and appends one event per change, in one transaction.
+     *
+     * @return the username change, for the caller to broadcast once this transaction has committed, or null when the name is unchanged
+     */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public UsernameChangeEventRow persistPlayerUpdate(PreparedPlayerUpdate prepared) {
+    public RecentUsernameChange persistPlayerUpdate(PreparedPlayerUpdate prepared) {
         Instant now = Instant.now();
         Optional<PlayerRow> locked = this.playerRepository.findByUuidForUpdate(prepared.player().uuid());
         if (locked.isEmpty()) {
@@ -448,39 +438,42 @@ public class PlayerService {
 
         PlayerRow playerRow = locked.get();
         MojangProfileToken token = prepared.token();
+        long pid = playerRow.getPid();
         int changeCount = 0;
-        Long equippedSkinId = null;
-        Long equippedCapeId = null;
+        List<OutboxEvent> events = new ArrayList<>(3);
 
         if (playerRow.isLegacyAccount() != token.isLegacy()) {
             playerRow.setLegacyAccount(token.isLegacy());
         }
 
         if (prepared.newSkin() != null && !playerRow.getSkin().getTextureId().equals(prepared.newSkin().getTextureId())) {
+            events.add(new OutboxEvent(pid, new SkinPayload(prepared.newSkin().getId(), playerRow.getSkin().getId()), now));
             playerRow.setSkin(prepared.newSkin());
-            equippedSkinId = prepared.newSkin().getId();
             changeCount++;
             MetricService.getMetric(PlayerChangesDetectedMetric.class).record(PlayerChangesDetectedMetric.SKIN);
         }
 
         if (prepared.capeChanged()) {
-            String currentCapeTextureId = playerRow.getCape() != null ? playerRow.getCape().getTextureId() : null;
-            String targetCapeTextureId = prepared.newCape() != null ? prepared.newCape().getTextureId() : null;
+            CapeRow currentCape = playerRow.getCape();
+            CapeRow targetCape = prepared.newCape();
+            String currentCapeTextureId = currentCape != null ? currentCape.getTextureId() : null;
+            String targetCapeTextureId = targetCape != null ? targetCape.getTextureId() : null;
             if (!Objects.equals(currentCapeTextureId, targetCapeTextureId)) {
-                playerRow.setCape(prepared.newCape());
-                if (prepared.newCape() != null) {
-                    equippedCapeId = prepared.newCape().getId();
-                }
+                events.add(new OutboxEvent(pid, new CapePayload(
+                        targetCape != null ? targetCape.getId() : null,
+                        currentCape != null ? currentCape.getId() : null), now));
+                playerRow.setCape(targetCape);
                 changeCount++;
                 MetricService.getMetric(PlayerChangesDetectedMetric.class).record(PlayerChangesDetectedMetric.CAPE);
             }
         }
 
-        UsernameChangeEventRow usernameChangeEventRow = null;
+        RecentUsernameChange usernameChange = null;
         String previousUsername = playerRow.getUsername();
         if (!previousUsername.equals(token.getName())) {
             playerRow.setUsername(token.getName());
-            usernameChangeEventRow = new UsernameChangeEventRow(playerRow.getUuid(), token.getName(), previousUsername, now);
+            events.add(new OutboxEvent(pid, new NamePayload(token.getName(), false), now));
+            usernameChange = new RecentUsernameChange(playerRow.getUuid(), token.getName(), previousUsername, now);
             changeCount++;
             MetricService.getMetric(PlayerChangesDetectedMetric.class).record(PlayerChangesDetectedMetric.USERNAME);
         }
@@ -492,20 +485,13 @@ public class PlayerService {
         } else if (prepared.player().hot()) {
             this.refreshHotRepository.recordUnchanged(List.of(schedule), now);
         }
-        if (equippedSkinId != null) {
-            recordSkinEquips(List.of(new PlayerSkinAdoptionRow(playerRow.getUuid(), equippedSkinId, now, now)), now);
-        }
-        if (equippedCapeId != null) {
-            recordCapeEquips(List.of(new PlayerCapeAdoptionRow(playerRow.getUuid(), equippedCapeId, now, now)), now);
-        }
-        if (usernameChangeEventRow != null) {
-            this.usernameChangeEventRepository.save(usernameChangeEventRow);
-            StatisticsService.addNameChangesCount(1);
+        this.eventOutboxRepository.append(events);
+        if (usernameChange != null) {
             this.previousUsernameCheckRepository.upsert(previousUsername, now.plus(PREVIOUS_USERNAME_DELAY));
         }
 
         MetricService.getMetric(AccountsUpdatedMetric.class).inc(1);
-        return usernameChangeEventRow;
+        return usernameChange;
     }
 
     private record PreparedPlayerUpdate(
@@ -657,52 +643,6 @@ public class PlayerService {
                 pids,
                 Instant.now().plus(PlayerRefreshSchedule.FAILURE_BACKOFF)
         );
-    }
-
-    private void recordSkinEquips(List<PlayerSkinAdoptionRow> equips, Instant timestamp) {
-        if (equips.isEmpty()) {
-            return;
-        }
-        Set<PlayerSkinAdoptionId> ids = equips.stream()
-                .map(row -> new PlayerSkinAdoptionId(row.getPlayerId(), row.getSkinId()))
-                .collect(Collectors.toCollection(LinkedHashSet::new));
-        Map<PlayerSkinAdoptionId, PlayerSkinAdoptionRow> existing = this.playerSkinAdoptionRepository.findAllById(ids).stream()
-                .collect(Collectors.toMap(row -> new PlayerSkinAdoptionId(row.getPlayerId(), row.getSkinId()), row -> row));
-        List<PlayerSkinAdoptionRow> toSave = new ArrayList<>();
-        for (PlayerSkinAdoptionRow equip : equips) {
-            PlayerSkinAdoptionId id = new PlayerSkinAdoptionId(equip.getPlayerId(), equip.getSkinId());
-            PlayerSkinAdoptionRow row = existing.get(id);
-            if (row == null) {
-                row = new PlayerSkinAdoptionRow(equip.getPlayerId(), equip.getSkinId(), timestamp, timestamp);
-            } else {
-                row.setLastEquippedAt(timestamp);
-            }
-            toSave.add(row);
-        }
-        this.playerSkinAdoptionRepository.saveAll(toSave);
-    }
-
-    private void recordCapeEquips(List<PlayerCapeAdoptionRow> equips, Instant timestamp) {
-        if (equips.isEmpty()) {
-            return;
-        }
-        Set<PlayerCapeAdoptionId> ids = equips.stream()
-                .map(row -> new PlayerCapeAdoptionId(row.getPlayerId(), row.getCapeId()))
-                .collect(Collectors.toCollection(LinkedHashSet::new));
-        Map<PlayerCapeAdoptionId, PlayerCapeAdoptionRow> existing = this.playerCapeAdoptionRepository.findAllById(ids).stream()
-                .collect(Collectors.toMap(row -> new PlayerCapeAdoptionId(row.getPlayerId(), row.getCapeId()), row -> row));
-        List<PlayerCapeAdoptionRow> toSave = new ArrayList<>();
-        for (PlayerCapeAdoptionRow equip : equips) {
-            PlayerCapeAdoptionId id = new PlayerCapeAdoptionId(equip.getPlayerId(), equip.getCapeId());
-            PlayerCapeAdoptionRow row = existing.get(id);
-            if (row == null) {
-                row = new PlayerCapeAdoptionRow(equip.getPlayerId(), equip.getCapeId(), timestamp, timestamp);
-            } else {
-                row.setLastEquippedAt(timestamp);
-            }
-            toSave.add(row);
-        }
-        this.playerCapeAdoptionRepository.saveAll(toSave);
     }
 
     public record PlayerUpdate(DuePlayer player, MojangProfileToken token) {}

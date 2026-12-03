@@ -40,7 +40,6 @@ import java.util.Objects;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
 @Service
@@ -190,12 +189,11 @@ public class SkinService {
     }
 
     /**
-     * Cached variant of {@link #getOrCreateSkin(SkinTextureToken, UUID)}.
-     * Cache key is the texture ID only; {@code playerId} is only relevant on first insert.
+     * Cached variant of {@link #getOrCreateSkin(SkinTextureToken)}.
      */
     @Cacheable(value = "skinByTextureId", key = "#token.textureId")
-    public SkinRow getOrCreateSkinCached(SkinTextureToken token, UUID playerId) {
-        return getOrCreateSkin(token, playerId);
+    public SkinRow getOrCreateSkinCached(SkinTextureToken token) {
+        return getOrCreateSkin(token);
     }
 
     public Map<String, SkinRow> findByTextureIds(Collection<String> textureIds) {
@@ -203,7 +201,7 @@ public class SkinService {
                 .collect(Collectors.toMap(SkinRow::getTextureId, Function.identity()));
     }
 
-    public SkinRow getOrCreateSkin(SkinTextureToken token, UUID playerId) {
+    public SkinRow getOrCreateSkin(SkinTextureToken token) {
         String textureId = token.getTextureId();
         return this.skinCreationLoader.get(textureId, () -> this.transactionTemplate.execute(_ -> {
             Optional<SkinRow> existing = this.skinRepository.findByTextureId(textureId);
@@ -215,7 +213,6 @@ public class SkinService {
                     : Skin.Model.valueOf(token.metadata().model().toUpperCase());
             SkinRow row = new SkinRow(textureId, model, false, Instant.now());
             SkinRow saved = this.skinRepository.save(row);
-            StatisticsService.addTrackedSkinCount(1);
             this.legacySkinCheckService.enqueue(textureId);
             return saved;
         }));

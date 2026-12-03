@@ -39,7 +39,6 @@ import java.util.Objects;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.Optional;
-import java.util.UUID;
 
 @Service
 @Slf4j
@@ -149,12 +148,11 @@ public class CapeService {
     }
 
     /**
-     * Cached variant of {@link #getOrCreateCape(CapeTextureToken, UUID)}.
-     * Cache key is the texture ID only; {@code playerId} is only relevant on first insert.
+     * Cached variant of {@link #getOrCreateCape(CapeTextureToken)}.
      */
     @Cacheable(value = "capeByTextureId", key = "#token.textureId")
-    public CapeRow getOrCreateCapeCached(CapeTextureToken token, UUID playerId) {
-        return getOrCreateCape(token, playerId);
+    public CapeRow getOrCreateCapeCached(CapeTextureToken token) {
+        return getOrCreateCape(token);
     }
 
     public Map<String, CapeRow> findByTextureIds(Collection<String> textureIds) {
@@ -162,7 +160,7 @@ public class CapeService {
                 .collect(Collectors.toMap(CapeRow::getTextureId, Function.identity()));
     }
 
-    public CapeRow getOrCreateCape(CapeTextureToken token, UUID playerId) {
+    public CapeRow getOrCreateCape(CapeTextureToken token) {
         String textureId = token.getTextureId();
         return this.capeCreationLoader.get(textureId, () -> this.transactionTemplate.execute(_ -> {
             Optional<CapeRow> existing = this.capeRepository.findByTextureId(textureId);
@@ -171,7 +169,6 @@ public class CapeService {
             }
             CapeRow row = new CapeRow(null, textureId, Instant.now());
             CapeRow saved = this.capeRepository.save(row);
-            StatisticsService.addTrackedCapeCount(1);
             notifyNewCapeDiscovered(token, saved);
             return saved;
         }));

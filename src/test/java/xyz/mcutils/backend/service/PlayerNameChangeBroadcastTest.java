@@ -17,6 +17,7 @@ import xyz.mcutils.backend.repository.postgres.PlayerRepository;
 import xyz.mcutils.backend.repository.postgres.PreviousUsernameCheckRepository;
 import xyz.mcutils.backend.repository.postgres.RefreshHotRepository;
 import xyz.mcutils.backend.repository.postgres.UsernameChangeEventRepository;
+import xyz.mcutils.backend.event.EventOutboxRepository;
 import xyz.mcutils.backend.websocket.WebSocketManager;
 import xyz.mcutils.backend.websocket.impl.NameChangeWebSocket;
 
@@ -51,15 +52,7 @@ class PlayerNameChangeBroadcastTest {
     @BeforeAll
     static void registerMetrics() {
         // The persist path records into these metrics; an unregistered metric would NPE inside it.
-        new MetricService(
-                mock(PlayerSubmitService.class),
-                mock(PlayerService.class),
-                mock(MojangService.class),
-                mock(StatisticsService.class),
-                mock(PreviousUsernameCheckRepository.class)
-        );
-        // ... and bumps the name-change counter on the statistics singleton.
-        new StatisticsService(null, null, null, null);
+        MetricServiceTestSupport.registerMetrics();
     }
 
     @BeforeEach
@@ -71,6 +64,7 @@ class PlayerNameChangeBroadcastTest {
         SkinService skinService = mock(SkinService.class);
         CapeService capeService = mock(CapeService.class);
         PreviousUsernameCheckRepository previousUsernameCheckRepository = mock(PreviousUsernameCheckRepository.class);
+        EventOutboxRepository eventOutboxRepository = mock(EventOutboxRepository.class);
 
         this.playerService = new PlayerService(
                 null,
@@ -84,11 +78,12 @@ class PlayerNameChangeBroadcastTest {
                 this.refreshHotRepository,
                 null,
                 null,
+                eventOutboxRepository,
                 null,
                 null,
                 previousUsernameCheckRepository,
                 // Stands in for the @Lazy self proxy Spring injects, which owns the REQUIRES_NEW boundary.
-                new PlayerService(null, skinService, capeService, this.playerRepository, usernameChangeEventRepository, null, null, this.playerRefreshRepository, this.refreshHotRepository, null, null, null, null, previousUsernameCheckRepository, null, 64),
+                new PlayerService(null, skinService, capeService, this.playerRepository, usernameChangeEventRepository, null, null, this.playerRefreshRepository, this.refreshHotRepository, null, null, eventOutboxRepository, null, null, previousUsernameCheckRepository, null, 64),
                 64
         );
 
