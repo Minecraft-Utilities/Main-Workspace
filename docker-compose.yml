@@ -1,0 +1,73 @@
+services:
+  postgres:
+    image: postgres:19
+    container_name: mcutils-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: mcutils
+      POSTGRES_USER: mcutils
+      POSTGRES_PASSWORD: mcutils
+    ports:
+      - "5432:5432"
+    volumes:
+      # Postgres 18+ keeps versioned data directories under /var/lib/postgresql.
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mcutils -d mcutils"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: mcutils-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  maxio-postgres:
+    image: postgres:18-alpine
+    container_name: mcutils-maxio-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: maxio
+      POSTGRES_USER: maxio
+      POSTGRES_PASSWORD: maxio
+    volumes:
+      - maxio-postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U maxio -d maxio"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  maxio:
+    image: ghcr.io/realfascinated/maxio:main
+    container_name: mcutils-maxio
+    restart: unless-stopped
+    depends_on:
+      maxio-postgres:
+        condition: service_healthy
+    environment:
+      MAXIO_DATABASE_URL: postgres://maxio:maxio@maxio-postgres:5432/maxio
+      MAXIO_DATA_DIR: /data
+      MAXIO_ACCESS_KEY: mcutils
+      MAXIO_SECRET_KEY: mcutils-secret
+      MAXIO_ALLOW_INSECURE_DEV: "true"
+    ports:
+      - "9200:9000"
+    volumes:
+      - maxio-data:/data
+
+volumes:
+  postgres-data:
+  redis-data:
+  maxio-postgres-data:
+  maxio-data:
