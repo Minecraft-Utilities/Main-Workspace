@@ -19,12 +19,14 @@ import org.springframework.http.client.HttpComponentsClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.util.MultiValueMap;
 import org.springframework.util.StringUtils;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import xyz.mcutils.backend.exception.impl.RateLimitException;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 
 @Service
 @Slf4j
@@ -56,6 +58,12 @@ public class WebRequest {
 
     @Value("${mc-utils.http-proxy:}")
     private String httpProxy;
+
+    private final HostRateLimiters hostRateLimiters;
+
+    public WebRequest(HostRateLimiters hostRateLimiters) {
+        this.hostRateLimiters = hostRateLimiters;
+    }
 
     private RestClient client;
     private RestClient mojangProfileClient;
@@ -128,10 +136,37 @@ public class WebRequest {
         private Method method = Method.GET;
         private Object body;
         private boolean useProxy;
+        private final AdaptiveRateLimiter rateLimiter;
 
         private RequestBuilder(String url, RestClient restClient) {
             this.url = url;
             this.restClient = restClient;
+            this.rateLimiter = hostRateLimiters.forUrl(url);
+        }
+
+        /**
+         * Waits for the host's rate limiter, runs the request and feeds the outcome back: 2xx
+         * speeds the host up; 429, 5xx and transport failures slow it down; other statuses (404
+         * and friends) say nothing about the host's load.
+         */
+        private <R> R paced(Supplier<R> call) {
+            this.rateLimiter.acquire();
+            try {
+                return call.get();
+            } catch (RateLimitException exception) {
+                throw exception;
+            } catch (ResourceAccessException exception) {
+                this.rateLimiter.slowDown();
+                throw exception;
+            }
+        }
+
+        private void report(HttpStatusCode status) {
+            if (status.is2xxSuccessful()) {
+                this.rateLimiter.speedUp();
+            } else if (status.isSameCodeAs(HttpStatus.TOO_MANY_REQUESTS) || status.is5xxServerError()) {
+                this.rateLimiter.slowDown();
+            }
         }
 
         public RequestBuilder get() {
@@ -162,8 +197,9 @@ public class WebRequest {
         }
 
         public <T> T as(Class<T> clazz) {
-            return createSpec().exchange((req, response) -> {
+            return paced(() -> createSpec().exchange((req, response) -> {
                 HttpStatusCode status = response.getStatusCode();
+                report(status);
                 if (status.isSameCodeAs(HttpStatus.TOO_MANY_REQUESTS)) {
                     throw new RateLimitException("Rate limit was reached");
                 }
@@ -175,7 +211,7 @@ public class WebRequest {
                     return null;
                 }
                 return response.bodyTo(clazz);
-            });
+            }));
         }
 
         /**
@@ -185,8 +221,9 @@ public class WebRequest {
          * and the start of the response body.
          */
         public <T> T asRequired(Class<T> clazz) {
-            return createSpec().exchange((req, response) -> {
+            return paced(() -> createSpec().exchange((req, response) -> {
                 HttpStatusCode status = response.getStatusCode();
+                report(status);
                 if (status.isSameCodeAs(HttpStatus.TOO_MANY_REQUESTS)) {
                     throw new RateLimitException("Rate limit was reached");
                 }
@@ -199,7 +236,7 @@ public class WebRequest {
                     throw new IllegalStateException("HTTP " + status + " (" + contentType + ") from " + url + ": " + responseBody);
                 }
                 return response.bodyTo(clazz);
-            });
+            }));
         }
 
         public <T> ResponseEntity<T> asResponse(Class<T> clazz) {
@@ -211,17 +248,22 @@ public class WebRequest {
                     spec.contentType(MediaType.APPLICATION_JSON).body(body);
                 }
             }
-            return spec.retrieve()
-                    .onStatus(HttpStatusCode::isError, (req, res) -> {})
-                    .toEntity(clazz);
+            return paced(() -> {
+                ResponseEntity<T> response = spec.retrieve()
+                        .onStatus(HttpStatusCode::isError, (req, res) -> {})
+                        .toEntity(clazz);
+                report(response.getStatusCode());
+                return response;
+            });
         }
 
         public byte[] asBytes() {
             try {
-                ResponseEntity<byte[]> response = restClient.method(toHttpMethod()).uri(resolveUrl())
+                ResponseEntity<byte[]> response = paced(() -> restClient.method(toHttpMethod()).uri(resolveUrl())
                         .retrieve()
                         .onStatus(HttpStatusCode::isError, (req, res) -> {})
-                        .toEntity(byte[].class);
+                        .toEntity(byte[].class));
+                report(response.getStatusCode());
 
                 if (response.getStatusCode().isSameCodeAs(HttpStatus.TOO_MANY_REQUESTS)) {
                     throw new RateLimitException("Rate limit reached fetching: " + url);
@@ -241,10 +283,11 @@ public class WebRequest {
 
         public boolean exists() {
             try {
-                ResponseEntity<Void> response = restClient.head().uri(resolveUrl())
+                ResponseEntity<Void> response = paced(() -> restClient.head().uri(resolveUrl())
                         .retrieve()
                         .onStatus(HttpStatusCode::isError, (req, res) -> {})
-                        .toBodilessEntity();
+                        .toBodilessEntity());
+                report(response.getStatusCode());
                 return response.getStatusCode().isSameCodeAs(HttpStatus.OK);
             } catch (Exception e) {
                 return false;

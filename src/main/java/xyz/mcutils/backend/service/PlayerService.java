@@ -1,10 +1,8 @@
 package xyz.mcutils.backend.service;
 
 import xyz.mcutils.backend.common.PlayerRefreshSchedule;
-import xyz.mcutils.backend.common.AdaptiveRateLimiter;
 import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.data.domain.PageRequest;
@@ -17,7 +15,6 @@ import xyz.mcutils.backend.common.CoalescingLoader;
 import xyz.mcutils.backend.common.Tuple;
 import xyz.mcutils.backend.common.UUIDUtils;
 import xyz.mcutils.backend.exception.impl.NotFoundException;
-import xyz.mcutils.backend.exception.impl.RateLimitException;
 import xyz.mcutils.backend.metric.impl.player.AccountsUpdatedMetric;
 import xyz.mcutils.backend.metric.impl.player.PlayerChangesDetectedMetric;
 import xyz.mcutils.backend.metric.impl.player.PlayerRefreshMetric;
@@ -81,7 +78,6 @@ public class PlayerService {
 
     public static PlayerService INSTANCE;
     private final MojangService mojangService;
-    private final AdaptiveRateLimiter mojangRateLimiter;
     private final SkinService skinService;
     private final CapeService capeService;
     private final PlayerRepository playerRepository;
@@ -100,7 +96,7 @@ public class PlayerService {
     private final Set<UUID> refreshesInFlight = ConcurrentHashMap.newKeySet();
     private final CoalescingLoader<String, PlayerRow> playerLoader = new CoalescingLoader<>(Runnable::run);
 
-    public PlayerService(MojangService mojangService, @Qualifier("refreshRateLimiter") AdaptiveRateLimiter mojangRateLimiter, SkinService skinService, CapeService capeService,
+    public PlayerService(MojangService mojangService, SkinService skinService, CapeService capeService,
                          PlayerRepository playerRepository, UsernameChangeEventRepository usernameChangeEventRepository,
                          PlayerSkinAdoptionRepository playerSkinAdoptionRepository, PlayerCapeAdoptionRepository playerCapeAdoptionRepository,
                          PlayerRefreshRepository playerRefreshRepository, PlayerRefreshStateRepository playerRefreshStateRepository,
@@ -111,7 +107,6 @@ public class PlayerService {
                          @Lazy PlayerService self,
                          @Value("${mc-utils.player-refresh.concurrent-persists:64}") int concurrentPersists) {
         this.mojangService = mojangService;
-        this.mojangRateLimiter = mojangRateLimiter;
         this.skinService = skinService;
         this.capeService = capeService;
         this.playerRepository = playerRepository;
@@ -158,25 +153,18 @@ public class PlayerService {
 
             PlayerRow playerRow = optionalPlayerRow.get();
             // Only refresh on-demand for viewed players; the background loop owns the long tail.
-            // The shared limiter keeps this path inside the same Mojang budget as the background
-            // refresh and submit queue.
             PlayerRefreshStateRow refreshState = this.playerRefreshStateRepository.findById(playerRow.getId()).orElse(null);
             if (refreshState != null && refreshState.getNextRefreshAt().isBefore(Instant.now())
                     && this.monthlyViewsLeaderboard.valueOf(playerRow.getId()) > 0
                     && this.refreshesInFlight.add(playerRow.getId())) {
                 Main.EXECUTOR.execute(() -> {
                     try {
-                        this.mojangRateLimiter.acquire();
                         MojangProfileToken token = this.mojangService.getProfile(playerRow.getId().toString());
-                        this.mojangRateLimiter.speedUp();
                         if (token == null) {
                             this.bumpRefreshFailure(playerRow.getId());
                             return;
                         }
                         this.self.updatePlayer(playerRow, refreshState, token);
-                    } catch (RateLimitException e) {
-                        this.mojangRateLimiter.slowDown();
-                        this.bumpRefreshFailure(playerRow.getId());
                     } catch (Exception e) {
                         this.bumpRefreshFailure(playerRow.getId());
                     } finally {

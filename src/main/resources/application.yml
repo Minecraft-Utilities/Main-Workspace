@@ -84,6 +84,15 @@ mc-utils:
     connection-request-timeout-ms: 60000
     socket-timeout-ms: 10000
     connection-time-to-live-seconds: 60
+    # Ceiling in requests per second for each upstream host; every outbound request is paced by
+    # its host's adaptive limiter, which backs off on 429, 5xx and IO errors. Hosts not listed
+    # use default-rate-limit.
+    default-rate-limit: 20
+    rate-limits:
+      "[sessionserver.mojang.com]": 240
+      "[api.mojang.com]": 120
+      "[textures.minecraft.net]": 200
+      "[api.geysermc.org]": 10
 
   # Dedicated pool for Mojang profile/username lookups (refresh + submit queues).
   mojang-profile:
@@ -175,6 +184,12 @@ mc-utils:
     api-url: https://api.mojang.com
     textures-url: https://textures.minecraft.net
 
+  # VictoriaMetrics, where probe results (e.g. the Mojang status) are stored and read back from.
+  # Its retention must be at least 30 days for the status history.
+  victoria-metrics:
+    url: http://localhost:8428
+    timeout-seconds: 10
+
   # Geyser API, used for Bedrock player lookups
   geyser:
     api-url: https://api.geysermc.org
@@ -183,12 +198,7 @@ mc-utils:
   player-refresh:
     chunk-size: 1000
     concurrent-fetches: 45
-    mojang-rate-limit: 120
     concurrent-persists: 64
-
-  # Drains the player submit queue. Has its own Mojang rate limit, separate from player-refresh.
-  player-submit:
-    mojang-rate-limit: 120
 
   # Bulk lookup of released usernames to discover players that are not tracked yet.
   previous-username:

@@ -2,7 +2,6 @@ package xyz.mcutils.backend.job.impl;
 
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.ResourceAccessException;
@@ -17,7 +16,6 @@ import xyz.mcutils.backend.repository.postgres.PlayerRefreshRepository;
 import xyz.mcutils.backend.repository.postgres.PlayerRefreshRepository.DuePlayer;
 import xyz.mcutils.backend.repository.postgres.PlayerRefreshRepository.ScheduleUpdate;
 import xyz.mcutils.backend.service.MetricService;
-import xyz.mcutils.backend.common.AdaptiveRateLimiter;
 import xyz.mcutils.backend.service.MojangService;
 import xyz.mcutils.backend.service.PlayerService;
 
@@ -46,7 +44,6 @@ public class PlayerRefreshJob implements Job {
     private static final Duration CHUNK_TIMEOUT = Duration.ofMinutes(10);
     private final int refreshChunkSize;
     private final int concurrentFetches;
-    private final AdaptiveRateLimiter mojangRateLimiter;
     private final MojangService mojangService;
     private final PlayerService playerService;
     private final PlayerRefreshRepository playerRefreshRepository;
@@ -56,13 +53,11 @@ public class PlayerRefreshJob implements Job {
             MojangService mojangService,
             PlayerService playerService,
             PlayerRefreshRepository playerRefreshRepository,
-            @Qualifier("refreshRateLimiter") AdaptiveRateLimiter mojangRateLimiter,
             @Value("${mc-utils.player-refresh.chunk-size:2500}") int refreshChunkSize,
             @Value("${mc-utils.player-refresh.concurrent-fetches:200}") int concurrentFetches
     ) {
         this.refreshChunkSize = refreshChunkSize;
         this.concurrentFetches = concurrentFetches;
-        this.mojangRateLimiter = mojangRateLimiter;
         this.mojangService = mojangService;
         this.playerService = playerService;
         this.playerRefreshRepository = playerRefreshRepository;
@@ -212,7 +207,6 @@ public class PlayerRefreshJob implements Job {
             return;
         }
         try {
-            mojangRateLimiter.acquire();
             PlayerService.PlayerUpdate update = fetchProfile(playerRow, failedIds, failureReasons, context);
             if (update == null) {
                 return;
@@ -243,10 +237,8 @@ public class PlayerRefreshJob implements Job {
                 recordFailure(failureReasons, "null_profile");
                 return null;
             }
-            this.mojangRateLimiter.speedUp();
             return new PlayerService.PlayerUpdate(playerRow, token);
         } catch (RateLimitException e) {
-            this.mojangRateLimiter.slowDown();
             failedIds.add(playerRow.id());
             recordFailure(failureReasons, "rate_limited");
             return null;
