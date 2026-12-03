@@ -266,3 +266,5 @@ mc-utils:
       enabled: true
     event-reconcile:
       enabled: true
+    monthly-views-expiry:
+      enabled: true

@@ -6,10 +6,8 @@ import xyz.mcutils.backend.common.IPUtils;
 import xyz.mcutils.backend.exception.impl.BadRequestException;
 import xyz.mcutils.backend.model.dto.request.PlayerViewRequest;
 import xyz.mcutils.backend.model.persistence.postgres.PlayerRow;
-import xyz.mcutils.backend.model.persistence.postgres.PlayerViewEventRow;
 import xyz.mcutils.backend.model.token.turnstile.TurnstileResponse;
-import xyz.mcutils.backend.leaderboard.impl.player.monthlyviews.MonthlyViewsLeaderboard;
-import xyz.mcutils.backend.repository.postgres.PlayerViewEventRepository;
+import xyz.mcutils.backend.repository.postgres.PlayerViewRepository;
 
 import java.time.Instant;
 
@@ -24,12 +22,12 @@ public class PlayerViewService {
 
     private final PlayerService playerService;
     private final TurnstileService turnstileService;
-    private final PlayerViewEventRepository playerViewEventRepository;
+    private final PlayerViewRepository playerViewRepository;
 
-    public PlayerViewService(PlayerService playerService, TurnstileService turnstileService, PlayerViewEventRepository playerViewEventRepository) {
+    public PlayerViewService(PlayerService playerService, TurnstileService turnstileService, PlayerViewRepository playerViewRepository) {
         this.playerService = playerService;
         this.turnstileService = turnstileService;
-        this.playerViewEventRepository = playerViewEventRepository;
+        this.playerViewRepository = playerViewRepository;
     }
 
     public void countView(PlayerViewRequest request, String ip) {
@@ -37,16 +35,12 @@ public class PlayerViewService {
             throw new IllegalStateException("Player view auth token has not been set");
         }
 
-        String ipHash = IPUtils.hashIp(ip, ipSalt);
+        byte[] ipHash = IPUtils.hashIp(ip, ipSalt);
         TurnstileResponse turnstileResponse = this.turnstileService.validateToken(request.turnstileToken(), ip);
         if (!turnstileResponse.isSuccess()) {
             throw new BadRequestException("Invalid Turnstile Token");
         }
         PlayerRow player = this.playerService.getPlayer(request.playerQuery());
-        boolean alreadyViewed = playerViewEventRepository.existsByPlayerIdAndIpAddressAndViewedAtAfter(player.getUuid(), ipHash,
-                Instant.now().minus(MonthlyViewsLeaderboard.VIEW_WINDOW));
-        if (!alreadyViewed) {
-            this.playerViewEventRepository.save(new PlayerViewEventRow(player.getUuid(), ipHash, Instant.now()));
-        }
+        this.playerViewRepository.recordView(player.getPid(), ipHash, Instant.now());
     }
 }
