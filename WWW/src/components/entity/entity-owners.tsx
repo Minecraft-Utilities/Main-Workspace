@@ -16,7 +16,6 @@ import { useState } from "react";
 const OWNER_SORT_OPTIONS: { value: OwnerSort; label: string }[] = [
   { value: "newest", label: "Newest" },
   { value: "oldest", label: "Oldest" },
-  { value: "username", label: "A-Z" },
 ];
 
 const EMPTY_DESCRIPTION: Record<EntityOwnersProps["kind"], string> = {
