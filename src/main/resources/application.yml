@@ -108,6 +108,9 @@ mc-utils:
     connect-timeout-ms: 2500
     socket-timeout-ms: 10000
 
+  event-relay:
+    batch-size: 50000
+
   # Redis - This is used for caching
   redis:
     host: "127.0.0.1"
@@ -260,4 +263,6 @@ mc-utils:
     owner-count-fold:
       enabled: true
     name-model-sweep:
+      enabled: true
+    event-relay:
       enabled: true
