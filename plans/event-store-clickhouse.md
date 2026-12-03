@@ -210,6 +210,11 @@ CREATE TABLE refresh_sweep_checkpoints (
   cursor passed them), else the last checkpoint of the previous pass. The sweep writes one checkpoint a minute and
   prunes those older than two passes.
 - **Gate**: changes detected per 1000 checks on the bench must match today's before this ships.
+- **Popular-skin prior**: V74 drops `skins.unique_owners`. On real data, wearing a popular skin is worth about a 6× difference in
+  change rate, so per-player priors need it. The scheduler holds the set of popular skin ids in memory, reloaded every few
+  minutes from ClickHouse `skin_totals` (`unique_owners` at or above a threshold). The last loaded set is kept while
+  ClickHouse is unavailable. There is no Postgres column, so no 66M-row update and no join in the claim queries. The cape
+  signal needs nothing extra: it is `players.cape_id IS NOT NULL`.
 
 ### `skins` / `capes`
 
