@@ -2,192 +2,134 @@ package xyz.mcutils.backend.repository.postgres;
 
 import org.jetbrains.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import xyz.mcutils.backend.common.TextureIds;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
+import xyz.mcutils.backend.common.TextureIds;
+import xyz.mcutils.backend.repository.postgres.RefreshSweepRepository.SweepBatch;
 
+import java.sql.Types;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /**
- * Set-based access to {@code player_refresh_state} for the background refresh loop. Plain SQL
- * keeps each chunk to a handful of statements and avoids loading entities that are only read.
- * <p>
- * The {@code 0.5} literals MUST stay in sync with
- * {@link xyz.mcutils.backend.common.PlayerRefreshSchedule#HOT_CHANGE_THRESHOLD} and the partial
- * index predicates in {@code V52__player_refresh_state.sql}.
+ * Picks the players one refresh run checks and loads what the check needs. A run takes the due hot
+ * players first, then fills the rest of its chunk with cold players from the sweep cursor.
  */
 @Repository
 public class PlayerRefreshRepository {
-    private static final String SELECT_DUE_VIEWED = """
-            SELECT s.player_id FROM player_monthly_views v
-            JOIN players p ON p.pid = v.pid
-            JOIN player_refresh_state s ON s.player_id = p.uuid
-            WHERE s.next_refresh_at < :now
-            ORDER BY v.views DESC, s.next_refresh_at ASC
-            LIMIT :limit
-            """;
-    private static final String SELECT_DUE_BY_CHANGE_COUNT = """
-            SELECT s.player_id FROM player_refresh_state s
-            WHERE s.next_refresh_at < :now AND %s
-              AND NOT EXISTS (SELECT 1 FROM player_monthly_views v JOIN players p ON p.pid = v.pid WHERE p.uuid = s.player_id)
-            ORDER BY %s
-            LIMIT :limit
-            """;
-    private static final String SELECT_DUE_HOT = SELECT_DUE_BY_CHANGE_COUNT.formatted(
-            "s.change_count >= 0.5", "s.change_count DESC, s.next_refresh_at ASC");
-    private static final String SELECT_DUE_COLD = SELECT_DUE_BY_CHANGE_COUNT.formatted(
-            "s.change_count < 0.5", "s.next_refresh_at ASC");
-
     private static final String LOAD_DUE = """
-            SELECT s.player_id, s.change_count, s.observed_days, s.last_updated, COALESCE(v.views, 0) AS monthly_views,
-                   p.username, p.legacy_account, sk.texture_id AS skin_texture_id, c.texture_id AS cape_texture_id
-            FROM player_refresh_state s
-            JOIN players p ON p.uuid = s.player_id
+            SELECT p.pid, p.uuid, p.username, p.legacy_account,
+                   sk.texture_id AS skin_texture_id, c.texture_id AS cape_texture_id,
+                   h.pid IS NOT NULL AS hot,
+                   COALESCE(h.change_count, 0) AS change_count,
+                   COALESCE(h.observed_days, 0) AS observed_days,
+                   COALESCE(h.last_updated, GREATEST(:last_passed::timestamptz, p.first_seen)) AS last_updated
+            FROM players p
             JOIN skins sk ON sk.id = p.skin_id
             LEFT JOIN capes c ON c.id = p.cape_id
-            LEFT JOIN player_monthly_views v ON v.pid = p.pid
-            WHERE s.player_id = ANY(:ids::uuid[])
+            LEFT JOIN refresh_hot h ON h.pid = p.pid
+            WHERE p.pid = ANY(:pids::bigint[])
+            ORDER BY p.pid
             """;
 
     private final JdbcClient jdbc;
+    private final RefreshHotRepository refreshHotRepository;
+    private final RefreshSweepRepository refreshSweepRepository;
 
-    public PlayerRefreshRepository(JdbcClient jdbc) {
+    public PlayerRefreshRepository(JdbcClient jdbc, RefreshHotRepository refreshHotRepository, RefreshSweepRepository refreshSweepRepository) {
         this.jdbc = jdbc;
+        this.refreshHotRepository = refreshHotRepository;
+        this.refreshSweepRepository = refreshSweepRepository;
     }
 
     /**
      * A claimed player: everything the refresh needs to detect changes, read in one query.
+     * <p>
+     * A cold player ({@code hot} false) has no evidence of its own: {@code changeCount} and
+     * {@code observedDays} are 0 and {@code lastUpdated} is when the sweep last checked it, so the schedule
+     * math yields the observation window a change found now is counted over.
      */
     public record DuePlayer(
-            UUID id,
+            long pid,
+            UUID uuid,
             String username,
             boolean legacyAccount,
             String skinTextureId,
             @Nullable String capeTextureId,
+            boolean hot,
             double changeCount,
             double observedDays,
-            Instant lastUpdated,
-            long monthlyViews
+            Instant lastUpdated
     ) {}
 
-    public record ScheduleUpdate(UUID playerId, Instant nextRefreshAt, double changeCount, double observedDays, Instant lastUpdated) {}
-
     /**
-     * Selects up to {@code limit} due players (viewed, then change-count-hot, then cold) without writing anything: a claim
-     * that rewrote every row would double the index and WAL traffic of the refresh itself.
-     * Callers must give every returned player a new schedule (success or failure backoff).
+     * Claims up to {@code limit} players for one run. The sweep cursor advances as part of the claim, so
+     * callers must either refresh every returned player or accept that a failed cold check waits for the
+     * next pass.
      */
-    @Transactional(readOnly = true)
+    @Transactional
     public List<DuePlayer> claimDue(Instant now, int limit) {
-        OffsetDateTime cutoff = OffsetDateTime.ofInstant(now, ZoneOffset.UTC);
-        List<String> ids = new ArrayList<>(selectIds(SELECT_DUE_VIEWED, cutoff, limit));
-        for (String tier : List.of(SELECT_DUE_HOT, SELECT_DUE_COLD)) {
-            if (ids.size() < limit) {
-                ids.addAll(selectIds(tier, cutoff, limit - ids.size()));
-            }
-        }
-        if (ids.isEmpty()) {
+        List<Long> hotPids = this.refreshHotRepository.selectDue(now, limit);
+        SweepBatch sweep = this.refreshSweepRepository.claim(now, limit - hotPids.size());
+        Set<Long> pids = new LinkedHashSet<>(hotPids);
+        pids.addAll(sweep.pids());
+        if (pids.isEmpty()) {
             return List.of();
         }
-        ids.sort(Comparator.naturalOrder());
+        OffsetDateTime lastPassed = sweep.lastPassed() != null ? OffsetDateTime.ofInstant(sweep.lastPassed(), ZoneOffset.UTC) : null;
         return this.jdbc.sql(LOAD_DUE)
-                .param("ids", ids.toArray(String[]::new))
-                .query((rs, row) -> new DuePlayer(
-                        rs.getObject("player_id", UUID.class),
-                        rs.getString("username"),
-                        rs.getBoolean("legacy_account"),
-                        TextureIds.fromBytes(rs.getBytes("skin_texture_id")),
-                        TextureIds.fromBytes(rs.getBytes("cape_texture_id")),
-                        rs.getDouble("change_count"),
-                        rs.getDouble("observed_days"),
-                        rs.getObject("last_updated", OffsetDateTime.class).toInstant(),
-                        rs.getLong("monthly_views")))
+                .param("pids", pids.stream().mapToLong(Long::longValue).toArray())
+                .param("last_passed", lastPassed, Types.TIMESTAMP_WITH_TIMEZONE)
+                .query((resultSet, row) -> new DuePlayer(
+                        resultSet.getLong("pid"),
+                        resultSet.getObject("uuid", UUID.class),
+                        resultSet.getString("username"),
+                        resultSet.getBoolean("legacy_account"),
+                        TextureIds.fromBytes(resultSet.getBytes("skin_texture_id")),
+                        TextureIds.fromBytes(resultSet.getBytes("cape_texture_id")),
+                        resultSet.getBoolean("hot"),
+                        resultSet.getDouble("change_count"),
+                        resultSet.getDouble("observed_days"),
+                        resultSet.getObject("last_updated", OffsetDateTime.class).toInstant()))
                 .list();
     }
 
     public record PlayerStats(Instant lastUpdated, long monthlyViews) {}
 
-    /** Both profile counters in one round trip; empty when the player has no refresh state. */
-    public Optional<PlayerStats> loadStats(UUID playerId) {
-        return this.jdbc.sql("""
-                        SELECT s.last_updated, COALESCE(v.views, 0) AS views
-                        FROM player_refresh_state s
-                        JOIN players p ON p.uuid = s.player_id
-                        LEFT JOIN player_monthly_views v ON v.pid = p.pid
-                        WHERE s.player_id = :id
-                        """)
-                .param("id", playerId)
-                .query((rs, row) -> new PlayerStats(rs.getObject("last_updated", OffsetDateTime.class).toInstant(), rs.getLong("views")))
-                .optional();
-    }
-
-    private List<String> selectIds(String sql, OffsetDateTime now, int limit) {
-        return this.jdbc.sql(sql)
-                .param("now", now)
-                .param("limit", limit)
-                .query((rs, row) -> rs.getString("player_id"))
-                .list();
-    }
-
     /**
-     * Writes new schedules for many players in one statement. Rows are applied in id order so
-     * overlapping batches take row locks in the same order.
+     * Both profile counters. A hot player reports its own last refresh; a cold one reports when the sweep
+     * last checked it, or its first sighting before any checkpoint covers it. Empty when the player does not exist.
      */
-    @Transactional
-    public void recordSchedules(Collection<ScheduleUpdate> updates) {
-        if (updates.isEmpty()) {
-            return;
-        }
-        List<ScheduleUpdate> sorted = updates.stream()
-                .sorted(Comparator.comparing(ScheduleUpdate::playerId))
-                .toList();
-        String[] ids = new String[sorted.size()];
-        long[] next = new long[sorted.size()];
-        double[] counts = new double[sorted.size()];
-        double[] observed = new double[sorted.size()];
-        long[] updated = new long[sorted.size()];
-        for (int i = 0; i < ids.length; i++) {
-            ScheduleUpdate update = sorted.get(i);
-            ids[i] = update.playerId().toString();
-            next[i] = update.nextRefreshAt().toEpochMilli();
-            counts[i] = update.changeCount();
-            observed[i] = update.observedDays();
-            updated[i] = update.lastUpdated().toEpochMilli();
-        }
-        this.jdbc.sql("""
-                        UPDATE player_refresh_state s
-                        SET next_refresh_at = to_timestamp(v.next / 1000.0),
-                            change_count = v.counts,
-                            observed_days = v.observed,
-                            last_updated = to_timestamp(v.updated / 1000.0)
-                        FROM unnest(:ids::text[], :next::bigint[], :counts::float8[], :observed::float8[], :updated::bigint[])
-                             AS v(id, next, counts, observed, updated)
-                        WHERE s.player_id = v.id::uuid
+    @Transactional(readOnly = true)
+    public Optional<PlayerStats> loadStats(long pid) {
+        record Row(Instant firstSeen, @Nullable Instant hotLastUpdated, long views) {}
+        Optional<Row> row = this.jdbc.sql("""
+                        SELECT p.first_seen, h.last_updated, COALESCE(v.views, 0) AS views
+                        FROM players p
+                        LEFT JOIN refresh_hot h ON h.pid = p.pid
+                        LEFT JOIN player_monthly_views v ON v.pid = p.pid
+                        WHERE p.pid = :pid
                         """)
-                .param("ids", ids)
-                .param("next", next)
-                .param("counts", counts)
-                .param("observed", observed)
-                .param("updated", updated)
-                .update();
-    }
-
-    @Transactional
-    public void bumpFailures(Collection<UUID> playerIds, Instant nextRefreshAt) {
-        if (playerIds.isEmpty()) {
-            return;
-        }
-        this.jdbc.sql("UPDATE player_refresh_state SET next_refresh_at = :next WHERE player_id IN (:ids)")
-                .param("next", OffsetDateTime.ofInstant(nextRefreshAt, ZoneOffset.UTC))
-                .param("ids", playerIds)
-                .update();
+                .param("pid", pid)
+                .query((resultSet, rowNumber) -> {
+                    OffsetDateTime hotLastUpdated = resultSet.getObject("last_updated", OffsetDateTime.class);
+                    return new Row(
+                            resultSet.getObject("first_seen", OffsetDateTime.class).toInstant(),
+                            hotLastUpdated != null ? hotLastUpdated.toInstant() : null,
+                            resultSet.getLong("views"));
+                })
+                .optional();
+        return row.map(found -> {
+            Instant lastUpdated = found.hotLastUpdated() != null
+                    ? found.hotLastUpdated()
+                    : this.refreshSweepRepository.lastPassed(pid).orElse(found.firstSeen());
+            return new PlayerStats(lastUpdated, found.views());
+        });
     }
 }

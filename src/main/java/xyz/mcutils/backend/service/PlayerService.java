@@ -34,16 +34,16 @@ import xyz.mcutils.backend.repository.postgres.PlayerIdRepository.PlayerIdentity
 import xyz.mcutils.backend.repository.postgres.PlayerCreateRepository;
 import xyz.mcutils.backend.repository.postgres.PlayerRefreshRepository;
 import xyz.mcutils.backend.repository.postgres.PlayerRefreshRepository.DuePlayer;
-import xyz.mcutils.backend.repository.postgres.PlayerRefreshRepository.ScheduleUpdate;
+import xyz.mcutils.backend.repository.postgres.RefreshHotRepository;
+import xyz.mcutils.backend.repository.postgres.RefreshHotRepository.HotState;
+import xyz.mcutils.backend.repository.postgres.RefreshHotRepository.ScheduleUpdate;
 import xyz.mcutils.backend.common.Pagination;
 import xyz.mcutils.backend.exception.impl.BadRequestException;
 import xyz.mcutils.backend.model.domain.player.BasicPlayer;
 import xyz.mcutils.backend.leaderboard.Leaderboard;
 import xyz.mcutils.backend.leaderboard.impl.player.PlayerListEntry;
-import xyz.mcutils.backend.leaderboard.impl.player.monthlyviews.MonthlyViewsLeaderboard;
 import xyz.mcutils.backend.leaderboard.impl.player.submitteduuids.SubmittedUuidsLeaderboard;
 import java.util.function.Function;
-import xyz.mcutils.backend.repository.postgres.PlayerRefreshStateRepository;
 import xyz.mcutils.backend.repository.postgres.PlayerRepository;
 import xyz.mcutils.backend.repository.postgres.PlayerSkinAdoptionRepository;
 import xyz.mcutils.backend.repository.postgres.PlayerSubmissionRepository;
@@ -88,9 +88,8 @@ public class PlayerService {
     private final PlayerSkinAdoptionRepository playerSkinAdoptionRepository;
     private final PlayerCapeAdoptionRepository playerCapeAdoptionRepository;
     private final PlayerRefreshRepository playerRefreshRepository;
-    private final PlayerRefreshStateRepository playerRefreshStateRepository;
+    private final RefreshHotRepository refreshHotRepository;
     private final PlayerCreateRepository playerCreateRepository;
-    private final MonthlyViewsLeaderboard monthlyViewsLeaderboard;
     private final SubmittedUuidsLeaderboard submittedUuidsLeaderboard;
     private final PlayerIdRepository playerIdRepository;
     private final PlayerSubmissionRepository playerSubmissionRepository;
@@ -104,8 +103,7 @@ public class PlayerService {
     public PlayerService(MojangService mojangService, SkinService skinService, CapeService capeService,
                          PlayerRepository playerRepository, UsernameChangeEventRepository usernameChangeEventRepository,
                          PlayerSkinAdoptionRepository playerSkinAdoptionRepository, PlayerCapeAdoptionRepository playerCapeAdoptionRepository,
-                         PlayerRefreshRepository playerRefreshRepository, PlayerRefreshStateRepository playerRefreshStateRepository,
-                         MonthlyViewsLeaderboard monthlyViewsLeaderboard,
+                         PlayerRefreshRepository playerRefreshRepository, RefreshHotRepository refreshHotRepository,
                          SubmittedUuidsLeaderboard submittedUuidsLeaderboard,
                          PlayerCreateRepository playerCreateRepository,
                          PlayerIdRepository playerIdRepository,
@@ -121,8 +119,7 @@ public class PlayerService {
         this.playerSkinAdoptionRepository = playerSkinAdoptionRepository;
         this.playerCapeAdoptionRepository = playerCapeAdoptionRepository;
         this.playerRefreshRepository = playerRefreshRepository;
-        this.playerRefreshStateRepository = playerRefreshStateRepository;
-        this.monthlyViewsLeaderboard = monthlyViewsLeaderboard;
+        this.refreshHotRepository = refreshHotRepository;
         this.submittedUuidsLeaderboard = submittedUuidsLeaderboard;
         this.playerCreateRepository = playerCreateRepository;
         this.playerIdRepository = playerIdRepository;
@@ -162,20 +159,18 @@ public class PlayerService {
 
             PlayerRow playerRow = optionalPlayerRow.get();
             // Only refresh on-demand for viewed players; the background loop owns the long tail.
-            PlayerRefreshStateRow refreshState = this.playerRefreshStateRepository.findById(playerRow.getUuid()).orElse(null);
-            if (refreshState != null && refreshState.getNextRefreshAt().isBefore(Instant.now())
-                    && this.monthlyViewsLeaderboard.valueOf(playerRow.getPid()) > 0
-                    && this.refreshesInFlight.add(playerRow.getUuid())) {
+            HotState refreshState = this.refreshHotRepository.findViewedAndDue(playerRow.getPid(), Instant.now()).orElse(null);
+            if (refreshState != null && this.refreshesInFlight.add(playerRow.getUuid())) {
                 Main.EXECUTOR.execute(() -> {
                     try {
                         MojangProfileToken token = this.mojangService.getProfile(playerRow.getUuid().toString());
                         if (token == null) {
-                            this.bumpRefreshFailure(playerRow.getUuid());
+                            this.bumpRefreshFailure(playerRow.getPid());
                             return;
                         }
                         this.self.updatePlayer(playerRow, refreshState, token);
                     } catch (Exception e) {
-                        this.bumpRefreshFailure(playerRow.getUuid());
+                        this.bumpRefreshFailure(playerRow.getPid());
                     } finally {
                         this.refreshesInFlight.remove(playerRow.getUuid());
                     }
@@ -210,8 +205,6 @@ public class PlayerService {
         CapeTextureToken capeToken = token.getSkinAndCape().right();
         CapeRow cape = capeToken != null ? this.capeService.getOrCreateCape(capeToken, id) : null;
 
-        Instant nextRefreshAt = now.plus(PlayerRefreshSchedule.BASE_INTERVAL);
-
         PlayerRow playerRow = this.playerRepository.save(new PlayerRow(
                 id,
                 token.getName(),
@@ -220,7 +213,7 @@ public class PlayerService {
                 cape,
                 now
         ));
-        this.playerRefreshStateRepository.save(new PlayerRefreshStateRow(id, nextRefreshAt, 0, 0, now));
+        this.refreshHotRepository.insertNew(List.of(playerRow.getPid()), now);
 
         this.playerSkinAdoptionRepository.save(new PlayerSkinAdoptionRow(id, skin.getId(), now, null));
         if (cape != null) {
@@ -279,7 +272,6 @@ public class PlayerService {
         Set<UUID> existingIds = this.playerRepository.findExistingUuids(ids);
 
         List<PlayerRow> playerRows = new ArrayList<>();
-        List<PlayerRefreshStateRow> refreshStates = new ArrayList<>();
         List<PlayerSkinAdoptionRow> skinAdoptions = new ArrayList<>();
         List<PlayerCapeAdoptionRow> capeAdoptions = new ArrayList<>();
 
@@ -300,14 +292,13 @@ public class PlayerService {
             }
             playerRows.add(new PlayerRow(id, token.getName(), token.getLegacy() != null && token.getLegacy(),
                     skin, cape, now));
-            refreshStates.add(new PlayerRefreshStateRow(id, now.plus(PlayerRefreshSchedule.BASE_INTERVAL), 0, 0, now));
         }
 
         if (playerRows.isEmpty()) {
             return;
         }
 
-        int inserted = this.playerCreateRepository.insertAll(playerRows, refreshStates, skinAdoptions, capeAdoptions);
+        int inserted = this.playerCreateRepository.insertAll(playerRows, skinAdoptions, capeAdoptions, now);
         MetricService.getMetric(PlayersCreatedMetric.class).inc(inserted);
         StatisticsService.addTrackedPlayerCount(inserted);
     }
@@ -323,11 +314,15 @@ public class PlayerService {
      * @return whether the refresh was persisted or queued for the batch write
      */
     public boolean persistPlayerRefresh(PlayerUpdate playerUpdate, Collection<ScheduleUpdate> unchanged) {
-        UUID playerId = playerUpdate.player().id();
+        DuePlayer duePlayer = playerUpdate.player();
+        UUID playerId = duePlayer.uuid();
         try {
             PreparedPlayerUpdate prepared = preparePlayerUpdate(playerUpdate);
             if (!prepared.changesRow()) {
-                unchanged.add(scheduleRefresh(prepared.player(), false, Instant.now()));
+                // A cold player that changed nothing has no schedule to write.
+                if (duePlayer.hot()) {
+                    unchanged.add(scheduleRefresh(duePlayer, false, Instant.now()));
+                }
                 return true;
             }
             UsernameChangeEventRow usernameChangeEvent;
@@ -342,12 +337,12 @@ public class PlayerService {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             log.warn("Interrupted while refreshing player {}", playerId);
-            this.bumpRefreshFailure(playerId);
+            this.bumpRefreshFailure(duePlayer.pid());
             return false;
         } catch (Exception e) {
             log.warn("Failed to refresh player {}: {}", playerId, e.toString());
             log.debug("Failed to refresh player {}", playerId, e);
-            this.bumpRefreshFailure(playerId);
+            this.bumpRefreshFailure(duePlayer.pid());
             return false;
         }
     }
@@ -359,22 +354,23 @@ public class PlayerService {
         if (schedules.isEmpty()) {
             return;
         }
-        this.playerRefreshRepository.recordSchedules(schedules);
+        this.refreshHotRepository.recordUnchanged(schedules, Instant.now());
         MetricService.getMetric(AccountsUpdatedMetric.class).inc(schedules.size());
     }
 
-    public void updatePlayer(PlayerRow playerRow, PlayerRefreshStateRow refreshState, MojangProfileToken token) {
+    public void updatePlayer(PlayerRow playerRow, HotState refreshState, MojangProfileToken token) {
         CapeRow cape = playerRow.getCape();
         DuePlayer player = new DuePlayer(
+                playerRow.getPid(),
                 playerRow.getUuid(),
                 playerRow.getUsername(),
                 playerRow.isLegacyAccount(),
                 playerRow.getSkin().getTextureId(),
                 cape != null ? cape.getTextureId() : null,
-                refreshState.getChangeCount(),
-                refreshState.getObservedDays(),
-                refreshState.getLastUpdated(),
-                this.monthlyViewsLeaderboard.valueOf(playerRow.getPid())
+                true,
+                refreshState.changeCount(),
+                refreshState.observedDays(),
+                refreshState.lastUpdated()
         );
         List<ScheduleUpdate> unchanged = new ArrayList<>(1);
         this.persistPlayerRefresh(new PlayerUpdate(player, token), unchanged);
@@ -382,16 +378,16 @@ public class PlayerService {
     }
 
     @Transactional(readOnly = true)
-    public PlayerRefreshRepository.PlayerStats getPlayerStats(UUID playerId) {
-        return this.playerRefreshRepository.loadStats(playerId)
-                .orElseThrow(() -> new IllegalStateException("Player %s has no refresh state".formatted(playerId)));
+    public PlayerRefreshRepository.PlayerStats getPlayerStats(long pid) {
+        return this.playerRefreshRepository.loadStats(pid)
+                .orElseThrow(() -> new IllegalStateException("Player %d does not exist".formatted(pid)));
     }
 
     private ScheduleUpdate scheduleRefresh(DuePlayer player, boolean hadChanges, Instant now) {
         PlayerRefreshSchedule.Evidence evidence = PlayerRefreshSchedule.update(
                 player.changeCount(), player.observedDays(), player.lastUpdated(), now, hadChanges);
         MetricService.getMetric(PlayerRefreshMetric.class).recordInterval(evidence.nextInterval());
-        return new ScheduleUpdate(player.id(), now.plus(evidence.nextInterval()),
+        return new ScheduleUpdate(player.pid(), now.plus(evidence.nextInterval()),
                 evidence.changeCount(), evidence.observedDays(), now);
     }
 
@@ -424,7 +420,7 @@ public class PlayerService {
 
         SkinRow newSkin = null;
         if (skinToken != null && !snapshot.skinTextureId().equals(skinToken.getTextureId())) {
-            newSkin = this.skinService.getOrCreateSkinCached(skinToken, snapshot.id());
+            newSkin = this.skinService.getOrCreateSkinCached(skinToken, snapshot.uuid());
         }
 
         // A profile without a textures payload (null skinAndCape) means Mojang returned no skin/cape
@@ -433,7 +429,7 @@ public class PlayerService {
         boolean capeChanged = skinAndCape != null && !Objects.equals(snapshot.capeTextureId(), newCapeTextureId);
         CapeRow newCape = null;
         if (capeChanged && capeToken != null) {
-            newCape = this.capeService.getOrCreateCapeCached(capeToken, snapshot.id());
+            newCape = this.capeService.getOrCreateCapeCached(capeToken, snapshot.uuid());
         }
 
         boolean changesRow = newSkin != null || capeChanged
@@ -445,7 +441,7 @@ public class PlayerService {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public UsernameChangeEventRow persistPlayerUpdate(PreparedPlayerUpdate prepared) {
         Instant now = Instant.now();
-        Optional<PlayerRow> locked = this.playerRepository.findByUuidForUpdate(prepared.player().id());
+        Optional<PlayerRow> locked = this.playerRepository.findByUuidForUpdate(prepared.player().uuid());
         if (locked.isEmpty()) {
             return null;
         }
@@ -490,7 +486,12 @@ public class PlayerService {
         }
 
         boolean hadChanges = changeCount > 0;
-        this.playerRefreshRepository.recordSchedules(List.of(scheduleRefresh(prepared.player(), hadChanges, now)));
+        ScheduleUpdate schedule = scheduleRefresh(prepared.player(), hadChanges, now);
+        if (hadChanges) {
+            this.refreshHotRepository.upsertSchedules(List.of(schedule));
+        } else if (prepared.player().hot()) {
+            this.refreshHotRepository.recordUnchanged(List.of(schedule), now);
+        }
         if (equippedSkinId != null) {
             recordSkinEquips(List.of(new PlayerSkinAdoptionRow(playerRow.getUuid(), equippedSkinId, now, now)), now);
         }
@@ -641,19 +642,19 @@ public class PlayerService {
         });
     }
 
-    public void bumpRefreshFailure(UUID playerId) {
-        this.playerRefreshRepository.bumpFailures(
-                List.of(playerId),
+    public void bumpRefreshFailure(long pid) {
+        this.refreshHotRepository.bumpFailures(
+                List.of(pid),
                 Instant.now().plus(PlayerRefreshSchedule.FAILURE_BACKOFF)
         );
     }
 
-    public void bumpRefreshFailures(Collection<UUID> playerIds) {
-        if (playerIds.isEmpty()) {
+    public void bumpRefreshFailures(Collection<Long> pids) {
+        if (pids.isEmpty()) {
             return;
         }
-        this.playerRefreshRepository.bumpFailures(
-                playerIds,
+        this.refreshHotRepository.bumpFailures(
+                pids,
                 Instant.now().plus(PlayerRefreshSchedule.FAILURE_BACKOFF)
         );
     }

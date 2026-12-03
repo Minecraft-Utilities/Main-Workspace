@@ -14,7 +14,7 @@ import xyz.mcutils.backend.metric.impl.player.PlayerRefreshMetric;
 import xyz.mcutils.backend.model.token.mojang.MojangProfileToken;
 import xyz.mcutils.backend.repository.postgres.PlayerRefreshRepository;
 import xyz.mcutils.backend.repository.postgres.PlayerRefreshRepository.DuePlayer;
-import xyz.mcutils.backend.repository.postgres.PlayerRefreshRepository.ScheduleUpdate;
+import xyz.mcutils.backend.repository.postgres.RefreshHotRepository.ScheduleUpdate;
 import xyz.mcutils.backend.service.MetricService;
 import xyz.mcutils.backend.service.MojangService;
 import xyz.mcutils.backend.service.PlayerService;
@@ -27,7 +27,6 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
@@ -95,11 +94,11 @@ public class PlayerRefreshJob implements Job {
 
     private void refreshChunk(List<DuePlayer> playerRows, JobContext context) {
         long chunkStart = System.currentTimeMillis();
-        List<UUID> failedIds = Collections.synchronizedList(new ArrayList<>());
+        List<Long> failedIds = Collections.synchronizedList(new ArrayList<>());
         Map<String, AtomicInteger> failureReasons = new ConcurrentHashMap<>();
         AtomicInteger persisted = new AtomicInteger();
         Collection<ScheduleUpdate> unchanged = new ConcurrentLinkedQueue<>();
-        Set<UUID> finishedIds = ConcurrentHashMap.newKeySet();
+        Set<Long> finishedIds = ConcurrentHashMap.newKeySet();
         Semaphore inflightFetches = new Semaphore(concurrentFetches);
         List<CompletableFuture<Void>> futures = new ArrayList<>(playerRows.size());
 
@@ -131,13 +130,13 @@ public class PlayerRefreshJob implements Job {
         } catch (Exception e) {
             log.error("Failed to write {} unchanged player schedules", unchanged.size(), e);
             persisted.addAndGet(-unchanged.size());
-            unchanged.forEach(schedule -> failedIds.add(schedule.playerId()));
+            unchanged.forEach(schedule -> failedIds.add(schedule.pid()));
         }
-        // Claiming writes nothing, so players the chunk abandoned (timeout) would be due again at once.
+        // A hot player the chunk abandoned (timeout) would be due again at once; cold players have no row, so the bump skips them.
         finishedIds.addAll(failedIds);
         for (DuePlayer player : playerRows) {
-            if (!finishedIds.contains(player.id())) {
-                failedIds.add(player.id());
+            if (!finishedIds.contains(player.pid())) {
+                failedIds.add(player.pid());
             }
         }
         if (!failedIds.isEmpty()) {
@@ -188,11 +187,11 @@ public class PlayerRefreshJob implements Job {
 
     private void refreshPlayer(
             DuePlayer playerRow,
-            List<UUID> failedIds,
+            List<Long> failedIds,
             Map<String, AtomicInteger> failureReasons,
             AtomicInteger persisted,
             Collection<ScheduleUpdate> unchanged,
-            Set<UUID> finishedIds,
+            Set<Long> finishedIds,
             Semaphore inflightFetches,
             JobContext context
     ) {
@@ -203,7 +202,7 @@ public class PlayerRefreshJob implements Job {
             inflightFetches.acquire();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            failedIds.add(playerRow.id());
+            failedIds.add(playerRow.pid());
             return;
         }
         try {
@@ -212,7 +211,7 @@ public class PlayerRefreshJob implements Job {
                 return;
             }
             if (this.playerService.persistPlayerRefresh(update, unchanged)) {
-                finishedIds.add(playerRow.id());
+                finishedIds.add(playerRow.pid());
                 persisted.incrementAndGet();
             }
         } finally {
@@ -222,7 +221,7 @@ public class PlayerRefreshJob implements Job {
 
     private PlayerService.PlayerUpdate fetchProfile(
             DuePlayer playerRow,
-            List<UUID> failedIds,
+            List<Long> failedIds,
             Map<String, AtomicInteger> failureReasons,
             JobContext context
     ) {
@@ -231,24 +230,24 @@ public class PlayerRefreshJob implements Job {
         }
         MetricService.getMetric(PlayerRefreshMetric.class).recordMojangLookup();
         try {
-            MojangProfileToken token = this.mojangService.getProfile(playerRow.id().toString());
+            MojangProfileToken token = this.mojangService.getProfile(playerRow.uuid().toString());
             if (token == null) {
-                failedIds.add(playerRow.id());
+                failedIds.add(playerRow.pid());
                 recordFailure(failureReasons, "null_profile");
                 return null;
             }
             return new PlayerService.PlayerUpdate(playerRow, token);
         } catch (RateLimitException e) {
-            failedIds.add(playerRow.id());
+            failedIds.add(playerRow.pid());
             recordFailure(failureReasons, "rate_limited");
             return null;
         } catch (ResourceAccessException e) {
-            failedIds.add(playerRow.id());
+            failedIds.add(playerRow.pid());
             recordFailure(failureReasons, "timeout");
             return null;
         } catch (Exception e) {
-            log.debug("Mojang profile lookup failed for {}: {}", playerRow.id(), e.toString());
-            failedIds.add(playerRow.id());
+            log.debug("Mojang profile lookup failed for {}: {}", playerRow.uuid(), e.toString());
+            failedIds.add(playerRow.pid());
             recordFailure(failureReasons, e.getClass().getSimpleName());
             return null;
         }

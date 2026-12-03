@@ -35,11 +35,8 @@ public final class PlayerRefreshSchedule {
     private static final double LN_NO_CHANGE = -Math.log1p(-TARGET_CHANGE_PROBABILITY);
 
     /**
-     * Minimum decayed change count for a player to join the "hot" refresh tier (claimed before the
-     * cold tier, ordered by count descending).
-     * <p>
-     * MUST stay in sync with the partial index predicates in {@code V52__player_refresh_state.sql} and the SQL
-     * literals in {@code PlayerRefreshRepository} (kept as literals so Postgres can use the partial indexes).
+     * Minimum decayed change count for a player to stay in {@code refresh_hot}. A hot player whose evidence
+     * falls below it, and who is not currently viewed, is deleted and goes back to the cold sweep.
      */
     public static final double HOT_CHANGE_THRESHOLD = 0.5;
 

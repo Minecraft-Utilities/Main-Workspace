@@ -4,10 +4,10 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 import xyz.mcutils.backend.model.persistence.postgres.PlayerCapeAdoptionRow;
-import xyz.mcutils.backend.model.persistence.postgres.PlayerRefreshStateRow;
 import xyz.mcutils.backend.model.persistence.postgres.PlayerRow;
 import xyz.mcutils.backend.model.persistence.postgres.PlayerSkinAdoptionRow;
 
+import java.time.Instant;
 import java.util.List;
 
 /**
@@ -19,25 +19,27 @@ import java.util.List;
 @Repository
 public class PlayerCreateRepository {
     private final JdbcClient jdbc;
+    private final RefreshHotRepository refreshHotRepository;
 
-    public PlayerCreateRepository(JdbcClient jdbc) {
+    public PlayerCreateRepository(JdbcClient jdbc, RefreshHotRepository refreshHotRepository) {
         this.jdbc = jdbc;
+        this.refreshHotRepository = refreshHotRepository;
     }
 
     /** @return the number of players actually inserted; rows that already existed are skipped. */
     @Transactional
     public int insertAll(List<PlayerRow> players,
-                          List<PlayerRefreshStateRow> states,
                           List<PlayerSkinAdoptionRow> skinAdoptions,
-                          List<PlayerCapeAdoptionRow> capeAdoptions) {
-        int inserted = insertPlayers(players);
-        insertStates(states);
+                          List<PlayerCapeAdoptionRow> capeAdoptions,
+                          Instant now) {
+        List<Long> insertedPids = insertPlayers(players);
+        this.refreshHotRepository.insertNew(insertedPids, now);
         insertSkinAdoptions(skinAdoptions);
         insertCapeAdoptions(capeAdoptions);
-        return inserted;
+        return insertedPids.size();
     }
 
-    private int insertPlayers(List<PlayerRow> rows) {
+    private List<Long> insertPlayers(List<PlayerRow> rows) {
         int n = rows.size();
         String[] ids = new String[n];
         String[] names = new String[n];
@@ -61,6 +63,7 @@ public class PlayerCreateRepository {
                                     :skins::bigint[], :capes::bigint[], :seen::bigint[])
                              AS v(uuid, username, legacy, skin_id, cape_id, first_seen)
                         ON CONFLICT (uuid) DO NOTHING
+                        RETURNING pid
                         """)
                 .param("ids", ids)
                 .param("names", names)
@@ -68,37 +71,8 @@ public class PlayerCreateRepository {
                 .param("skins", skinIds)
                 .param("capes", capeIds)
                 .param("seen", firstSeen)
-                .update();
-    }
-
-    private void insertStates(List<PlayerRefreshStateRow> rows) {
-        int n = rows.size();
-        String[] ids = new String[n];
-        long[] next = new long[n];
-        double[] counts = new double[n];
-        double[] observed = new double[n];
-        long[] updated = new long[n];
-        for (int i = 0; i < n; i++) {
-            PlayerRefreshStateRow row = rows.get(i);
-            ids[i] = row.getPlayerId().toString();
-            next[i] = row.getNextRefreshAt().toEpochMilli();
-            counts[i] = row.getChangeCount();
-            observed[i] = row.getObservedDays();
-            updated[i] = row.getLastUpdated().toEpochMilli();
-        }
-        this.jdbc.sql("""
-                        INSERT INTO player_refresh_state (player_id, next_refresh_at, change_count, observed_days, last_updated)
-                        SELECT v.id::uuid, to_timestamp(v.next / 1000.0), v.counts, v.observed, to_timestamp(v.updated / 1000.0)
-                        FROM unnest(:ids::text[], :next::bigint[], :counts::float8[], :observed::float8[], :updated::bigint[])
-                             AS v(id, next, counts, observed, updated)
-                        ON CONFLICT (player_id) DO NOTHING
-                        """)
-                .param("ids", ids)
-                .param("next", next)
-                .param("counts", counts)
-                .param("observed", observed)
-                .param("updated", updated)
-                .update();
+                .query(Long.class)
+                .list();
     }
 
     private void insertSkinAdoptions(List<PlayerSkinAdoptionRow> rows) {

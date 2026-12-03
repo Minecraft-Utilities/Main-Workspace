@@ -15,6 +15,7 @@ import xyz.mcutils.backend.model.token.mojang.MojangProfileToken;
 import xyz.mcutils.backend.repository.postgres.PlayerRefreshRepository;
 import xyz.mcutils.backend.repository.postgres.PlayerRepository;
 import xyz.mcutils.backend.repository.postgres.PreviousUsernameCheckRepository;
+import xyz.mcutils.backend.repository.postgres.RefreshHotRepository;
 import xyz.mcutils.backend.repository.postgres.UsernameChangeEventRepository;
 import xyz.mcutils.backend.websocket.WebSocketManager;
 import xyz.mcutils.backend.websocket.impl.NameChangeWebSocket;
@@ -44,6 +45,7 @@ class PlayerNameChangeBroadcastTest {
 
     private PlayerRepository playerRepository;
     private PlayerRefreshRepository playerRefreshRepository;
+    private RefreshHotRepository refreshHotRepository;
     private PlayerService playerService;
 
     @BeforeAll
@@ -64,6 +66,7 @@ class PlayerNameChangeBroadcastTest {
     void setUp() throws Exception {
         this.playerRepository = mock(PlayerRepository.class);
         this.playerRefreshRepository = mock(PlayerRefreshRepository.class);
+        this.refreshHotRepository = mock(RefreshHotRepository.class);
         UsernameChangeEventRepository usernameChangeEventRepository = mock(UsernameChangeEventRepository.class);
         SkinService skinService = mock(SkinService.class);
         CapeService capeService = mock(CapeService.class);
@@ -78,15 +81,14 @@ class PlayerNameChangeBroadcastTest {
                 null,
                 null,
                 this.playerRefreshRepository,
-                null,
-                null,
+                this.refreshHotRepository,
                 null,
                 null,
                 null,
                 null,
                 previousUsernameCheckRepository,
                 // Stands in for the @Lazy self proxy Spring injects, which owns the REQUIRES_NEW boundary.
-                new PlayerService(null, skinService, capeService, this.playerRepository, usernameChangeEventRepository, null, null, this.playerRefreshRepository, null, null, null, null, null, null, previousUsernameCheckRepository, null, 64),
+                new PlayerService(null, skinService, capeService, this.playerRepository, usernameChangeEventRepository, null, null, this.playerRefreshRepository, this.refreshHotRepository, null, null, null, null, previousUsernameCheckRepository, null, 64),
                 64
         );
 
@@ -147,7 +149,7 @@ class PlayerNameChangeBroadcastTest {
 
     private static PlayerRefreshRepository.DuePlayer duePlayer(PlayerRow row) {
         return new PlayerRefreshRepository.DuePlayer(
-                row.getUuid(), row.getUsername(), false, "skin-texture", null, 0, 0, LAST_UPDATED, 0);
+                row.getPid(), row.getUuid(), row.getUsername(), false, "skin-texture", null, true, 0, 0, LAST_UPDATED);
     }
 
     /**

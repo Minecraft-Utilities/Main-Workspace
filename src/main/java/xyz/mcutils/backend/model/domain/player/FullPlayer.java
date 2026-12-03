@@ -45,7 +45,7 @@ public class FullPlayer extends BasicPlayer {
 
     public static FullPlayer fromRow(PlayerRow playerRow, PlayerService playerService) {
         CapeRow cape = playerRow.getCape();
-        PlayerRefreshRepository.PlayerStats stats = playerService.getPlayerStats(playerRow.getUuid());
+        PlayerRefreshRepository.PlayerStats stats = playerService.getPlayerStats(playerRow.getPid());
         return FullPlayer.builder()
                 .uniqueId(playerRow.getUuid())
                 .username(playerRow.getUsername())
