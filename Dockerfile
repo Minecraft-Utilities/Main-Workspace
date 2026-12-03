@@ -17,8 +17,8 @@ COPY ["*.xml", "./"]
 # Copy properties files if they exist
 COPY *.properties ./
 
-# Build the jar
-RUN mvn package -q -T2C
+# Build the jar. Tests need Docker for Testcontainers, which the image build has no access to; they run outside the build.
+RUN mvn package -q -T2C -DskipTests
 
 FROM eclipse-temurin:25-jre-alpine
 
