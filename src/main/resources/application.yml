@@ -100,6 +100,14 @@ mc-utils:
       max-total-connections: 250
       max-connections-per-route: 250
 
+  clickhouse:
+    url: "http://127.0.0.1:8123"
+    database: "mcutils"
+    username: "mcutils"
+    password: "mcutils"
+    connect-timeout-ms: 2500
+    socket-timeout-ms: 10000
+
   # Redis - This is used for caching
   redis:
     host: "127.0.0.1"
