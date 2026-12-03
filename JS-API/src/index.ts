@@ -3,6 +3,7 @@ import { CapeApi } from "./api/cape";
 import { PlayerApi } from "./api/player";
 import { ServerApi } from "./api/server";
 import { SkinApi } from "./api/skin";
+import { StatusApi } from "./api/status";
 import { createHttp, toResult } from "./http";
 import type { IpLookup, Result, Statistics } from "./types";
 
@@ -29,6 +30,7 @@ export class McUtils {
   private readonly capes: CapeApi;
   private readonly servers: ServerApi;
   private readonly bedrockPlayers: BedrockApi;
+  private readonly statuses: StatusApi;
   private readonly http;
 
   constructor({ endpoint = "https://mc.fascinated.cc/api", fetchOptions }: McUtilsOptions = {}) {
@@ -38,6 +40,7 @@ export class McUtils {
     this.capes = new CapeApi(this.http);
     this.servers = new ServerApi(this.http);
     this.bedrockPlayers = new BedrockApi(this.http);
+    this.statuses = new StatusApi(this.http);
   }
 
   /**
@@ -73,6 +76,13 @@ export class McUtils {
    */
   bedrock(): BedrockApi {
     return this.bedrockPlayers;
+  }
+
+  /**
+   * Mojang service status and uptime history.
+   */
+  status(): StatusApi {
+    return this.statuses;
   }
 
   /**
