@@ -2,7 +2,7 @@
 
 import { env } from "@/common/env";
 import Image from "next/image";
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import QuerySearch, { type QuerySearchHandle } from "../lookup/query-search";
 
 interface Example {
@@ -23,8 +23,20 @@ const examples: Example[] = [
   { label: "play.cubecraft.net", query: "play.cubecraft.net" },
 ];
 
+const VISIBLE_EXAMPLES = 3;
+
+function pickRandomExamples(): Example[] {
+  return [...examples].sort(() => Math.random() - 0.5).slice(0, VISIBLE_EXAMPLES);
+}
+
 export default function LandingQuerySearch() {
   const searchRef = useRef<QuerySearchHandle>(null);
+  // Randomised after mount so server and client markup match.
+  const [visibleExamples, setVisibleExamples] = useState<Example[]>(examples.slice(0, VISIBLE_EXAMPLES));
+
+  useEffect(() => {
+    setVisibleExamples(pickRandomExamples());
+  }, []);
 
   return (
     <div className="flex w-full max-w-xl flex-col items-center gap-3">
@@ -36,7 +48,7 @@ export default function LandingQuerySearch() {
       />
       <div className="flex flex-wrap items-center justify-center gap-2">
         <span className="text-muted-foreground text-[13px] font-medium">Try</span>
-        {examples.map(example => (
+        {visibleExamples.map(example => (
           <button
             key={example.label}
             type="button"
@@ -45,7 +57,7 @@ export default function LandingQuerySearch() {
           >
             {example.head && (
               <Image
-                src={`${env.NEXT_PUBLIC_API_URL}/skins/${encodeURIComponent(example.head)}/HEAD_ISO.png?size=48`}
+                src={`${env.NEXT_PUBLIC_API_URL}/skins/${encodeURIComponent(example.head)}/HEAD_ISO.png?size=64`}
                 alt=""
                 width={20}
                 height={20}
