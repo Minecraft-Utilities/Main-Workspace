@@ -11,8 +11,6 @@ import xyz.mcutils.backend.repository.postgres.PlayerRepository;
 import xyz.mcutils.backend.repository.postgres.SkinRepository;
 import xyz.mcutils.backend.repository.postgres.SkinTrendingRepository;
 import xyz.mcutils.backend.repository.postgres.UsernameChangeEventRepository;
-import xyz.mcutils.backend.websocket.WebSocketManager;
-import xyz.mcutils.backend.websocket.impl.StatisticsWebSocket;
 
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicLong;
@@ -72,30 +70,21 @@ public class StatisticsService {
         if (delta == 0) {
             return;
         }
-        long newValue = INSTANCE.trackedPlayerCount.addAndGet(delta);
-        if (newValue % 100 == 0) {
-            INSTANCE.updateStatistics();
-        }
+        INSTANCE.trackedPlayerCount.addAndGet(delta);
     }
 
     public static void addTrackedSkinCount(long delta) {
         if (delta == 0) {
             return;
         }
-        long newValue = INSTANCE.trackedSkinCount.addAndGet(delta);
-        if (newValue % 100 == 0) {
-            INSTANCE.updateStatistics();
-        }
+        INSTANCE.trackedSkinCount.addAndGet(delta);
     }
 
     public static void addTrackedCapeCount(long delta) {
         if (delta == 0) {
             return;
         }
-        long newValue = INSTANCE.trackedCapeCount.addAndGet(delta);
-        if (newValue % 100 == 0) {
-            INSTANCE.updateStatistics();
-        }
+        INSTANCE.trackedCapeCount.addAndGet(delta);
     }
 
     public static void addNameChangesCount(long delta) {
@@ -142,13 +131,6 @@ public class StatisticsService {
      */
     public void refreshTrendingSkinCount() {
         this.trendingSkinCount.set(this.skinTrendingRepository.count());
-    }
-
-    /**
-     * Updates the statistics for the all connected WebSocket clients.
-     */
-    public void updateStatistics() {
-        ((StatisticsWebSocket) WebSocketManager.getWebsocket(StatisticsWebSocket.class)).updateStatistics();
     }
 
     /**

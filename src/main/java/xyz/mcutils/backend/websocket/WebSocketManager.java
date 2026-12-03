@@ -11,7 +11,6 @@ import org.springframework.web.socket.config.annotation.WebSocketHandlerRegistry
 import tools.jackson.databind.json.JsonMapper;
 
 import xyz.mcutils.backend.websocket.impl.NameChangeWebSocket;
-import xyz.mcutils.backend.websocket.impl.StatisticsWebSocket;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -27,7 +26,6 @@ public class WebSocketManager implements WebSocketConfigurer {
 
     @Override
     public void registerWebSocketHandlers(@NotNull WebSocketHandlerRegistry registry) {
-        this.registerWebSocket(registry, new StatisticsWebSocket());
         this.registerWebSocket(registry, new NameChangeWebSocket());
     }
 
