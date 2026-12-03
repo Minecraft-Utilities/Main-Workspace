@@ -15,10 +15,13 @@ import java.util.Optional;
 import java.util.Properties;
 
 /**
- * The Postgres session advisory lock that keeps a single relay moving the event store at a time.
+ * The Postgres advisory lock that keeps a single relay moving the event store at a time.
  *
- * <p>The lock lives on a connection opened outside the pool, so it dies with that connection instead
- * of lingering in a pooled one when a run is aborted.
+ * <p>The lock is transaction scoped and held in a transaction left open on a connection opened
+ * outside the pool. A transaction-pooling pgbouncer pins one server connection for a whole
+ * transaction but hands a session's statements to any server connection between transactions, so a
+ * session lock would be taken on one backend, checked on another and left behind on a backend the
+ * pooler gives to someone else. Ending the transaction, or losing the connection, releases it.
  */
 @Component
 public class RelayLock {
@@ -58,13 +61,14 @@ public class RelayLock {
      */
     public <T> Optional<T> runLocked(LockedAction<T> action) throws SQLException {
         try (Connection lock = this.connections.open()) {
-            if (!tryLock(lock)) {
-                return Optional.empty();
-            }
+            lock.setAutoCommit(false);
             try {
+                if (!tryLock(lock)) {
+                    return Optional.empty();
+                }
                 return Optional.ofNullable(action.run(lock));
             } finally {
-                unlock(lock);
+                release(lock);
             }
         }
     }
@@ -91,7 +95,7 @@ public class RelayLock {
     }
 
     private static boolean tryLock(Connection lock) throws SQLException {
-        try (PreparedStatement statement = lock.prepareStatement("SELECT pg_try_advisory_lock(?)")) {
+        try (PreparedStatement statement = lock.prepareStatement("SELECT pg_try_advisory_xact_lock(?)")) {
             statement.setLong(1, ADVISORY_LOCK_KEY);
             try (ResultSet result = statement.executeQuery()) {
                 return result.next() && result.getBoolean(1);
@@ -99,12 +103,11 @@ public class RelayLock {
         }
     }
 
-    private static void unlock(Connection lock) {
-        try (PreparedStatement statement = lock.prepareStatement("SELECT pg_advisory_unlock(?)")) {
-            statement.setLong(1, ADVISORY_LOCK_KEY);
-            statement.execute();
+    private static void release(Connection lock) {
+        try {
+            lock.rollback();
         } catch (SQLException exception) {
-            // Closing the connection releases the lock anyway.
+            // Closing the connection ends the transaction and releases the lock anyway.
             LOGGER.warn("Could not release the relay lock explicitly", exception);
         }
     }
