@@ -26,8 +26,8 @@ import java.util.List;
  * at a small fraction of the cost of a full enumeration. When a length's budget is spent its
  * ranking restarts to pick up names claimed since.
  *
- * <p>One model, trained on the names of every length, is loaded once and shared by every length's
- * sweep. All lengths draw from one rate limiter, so the model sweeps together stay within a single
+ * <p>One model, trained on the names of every length, is loaded once and shared by every length.
+ * All lengths run in a single job and draw from one rate limiter, so they stay within a single
  * request budget however many lengths are configured.
  */
 @Component
@@ -59,7 +59,10 @@ public class NameModelSweepJob implements JobProvider {
 
     @Override
     public List<Job> jobs() {
-        return this.lengths.stream().<Job>map(ModelSweep::new).toList();
+        if (this.lengths.isEmpty()) {
+            return List.of();
+        }
+        return List.of(new ModelSweep());
     }
 
     /**
@@ -83,22 +86,14 @@ public class NameModelSweepJob implements JobProvider {
     }
 
     /**
-     * Sweeps one name length, one batch per cycle, resuming from the persisted cursor.
+     * Sweeps every configured length in turn, one batch per length each cycle.
      */
     private class ModelSweep implements Job {
-        private final int length;
-        private NameRanking ranking;
-        private NameRanking.Cursor cursor;
-        private long consumed;
-        private int passes;
-
-        ModelSweep(int length) {
-            this.length = length;
-        }
+        private final List<LengthSweep> sweeps = lengths.stream().map(LengthSweep::new).toList();
 
         @Override
         public String name() {
-            return "name-model-sweep-" + this.length;
+            return "name-model-sweep";
         }
 
         @Override
@@ -113,6 +108,31 @@ public class NameModelSweepJob implements JobProvider {
 
         @Override
         public JobResult run(JobContext context) {
+            for (LengthSweep sweep : this.sweeps) {
+                sweep.runBatch(context);
+                if (!context.isRunning()) {
+                    return JobResult.IDLE;
+                }
+            }
+            return JobResult.WORKED;
+        }
+    }
+
+    /**
+     * Sweeps one name length, one batch per call, resuming from the persisted cursor.
+     */
+    private class LengthSweep {
+        private final int length;
+        private NameRanking ranking;
+        private NameRanking.Cursor cursor;
+        private long consumed;
+        private int passes;
+
+        LengthSweep(int length) {
+            this.length = length;
+        }
+
+        void runBatch(JobContext context) {
             if (this.ranking == null) {
                 load();
             }
@@ -121,7 +141,7 @@ public class NameModelSweepJob implements JobProvider {
             NameRanking.Page page = this.ranking.next(this.cursor, limit);
             nameResolveService.resolve(page.names(), NameSweepChecksMetric.Source.MODEL, this.length, rateLimiter, context);
             if (!context.isRunning()) {
-                return JobResult.IDLE;
+                return;
             }
 
             this.cursor = page.next();
@@ -133,7 +153,6 @@ public class NameModelSweepJob implements JobProvider {
                 log.info("Name model sweep for length {} finished pass {}", this.length, this.passes);
             }
             nameModelRepository.saveProgress(this.length, new NameModelRepository.Progress(this.cursor, this.consumed, this.passes));
-            return JobResult.WORKED;
         }
 
         private void load() {

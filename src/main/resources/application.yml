@@ -238,3 +238,9 @@ mc-utils:
       enabled: true
     metrics-refresh:
       enabled: true
+    metrics-push:
+      enabled: true
+    owner-count-fold:
+      enabled: true
+    name-model-sweep:
+      enabled: true
