@@ -3,7 +3,7 @@
 -- Mismatch checks expect 0. join_use_nulls = 0 makes a missing side compare as 0, so an id present on one
 -- side only counts as a mismatch.
 WITH
-    source_counts AS (SELECT * FROM postgresql(migrate_event_store_pg, schema = 'migrator', table = 'expected'))
+    source_counts AS (SELECT * FROM postgresql(migrator_source, schema = 'migrator', table = 'expected'))
 SELECT label, expected_value, actual_value, toUInt8(expected_value = actual_value) AS ok
 FROM (
     SELECT 'events: skin' AS label, toInt64((SELECT skin_events FROM source_counts)) AS expected_value, toInt64((SELECT count() FROM events WHERE kind = 'skin')) AS actual_value
@@ -30,12 +30,12 @@ FROM (
     UNION ALL SELECT 'heads: cape rows', toInt64((SELECT capes_with_owner FROM source_counts)), toInt64((SELECT count() FROM cape_heads))
     UNION ALL SELECT 'heads: skins differing from unique owners', toInt64(0), toInt64((
         SELECT count() FROM skin_heads AS stored
-        FULL OUTER JOIN postgresql(migrate_event_store_pg, schema = 'migrator', table = 'unique_skin_owners') AS source ON stored.id = toUInt64(source.id)
+        FULL OUTER JOIN postgresql(migrator_source, schema = 'migrator', table = 'unique_skin_owners') AS source ON stored.id = toUInt64(source.id)
         WHERE stored.batch != 0 OR stored.ordinal != source.owners SETTINGS join_use_nulls = 0
     ))
     UNION ALL SELECT 'heads: capes differing from unique owners', toInt64(0), toInt64((
         SELECT count() FROM cape_heads AS stored
-        FULL OUTER JOIN postgresql(migrate_event_store_pg, schema = 'migrator', table = 'unique_cape_owners') AS source ON stored.id = toUInt64(source.id)
+        FULL OUTER JOIN postgresql(migrator_source, schema = 'migrator', table = 'unique_cape_owners') AS source ON stored.id = toUInt64(source.id)
         WHERE stored.batch != 0 OR stored.ordinal != source.owners SETTINGS join_use_nulls = 0
     ))
     UNION ALL SELECT 'batch 0: rows with another batch', toInt64(0), toInt64((
@@ -43,40 +43,40 @@ FROM (
     ))
     UNION ALL SELECT 'unique owners: skins differing', toInt64(0), toInt64((
         SELECT count() FROM (SELECT id, sum(unique_owners) AS owners FROM skin_totals GROUP BY id) AS stored
-        FULL OUTER JOIN postgresql(migrate_event_store_pg, schema = 'migrator', table = 'unique_skin_owners') AS source ON stored.id = toUInt64(source.id)
+        FULL OUTER JOIN postgresql(migrator_source, schema = 'migrator', table = 'unique_skin_owners') AS source ON stored.id = toUInt64(source.id)
         WHERE stored.owners != source.owners SETTINGS join_use_nulls = 0
     ))
     UNION ALL SELECT 'unique owners: capes differing', toInt64(0), toInt64((
         SELECT count() FROM (SELECT id, sum(unique_owners) AS owners FROM cape_totals GROUP BY id) AS stored
-        FULL OUTER JOIN postgresql(migrate_event_store_pg, schema = 'migrator', table = 'unique_cape_owners') AS source ON stored.id = toUInt64(source.id)
+        FULL OUTER JOIN postgresql(migrator_source, schema = 'migrator', table = 'unique_cape_owners') AS source ON stored.id = toUInt64(source.id)
         WHERE stored.owners != source.owners SETTINGS join_use_nulls = 0
     ))
     UNION ALL SELECT 'current owners: skins differing', toInt64(0), toInt64((
         SELECT count() FROM (SELECT id, sum(current_owners) AS owners FROM skin_totals GROUP BY id) AS stored
-        FULL OUTER JOIN postgresql(migrate_event_store_pg, schema = 'migrator', table = 'current_skin_owners') AS source ON stored.id = toUInt64(source.id)
+        FULL OUTER JOIN postgresql(migrator_source, schema = 'migrator', table = 'current_skin_owners') AS source ON stored.id = toUInt64(source.id)
         WHERE stored.owners != source.owners SETTINGS join_use_nulls = 0
     ))
     UNION ALL SELECT 'current owners: capes differing', toInt64(0), toInt64((
         SELECT count() FROM (SELECT id, sum(current_owners) AS owners FROM cape_totals GROUP BY id) AS stored
-        FULL OUTER JOIN postgresql(migrate_event_store_pg, schema = 'migrator', table = 'current_cape_owners') AS source ON stored.id = toUInt64(source.id)
+        FULL OUTER JOIN postgresql(migrator_source, schema = 'migrator', table = 'current_cape_owners') AS source ON stored.id = toUInt64(source.id)
         WHERE stored.owners != source.owners SETTINGS join_use_nulls = 0
     ))
     UNION ALL SELECT 'name changes: players differing', toInt64(0), toInt64((
         SELECT count() FROM (SELECT pid, sum(changes) AS changes FROM player_name_changes GROUP BY pid) AS stored
-        FULL OUTER JOIN postgresql(migrate_event_store_pg, schema = 'migrator', table = 'name_change_counts') AS source ON stored.pid = toUInt64(source.pid)
+        FULL OUTER JOIN postgresql(migrator_source, schema = 'migrator', table = 'name_change_counts') AS source ON stored.pid = toUInt64(source.pid)
         WHERE stored.changes != source.changes SETTINGS join_use_nulls = 0
     ))
     UNION ALL SELECT 'first owners: skins', toInt64((SELECT skin_firsts FROM source_counts)), toInt64((SELECT count() FROM skin_firsts))
     UNION ALL SELECT 'first owners: capes', toInt64((SELECT cape_firsts FROM source_counts)), toInt64((SELECT count() FROM cape_firsts))
     UNION ALL SELECT 'first owners: skins differing', toInt64(0), toInt64((
         SELECT count() FROM skin_firsts AS stored
-        INNER JOIN postgresql(migrate_event_store_pg, schema = 'migrator', table = 'skin_firsts') AS source ON stored.id = toUInt64(source.id)
-        WHERE stored.pid != source.pid OR stored.at != source.at
+        INNER JOIN postgresql(migrator_source, schema = 'migrator', table = 'skin_firsts') AS source ON stored.id = toUInt64(source.id)
+        WHERE stored.pid != source.pid OR stored.at != toDateTime64(source.at, 3, 'UTC')
     ))
     UNION ALL SELECT 'first owners: capes differing', toInt64(0), toInt64((
         SELECT count() FROM cape_firsts AS stored
-        INNER JOIN postgresql(migrate_event_store_pg, schema = 'migrator', table = 'cape_firsts') AS source ON stored.id = toUInt64(source.id)
-        WHERE stored.pid != source.pid OR stored.at != source.at
+        INNER JOIN postgresql(migrator_source, schema = 'migrator', table = 'cape_firsts') AS source ON stored.id = toUInt64(source.id)
+        WHERE stored.pid != source.pid OR stored.at != toDateTime64(source.at, 3, 'UTC')
     ))
     UNION ALL SELECT 'stats totals: players', toInt64((SELECT players FROM source_counts)), toInt64((SELECT sum(players) FROM stats_totals))
     UNION ALL SELECT 'stats totals: skins', toInt64((SELECT skins_with_owner FROM source_counts)), toInt64((SELECT sum(skins) FROM stats_totals))

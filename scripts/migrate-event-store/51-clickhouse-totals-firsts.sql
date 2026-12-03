@@ -6,7 +6,7 @@ FROM (
     SELECT id, toInt64(count()) AS unique_owners, toInt64(0) AS current_owners FROM skin_owners GROUP BY id
     UNION ALL
     SELECT toUInt64(id), toInt64(0), toInt64(owners)
-    FROM postgresql(migrate_event_store_pg, schema = 'migrator', table = 'current_skin_owners')
+    FROM postgresql(migrator_source, schema = 'migrator', table = 'current_skin_owners')
 )
 GROUP BY id
 SETTINGS max_bytes_before_external_group_by = 4000000000;
@@ -17,13 +17,13 @@ FROM (
     SELECT id, toInt64(count()) AS unique_owners, toInt64(0) AS current_owners FROM cape_owners GROUP BY id
     UNION ALL
     SELECT toUInt64(id), toInt64(0), toInt64(owners)
-    FROM postgresql(migrate_event_store_pg, schema = 'migrator', table = 'current_cape_owners')
+    FROM postgresql(migrator_source, schema = 'migrator', table = 'current_cape_owners')
 )
 GROUP BY id
 SETTINGS max_bytes_before_external_group_by = 4000000000;
 
 INSERT INTO skin_firsts (id, pid, at)
-SELECT id, pid, at FROM postgresql(migrate_event_store_pg, schema = 'migrator', table = 'skin_firsts');
+SELECT id, pid, at FROM postgresql(migrator_source, schema = 'migrator', table = 'skin_firsts');
 
 INSERT INTO cape_firsts (id, pid, at)
-SELECT id, pid, at FROM postgresql(migrate_event_store_pg, schema = 'migrator', table = 'cape_firsts');
+SELECT id, pid, at FROM postgresql(migrator_source, schema = 'migrator', table = 'cape_firsts');

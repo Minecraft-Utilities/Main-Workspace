@@ -13,7 +13,9 @@ SET enable_bitmapscan = off;
 -- in total, so a single participant's share covers most of it and the join never batches to disk.
 SET work_mem = '1GB';
 SET hash_mem_multiplier = 4;
-SET max_parallel_workers_per_gather = 8;
+-- Parallel hash joins live in /dev/shm, which managed hosts often keep too small; MIGRATE_PG_PARALLEL_WORKERS=0
+-- trades the speed for a serial join in backend memory.
+SET max_parallel_workers_per_gather = :parallel_workers;
 SET parallel_setup_cost = 0;
 SET parallel_tuple_cost = 0;
 SET min_parallel_table_scan_size = 0;

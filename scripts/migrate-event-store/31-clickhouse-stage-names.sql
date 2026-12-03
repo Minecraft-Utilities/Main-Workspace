@@ -11,4 +11,4 @@ ORDER BY (at, pid);
 
 INSERT INTO migrate_names
 SELECT pid, at, name, initial, change
-FROM postgresql(migrate_event_store_pg, schema = 'migrator', table = 'name_events');
+FROM postgresql(migrator_source, schema = 'migrator', table = 'name_events');

@@ -13,8 +13,8 @@ ORDER BY (kind, id, first_seen, pid);
 
 INSERT INTO migrate_adoptions
 SELECT 'skin', id, pid, first_seen, last_equipped_at
-FROM postgresql(migrate_event_store_pg, schema = 'migrator', table = 'skin_adoptions');
+FROM postgresql(migrator_source, schema = 'migrator', table = 'skin_adoptions');
 
 INSERT INTO migrate_adoptions
 SELECT 'cape', id, pid, first_seen, last_equipped_at
-FROM postgresql(migrate_event_store_pg, schema = 'migrator', table = 'cape_adoptions');
+FROM postgresql(migrator_source, schema = 'migrator', table = 'cape_adoptions');

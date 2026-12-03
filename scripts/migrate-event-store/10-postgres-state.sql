@@ -3,7 +3,7 @@
 -- recomputes the same window instead of drifting by the minutes the migrator takes.
 CREATE SCHEMA IF NOT EXISTS migrator;
 DROP TABLE IF EXISTS migrator.run;
-CREATE UNLOGGED TABLE migrator.run AS SELECT now() AS started_at;
+CREATE TABLE migrator.run AS SELECT now() AS started_at;
 
 \ir 00-postgres-session.sql
 ANALYZE players;
@@ -11,7 +11,7 @@ ANALYZE players;
 -- One pass over the wide players heap; every uuid to pid join here and in step 20, and the current owner counts,
 -- read this narrow copy instead. Step 20 drops it.
 DROP TABLE IF EXISTS migrator.pids;
-CREATE UNLOGGED TABLE migrator.pids AS
+CREATE TABLE migrator.pids AS
 SELECT uuid, pid, skin_id, cape_id FROM players;
 ANALYZE migrator.pids;
 

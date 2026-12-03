@@ -34,4 +34,4 @@ FROM events
 WHERE kind = 'skin' AND at >= now() - INTERVAL 8 DAY;
 
 INSERT INTO vanilla_skins (id)
-SELECT id FROM postgresql(migrate_event_store_pg, schema = 'migrator', table = 'vanilla_skins');
+SELECT id FROM postgresql(migrator_source, schema = 'migrator', table = 'vanilla_skins');

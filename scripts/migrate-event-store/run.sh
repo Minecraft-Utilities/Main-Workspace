@@ -15,10 +15,13 @@
 #                                                "docker exec -i <container> clickhouse-client --user u --password p"
 #                                                (default: clickhouse-client, which reads CLICKHOUSE_* settings)
 #   MIGRATE_PSQL                                 command that runs psql (default: psql)
+#   MIGRATE_PG_PARALLEL_WORKERS                  parallel workers per Postgres join (default: 8); 0 when the server's
+#                                                /dev/shm is too small for a parallel hash join
 #   CH_PG_HOST CH_PG_PORT                        Postgres as seen from the ClickHouse server
 #   CH_PG_USER CH_PG_PASSWORD CH_PG_DATABASE     credentials ClickHouse reads Postgres with; default to PGUSER,
-#                                                PGPASSWORD and PGDATABASE. The password only ever travels on stdin into
-#                                                a temporary named collection, and is masked in everything printed.
+#                                                PGPASSWORD and PGDATABASE. The password only ever travels on stdin, inside
+#                                                the postgresql() calls ClickHouse masks in its logs, and is masked in
+#                                                everything printed.
 #
 # Exit status: 0 when verification passed, 1 when it found a mismatch, 2 when a precondition or a step failed.
 
@@ -27,7 +30,6 @@ umask 077
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CLICKHOUSE_SCHEMA_DIR="$SCRIPT_DIR/../../src/main/resources/db/clickhouse"
-COLLECTION=migrate_event_store_pg
 LATEST_FLYWAY_VERSION=74
 
 RESET=0
@@ -47,6 +49,7 @@ CH_PG_PORT="${CH_PG_PORT:-5432}"
 CH_PG_USER="${CH_PG_USER:-$PGUSER}"
 CH_PG_PASSWORD="${CH_PG_PASSWORD:-$PGPASSWORD}"
 CH_PG_DATABASE="${CH_PG_DATABASE:-$PGDATABASE}"
+PARALLEL_WORKERS="${MIGRATE_PG_PARALLEL_WORKERS:-8}"
 export PGPASSWORD
 
 read -r -a CLICKHOUSE_COMMAND <<<"${MIGRATE_CLICKHOUSE:-clickhouse-client}"
@@ -83,7 +86,7 @@ clickhouse_value() {
 }
 
 postgres() {
-	"${PSQL_COMMAND[@]}" -X -q -v ON_ERROR_STOP=1 "$@"
+	"${PSQL_COMMAND[@]}" -X -q -v ON_ERROR_STOP=1 -v parallel_workers="$PARALLEL_WORKERS" "$@"
 }
 
 postgres_value() {
@@ -113,7 +116,15 @@ run_postgres_file() {
 }
 
 run_clickhouse_file() {
-	clickhouse <"$SCRIPT_DIR/$FILE"
+	with_postgres_source <"$SCRIPT_DIR/$FILE" | clickhouse
+}
+
+# Expands each postgresql(migrator_source, schema = 's', table = 't') into the positional form with the connection
+# inline, because named collections need a grant the ClickHouse users Coolify creates don't have.
+with_postgres_source() {
+	MIGRATE_SOURCE_ADDRESS="$(escape "$CH_PG_HOST:$CH_PG_PORT")" MIGRATE_SOURCE_DATABASE="$(escape "$CH_PG_DATABASE")" \
+		MIGRATE_SOURCE_USER="$(escape "$CH_PG_USER")" MIGRATE_SOURCE_PASSWORD="$(escape "$CH_PG_PASSWORD")" \
+		perl -pe 's/postgresql\(migrator_source, schema = \x27(\w+)\x27, table = \x27(\w+)\x27\)/postgresql(\x27$ENV{MIGRATE_SOURCE_ADDRESS}\x27, \x27$ENV{MIGRATE_SOURCE_DATABASE}\x27, \x27$2\x27, \x27$ENV{MIGRATE_SOURCE_USER}\x27, \x27$ENV{MIGRATE_SOURCE_PASSWORD}\x27, \x27$1\x27)/g'
 }
 
 # Prints the row count of each ClickHouse table, so every step shows what it produced.
@@ -124,26 +135,9 @@ report_clickhouse_rows() {
 	done
 }
 
-create_named_collection() {
-	local host port database user password
-	host=$(escape "$CH_PG_HOST")
-	port=$(escape "$CH_PG_PORT")
-	database=$(escape "$CH_PG_DATABASE")
-	user=$(escape "$CH_PG_USER")
-	password=$(escape "$CH_PG_PASSWORD")
-	clickhouse_value "DROP NAMED COLLECTION IF EXISTS $COLLECTION" >/dev/null
-	printf "CREATE NAMED COLLECTION %s AS host = '%s', port = %s, database = '%s', user = '%s', password = '%s'\n" \
-		"$COLLECTION" "$host" "$port" "$database" "$user" "$password" |
-		clickhouse
-}
-
 escape() {
 	local value=${1//\\/\\\\}
 	printf '%s' "${value//\'/\\\'}"
-}
-
-drop_named_collection() {
-	clickhouse_value "DROP NAMED COLLECTION IF EXISTS $COLLECTION" >/dev/null 2>&1 || true
 }
 
 check_postgres_schema() {
@@ -221,7 +215,7 @@ print_verification() {
 verify() {
 	local results failed=0
 	results=$(mktemp)
-	if clickhouse <"$SCRIPT_DIR/90-verify-clickhouse.sql" >"$results"; then
+	if with_postgres_source <"$SCRIPT_DIR/90-verify-clickhouse.sql" | clickhouse >"$results"; then
 		print_verification "$results" || failed=1
 	else
 		echo "    the ClickHouse verification query failed" >&2
@@ -268,16 +262,15 @@ cleanup_scratch() {
 	postgres -c "DROP SCHEMA IF EXISTS migrator CASCADE"
 }
 
-trap drop_named_collection EXIT
 
 echo "== preconditions"
 check_postgres_schema
 check_clickhouse_schema
 [ "$(postgres_value "SELECT count(*) FROM event_outbox")" = 0 ] ||
 	fail "event_outbox is not empty: the relay or the app was writing during the window"
-create_named_collection
-[ "$(clickhouse_value "SELECT count() FROM postgresql($COLLECTION, schema = 'public', table = 'flyway_schema_history')")" -gt 0 ] ||
-	fail "ClickHouse cannot read Postgres through the named collection"
+[ "$(echo "SELECT count() FROM postgresql(migrator_source, schema = 'public', table = 'flyway_schema_history')" |
+	with_postgres_source | clickhouse)" -gt 0 ] ||
+	fail "ClickHouse cannot read Postgres"
 
 if [ "$RESET" = 1 ]; then
 	step "reset" reset_targets

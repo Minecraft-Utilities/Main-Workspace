@@ -1,6 +1,6 @@
 -- Flattens the old tables into migrator.* so ClickHouse reads each source with one sequential scan through
 -- postgresql(). The uuid to pid join happens here, once, against migrator.pids from step 10.
--- Tables are UNLOGGED: they are scratch data and must not add WAL on top of the migration.
+-- Tables are logged: managed Postgres hosts can refuse UNLOGGED tables, and the scratch data is small next to the migration.
 \ir 00-postgres-session.sql
 
 DROP TABLE IF EXISTS migrator.skin_adoptions, migrator.cape_adoptions, migrator.name_events,
@@ -17,14 +17,14 @@ ANALYZE capes;
 
 -- last_equipped_at is nulled when it equals first_seen at the millisecond ClickHouse stores, so a row is one
 -- event or two exactly as the plan says.
-CREATE UNLOGGED TABLE migrator.skin_adoptions AS
+CREATE TABLE migrator.skin_adoptions AS
 SELECT p.pid, a.skin_id AS id, a.first_seen,
        CASE WHEN date_trunc('milliseconds', a.last_equipped_at) = date_trunc('milliseconds', a.first_seen)
             THEN NULL ELSE a.last_equipped_at END AS last_equipped_at
 FROM player_skin_adoptions a
 JOIN migrator.pids p ON p.uuid = a.player_id;
 
-CREATE UNLOGGED TABLE migrator.cape_adoptions AS
+CREATE TABLE migrator.cape_adoptions AS
 SELECT p.pid, a.cape_id AS id, a.first_seen,
        CASE WHEN date_trunc('milliseconds', a.last_equipped_at) = date_trunc('milliseconds', a.first_seen)
             THEN NULL ELSE a.last_equipped_at END AS last_equipped_at
@@ -33,7 +33,7 @@ JOIN migrator.pids p ON p.uuid = a.player_id;
 
 -- initial: the name a player was first known by, at first_seen (or just before their earliest recorded change,
 -- if that is earlier). change: a rename, which is what the name change counts and rankings count.
-CREATE UNLOGGED TABLE migrator.name_events AS
+CREATE TABLE migrator.name_events AS
 SELECT p.pid,
        LEAST(p.first_seen, c.first_change_at - INTERVAL '1 millisecond') AS at,
        COALESCE(c.first_previous, p.username) AS name,
@@ -53,39 +53,39 @@ SELECT p.pid, e.timestamp, e.new_username, 0, CASE WHEN e.previous_username IS N
 FROM username_change_events e
 JOIN migrator.pids p ON p.uuid = e.player_id;
 
-CREATE UNLOGGED TABLE migrator.current_skin_owners AS
+CREATE TABLE migrator.current_skin_owners AS
 SELECT skin_id AS id, count(*) AS owners FROM migrator.pids GROUP BY skin_id;
 
-CREATE UNLOGGED TABLE migrator.current_cape_owners AS
+CREATE TABLE migrator.current_cape_owners AS
 SELECT cape_id AS id, count(*) AS owners FROM migrator.pids WHERE cape_id IS NOT NULL GROUP BY cape_id;
 
-CREATE UNLOGGED TABLE migrator.skin_firsts AS
+CREATE TABLE migrator.skin_firsts AS
 SELECT s.id, p.pid, s.first_seen AS at
 FROM skins s
 JOIN migrator.pids p ON p.uuid = s.first_seen_using_player_id;
 
-CREATE UNLOGGED TABLE migrator.cape_firsts AS
+CREATE TABLE migrator.cape_firsts AS
 SELECT c.id, p.pid, c.first_seen AS at
 FROM capes c
 JOIN migrator.pids p ON p.uuid = c.first_seen_using_player_id;
 
 -- Straight from the old adoption tables, not the drifting counter columns, so verification does not
 -- share a join with the load. reequips counts the rows that become a second event.
-CREATE UNLOGGED TABLE migrator.unique_skin_owners AS
+CREATE TABLE migrator.unique_skin_owners AS
 SELECT skin_id AS id, count(*) AS owners,
        count(*) FILTER (WHERE last_equipped_at IS NOT NULL
                           AND date_trunc('milliseconds', last_equipped_at) <> date_trunc('milliseconds', first_seen)) AS reequips
 FROM player_skin_adoptions
 GROUP BY skin_id;
 
-CREATE UNLOGGED TABLE migrator.unique_cape_owners AS
+CREATE TABLE migrator.unique_cape_owners AS
 SELECT cape_id AS id, count(*) AS owners,
        count(*) FILTER (WHERE last_equipped_at IS NOT NULL
                           AND date_trunc('milliseconds', last_equipped_at) <> date_trunc('milliseconds', first_seen)) AS reequips
 FROM player_cape_adoptions
 GROUP BY cape_id;
 
-CREATE UNLOGGED TABLE migrator.name_change_counts AS
+CREATE TABLE migrator.name_change_counts AS
 SELECT p.pid, count(*) AS changes
 FROM username_change_events e
 JOIN migrator.pids p ON p.uuid = e.player_id
@@ -93,7 +93,7 @@ WHERE e.previous_username IS NOT NULL
 GROUP BY p.pid;
 
 -- Same list as VanillaSkinTextureIds.ALL; the trending ranking excludes these.
-CREATE UNLOGGED TABLE migrator.vanilla_skins AS
+CREATE TABLE migrator.vanilla_skins AS
 SELECT id FROM skins WHERE texture_id = ANY (ARRAY[
     decode('31f477eb1a7beee631c2ca64d06f8f68fa93a3386d04452ab27f43acdf1b60cb', 'hex'),
     decode('a3bd16079f764cd541e072e888fe43885e711f98658323db0f9a6045da91ee7a', 'hex'),
@@ -118,7 +118,7 @@ SELECT id FROM skins WHERE texture_id = ANY (ARRAY[
 ]);
 
 -- What the backfill must produce, counted straight from the old tables.
-CREATE UNLOGGED TABLE migrator.expected AS
+CREATE TABLE migrator.expected AS
 SELECT
     (SELECT count(*) FROM migrator.pids) AS players,
     (SELECT sum(owners) FROM migrator.unique_skin_owners) AS skin_pairs,
