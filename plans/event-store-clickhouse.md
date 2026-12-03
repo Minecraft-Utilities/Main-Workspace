@@ -215,6 +215,16 @@ CREATE TABLE refresh_sweep_checkpoints (
   minutes from ClickHouse `skin_totals` (`unique_owners` at or above a threshold). The last loaded set is kept while
   ClickHouse is unavailable. There is no Postgres column, so no 66M-row update and no join in the claim queries. The cape
   signal needs nothing extra: it is `players.cape_id IS NOT NULL`.
+  `RefreshPrior` turns the two signals into the per-player multiplier (cape 4.27 / none 1.0, popular skin 0.15 / other
+  0.95) divided by `mc-utils.player-refresh.prior.mean-multiplier` (default 1.05, the measured mean of the raw
+  multiplier on a 2% prod sample: 12.9% capes, 34% popular skins, anti-correlated), so the average player gets 1.0.
+  `PlayerRefreshSchedule` stays pure math and takes the multiplier.
+- **Refresh check log**: every check appends a row to ClickHouse `refresh_checks (pid, at, changed, since_last_s)`, kept
+  90 days (`TTL at + INTERVAL 90 DAY`). `since_last_s` is `Nullable(UInt32)`: real seconds since the previous check for a
+  hot player, NULL for a cold one, whose last check is only derived from the sweep checkpoint. Checks queue in memory
+  (500k cap) and `RefreshCheckFlushJob` writes them in batches every `mc-utils.player-refresh.check-log.flush-interval`
+  (default 30s; inserts are synchronous, so each flush is one part). Rows dropped on a full queue or a failed insert
+  are counted in `refresh_checks_dropped_total{reason="queue_full|insert_failed"}`.
 
 ### `skins` / `capes`
 

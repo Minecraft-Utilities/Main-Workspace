@@ -227,6 +227,15 @@ mc-utils:
     chunk-size: 1000
     concurrent-fetches: 80
     concurrent-persists: 100
+    # Share of each claimed chunk reserved for the cold sweep; hot players take the rest.
+    sweep-share: 0.2
+    check-log:
+      flush-interval: 30s
+    prior:
+      mean-multiplier: 1.05
+    popular-skins:
+      min-unique-owners: 10000
+      reload-interval: 5m
 
   # Bulk lookup of released usernames to discover players that are not tracked yet.
   previous-username:

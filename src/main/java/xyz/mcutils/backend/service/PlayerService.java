@@ -99,6 +99,8 @@ public class PlayerService {
     private final PlayerIdRepository playerIdRepository;
     private final PlayerSubmissionRepository playerSubmissionRepository;
     private final PreviousUsernameCheckRepository previousUsernameCheckRepository;
+    private final RefreshPrior refreshPrior;
+    private final RefreshCheckLog refreshCheckLog;
     private final PlayerService self;
 
     // A stale player stays stale until its refresh lands; without this every view in that window starts another Mojang call.
@@ -115,6 +117,7 @@ public class PlayerService {
                          PlayerIdRepository playerIdRepository,
                          PlayerSubmissionRepository playerSubmissionRepository,
                          PreviousUsernameCheckRepository previousUsernameCheckRepository,
+                         RefreshPrior refreshPrior, RefreshCheckLog refreshCheckLog,
                          @Lazy PlayerService self,
                          @Value("${mc-utils.player-refresh.concurrent-persists:64}") int concurrentPersists) {
         this.mojangService = mojangService;
@@ -131,6 +134,8 @@ public class PlayerService {
         this.playerIdRepository = playerIdRepository;
         this.playerSubmissionRepository = playerSubmissionRepository;
         this.previousUsernameCheckRepository = previousUsernameCheckRepository;
+        this.refreshPrior = refreshPrior;
+        this.refreshCheckLog = refreshCheckLog;
         this.self = self;
         this.persistSemaphore = new Semaphore(concurrentPersists);
     }
@@ -291,10 +296,12 @@ public class PlayerService {
         try {
             PreparedPlayerUpdate prepared = preparePlayerUpdate(playerUpdate);
             if (!prepared.changesRow()) {
+                Instant now = Instant.now();
                 // A cold player that changed nothing has no schedule to write.
                 if (duePlayer.hot()) {
-                    unchanged.add(scheduleRefresh(duePlayer, false, Instant.now()));
+                    unchanged.add(scheduleRefresh(duePlayer, duePlayer.skinId(), duePlayer.capeTextureId() != null, false, now));
                 }
+                this.refreshCheckLog.record(duePlayer, false, now);
                 return true;
             }
             RecentUsernameChange usernameChange;
@@ -337,6 +344,7 @@ public class PlayerService {
                 playerRow.getUuid(),
                 playerRow.getUsername(),
                 playerRow.isLegacyAccount(),
+                playerRow.getSkin().getId(),
                 playerRow.getSkin().getTextureId(),
                 cape != null ? cape.getTextureId() : null,
                 true,
@@ -349,9 +357,10 @@ public class PlayerService {
         this.persistUnchangedRefreshes(unchanged);
     }
 
-    private ScheduleUpdate scheduleRefresh(DuePlayer player, boolean hadChanges, Instant now) {
+    private ScheduleUpdate scheduleRefresh(DuePlayer player, long skinId, boolean hasCape, boolean hadChanges, Instant now) {
+        double priorMultiplier = this.refreshPrior.multiplier(skinId, hasCape);
         PlayerRefreshSchedule.Evidence evidence = PlayerRefreshSchedule.update(
-                player.changeCount(), player.observedDays(), player.lastUpdated(), now, hadChanges);
+                player.changeCount(), player.observedDays(), player.lastUpdated(), now, hadChanges, priorMultiplier);
         MetricService.getMetric(PlayerRefreshMetric.class).recordInterval(evidence.nextInterval());
         return new ScheduleUpdate(player.pid(), now.plus(evidence.nextInterval()),
                 evidence.changeCount(), evidence.observedDays(), now);
@@ -455,7 +464,8 @@ public class PlayerService {
         }
 
         boolean hadChanges = changeCount > 0;
-        ScheduleUpdate schedule = scheduleRefresh(prepared.player(), hadChanges, now);
+        ScheduleUpdate schedule = scheduleRefresh(prepared.player(), playerRow.getSkin().getId(), playerRow.getCape() != null, hadChanges, now);
+        this.refreshCheckLog.record(prepared.player(), hadChanges, now);
         if (hadChanges) {
             this.refreshHotRepository.upsertSchedules(List.of(schedule));
         } else if (prepared.player().hot()) {

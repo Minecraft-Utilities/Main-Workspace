@@ -23,6 +23,17 @@ class RowBinaryWriterTest {
     }
 
     @Test
+    void nullableValuesAreAMarkerByteThenTheValueWhenPresent() throws Exception {
+        RowBinaryWriter writer = new RowBinaryWriter();
+
+        writer.writeNull().writeNotNull().writeInt32(7);
+
+        ByteBuffer expected = ByteBuffer.allocate(1 + 1 + 4).order(ByteOrder.LITTLE_ENDIAN);
+        expected.put((byte) 1).put((byte) 0).putInt(7);
+        assertArrayEquals(expected.array(), bytes(writer));
+    }
+
+    @Test
     void bodiesLargerThanTheInitialBufferKeepEveryByte() throws Exception {
         RowBinaryWriter writer = new RowBinaryWriter();
         int rows = 100_000;

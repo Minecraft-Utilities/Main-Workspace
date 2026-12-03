@@ -27,7 +27,7 @@ public final class PlayerRefreshSchedule {
 
     private static final double EVIDENCE_HALF_LIFE_DAYS = 90.0;
     private static final double TARGET_CHANGE_PROBABILITY = 0.1;
-    /** Prior of 0.02 changes per 30 days of observation, so an unseen player starts near the idle ceiling. */
+    /** Base prior of 0.02 changes per 30 days of observation, so an average unseen player starts near the idle ceiling. */
     private static final double PRIOR_CHANGES = 0.02;
     private static final double PRIOR_DAYS = 30.0;
     private static final double DECAY_PER_DAY = Math.log(2) / EVIDENCE_HALF_LIFE_DAYS;
@@ -46,20 +46,24 @@ public final class PlayerRefreshSchedule {
     public record Evidence(double changeCount, double observedDays, Duration nextInterval) {
     }
 
-    public static Evidence update(double changeCount, double observedDays, Instant lastUpdated, Instant now, boolean hadChanges) {
+    /**
+     * @param priorMultiplier the player's {@code RefreshPrior} multiplier, applied to the prior rate
+     */
+    public static Evidence update(double changeCount, double observedDays, Instant lastUpdated, Instant now,
+                                  boolean hadChanges, double priorMultiplier) {
         double elapsedDays = Math.max(0, Duration.between(lastUpdated, now).toMillis() / MILLIS_PER_DAY);
         double decay = Math.exp(-DECAY_PER_DAY * elapsedDays);
         double count = changeCount * decay + (hadChanges ? 1 : 0);
         double observed = observedDays * decay + elapsedDays;
-        Duration interval = hadChanges ? BURST_INTERVAL : intervalFor(count, observed);
+        Duration interval = hadChanges ? BURST_INTERVAL : intervalFor(count, observed, priorMultiplier);
         return new Evidence(count, observed, interval);
     }
 
     /**
      * Days until the chance of a change reaches the target, clamped to [{@link #MIN_INTERVAL}, {@link #IDLE_INTERVAL}].
      */
-    public static Duration intervalFor(double changeCount, double observedDays) {
-        double rate = (PRIOR_CHANGES + changeCount) / (PRIOR_DAYS + observedDays);
+    public static Duration intervalFor(double changeCount, double observedDays, double priorMultiplier) {
+        double rate = (PRIOR_CHANGES * priorMultiplier + changeCount) / (PRIOR_DAYS + observedDays);
         long intervalMs = (long) (LN_NO_CHANGE / rate * MILLIS_PER_DAY);
         return Duration.ofMillis(Math.clamp(intervalMs, MIN_INTERVAL.toMillis(), IDLE_INTERVAL.toMillis()));
     }

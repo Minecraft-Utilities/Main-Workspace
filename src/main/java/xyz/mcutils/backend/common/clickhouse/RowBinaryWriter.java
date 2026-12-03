@@ -27,6 +27,20 @@ public final class RowBinaryWriter {
         return this;
     }
 
+    /**
+     * Marks the next value of a {@code Nullable} column as absent. Nothing follows it for this column.
+     */
+    public RowBinaryWriter writeNull() {
+        return writeInt8(1);
+    }
+
+    /**
+     * Marks the next value of a {@code Nullable} column as present; the value itself follows.
+     */
+    public RowBinaryWriter writeNotNull() {
+        return writeInt8(0);
+    }
+
     public RowBinaryWriter writeInt32(int value) {
         reserve(Integer.BYTES);
         this.buffer.putInt(value);

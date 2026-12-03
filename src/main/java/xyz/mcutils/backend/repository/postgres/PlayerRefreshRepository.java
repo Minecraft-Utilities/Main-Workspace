@@ -1,6 +1,7 @@
 package xyz.mcutils.backend.repository.postgres;
 
 import org.jetbrains.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -11,6 +12,7 @@ import java.sql.Types;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -26,7 +28,7 @@ import java.util.stream.Collectors;
 @Repository
 public class PlayerRefreshRepository {
     private static final String LOAD_DUE = """
-            SELECT p.pid, p.uuid, p.username, p.legacy_account,
+            SELECT p.pid, p.uuid, p.username, p.legacy_account, p.skin_id,
                    sk.texture_id AS skin_texture_id, c.texture_id AS cape_texture_id,
                    h.pid IS NOT NULL AS hot,
                    COALESCE(h.change_count, 0) AS change_count,
@@ -43,11 +45,26 @@ public class PlayerRefreshRepository {
     private final JdbcClient jdbc;
     private final RefreshHotRepository refreshHotRepository;
     private final RefreshSweepRepository refreshSweepRepository;
+    private final double sweepShare;
 
-    public PlayerRefreshRepository(JdbcClient jdbc, RefreshHotRepository refreshHotRepository, RefreshSweepRepository refreshSweepRepository) {
+    public PlayerRefreshRepository(
+            JdbcClient jdbc,
+            RefreshHotRepository refreshHotRepository,
+            RefreshSweepRepository refreshSweepRepository,
+            @Value("${mc-utils.player-refresh.sweep-share:0.2}") double sweepShare
+    ) {
         this.jdbc = jdbc;
         this.refreshHotRepository = refreshHotRepository;
         this.refreshSweepRepository = refreshSweepRepository;
+        this.sweepShare = sweepShare;
+    }
+
+    /**
+     * The part of a {@code limit}-player chunk the sweep is guaranteed, rounded up so a nonzero share
+     * always reserves at least one player.
+     */
+    static int sweepReserve(int limit, double sweepShare) {
+        return Math.clamp((long) Math.ceil(limit * sweepShare), 0, limit);
     }
 
     /**
@@ -62,6 +79,7 @@ public class PlayerRefreshRepository {
             UUID uuid,
             String username,
             boolean legacyAccount,
+            long skinId,
             String skinTextureId,
             @Nullable String capeTextureId,
             boolean hot,
@@ -71,14 +89,22 @@ public class PlayerRefreshRepository {
     ) {}
 
     /**
-     * Claims up to {@code limit} players for one run. Hot players are leased and the sweep cursor advances as
+     * Claims up to {@code limit} players for one run. Hot players take at most the chunk minus the sweep's
+     * reserved share, so a backlog of due hot players cannot starve the sweep; whatever the sweep leaves
+     * unused goes back to hot players. Hot players are leased and the sweep cursor advances as
      * part of the claim, so callers must either refresh every returned player or accept that a failed cold
      * check waits for the next pass.
      */
     @Transactional
     public List<DuePlayer> claimDue(Instant now, int limit) {
-        List<Long> hotPids = this.refreshHotRepository.claimDue(now, limit);
+        int hotLimit = limit - sweepReserve(limit, this.sweepShare);
+        List<Long> hotPids = this.refreshHotRepository.claimDue(now, hotLimit);
         SweepBatch sweep = this.refreshSweepRepository.claim(now, limit - hotPids.size());
+        int unused = limit - hotPids.size() - sweep.pids().size();
+        if (hotPids.size() == hotLimit && unused > 0) {
+            hotPids = new ArrayList<>(hotPids);
+            hotPids.addAll(this.refreshHotRepository.claimDue(now, unused));
+        }
         Set<Long> pids = new LinkedHashSet<>(hotPids);
         pids.addAll(sweep.pids());
         if (pids.isEmpty()) {
@@ -93,6 +119,7 @@ public class PlayerRefreshRepository {
                         resultSet.getObject("uuid", UUID.class),
                         resultSet.getString("username"),
                         resultSet.getBoolean("legacy_account"),
+                        resultSet.getLong("skin_id"),
                         TextureIds.fromBytes(resultSet.getBytes("skin_texture_id")),
                         TextureIds.fromBytes(resultSet.getBytes("cape_texture_id")),
                         resultSet.getBoolean("hot"),

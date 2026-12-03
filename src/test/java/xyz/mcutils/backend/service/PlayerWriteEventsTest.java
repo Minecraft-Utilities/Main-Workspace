@@ -52,6 +52,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -262,9 +264,11 @@ class PlayerWriteEventsTest {
     }
 
     private PlayerService newPlayerService(PlayerService self) {
+        RefreshPrior refreshPrior = mock(RefreshPrior.class);
+        when(refreshPrior.multiplier(anyLong(), anyBoolean())).thenReturn(1.0);
         return new PlayerService(null, this.skinService, this.capeService, this.playerRepository, null, null, null,
                 refreshHotRepository, null, playerCreateRepository, eventOutboxRepository, null, null,
-                this.previousUsernameCheckRepository, self, 64);
+                this.previousUsernameCheckRepository, refreshPrior, mock(RefreshCheckLog.class), self, 64);
     }
 
     private void stubTextures(long skinId, long capeId) {
@@ -284,7 +288,7 @@ class PlayerWriteEventsTest {
                 new SkinTextureToken("http://textures.minecraft.net/texture/" + skinTextureId, null),
                 capeTextureId != null ? new CapeTextureToken("http://textures.minecraft.net/texture/" + capeTextureId) : null));
         DuePlayer due = new DuePlayer(player.getPid(), player.getUuid(), player.getUsername(), false,
-                player.getSkin().getTextureId(), player.getCape() != null ? player.getCape().getTextureId() : null,
+                player.getSkin().getId(), player.getSkin().getTextureId(), player.getCape() != null ? player.getCape().getTextureId() : null,
                 true, 0, 0, LAST_UPDATED);
         return this.playerService.persistPlayerRefresh(new PlayerService.PlayerUpdate(due, token), new ArrayList<>());
     }
