@@ -10,6 +10,7 @@ import org.springframework.stereotype.Service;
 import org.xbill.DNS.Lookup;
 import org.xbill.DNS.Record;
 import org.xbill.DNS.Type;
+import xyz.mcutils.backend.config.CacheProperties;
 import xyz.mcutils.backend.metric.impl.dns.DnsQueryMetric;
 import xyz.mcutils.backend.model.domain.dns.DNSRecord;
 import xyz.mcutils.backend.model.domain.dns.impl.ARecord;
@@ -40,9 +41,9 @@ public class DNSService {
      */
     private final org.xbill.DNS.SimpleResolver resolver;
 
-    public DNSService(@Value("${mc-utils.cache.dns.enabled}") boolean cacheEnabled, @Value("${mc-utils.cache.dns.ttl}") int objectCacheTtl) {
+    public DNSService(@Value("${mc-utils.cache.dns.enabled}") boolean cacheEnabled, @Value("${mc-utils.cache.dns.ttl}") int objectCacheTtl, CacheProperties cacheProperties) {
         this.objectCache = cacheEnabled
-                ? CacheBuilder.newBuilder().expireAfterWrite(objectCacheTtl, TimeUnit.MINUTES).maximumSize(10_000).build()
+                ? CacheBuilder.newBuilder().expireAfterWrite(objectCacheTtl, TimeUnit.MINUTES).maximumSize(cacheProperties.limit(10_000)).build()
                 : null;
         org.xbill.DNS.SimpleResolver resolver = null;
         try {

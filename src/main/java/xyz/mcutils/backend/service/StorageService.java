@@ -10,6 +10,7 @@ import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import xyz.mcutils.backend.config.CacheProperties;
 import xyz.mcutils.backend.metric.impl.storage.StorageOperationMetric;
 
 import java.io.ByteArrayInputStream;
@@ -23,10 +24,10 @@ public class StorageService {
     private Cache<ObjectCacheKey, byte[]> objectCache;
 
     @SneakyThrows
-    public StorageService(@Value("${mc-utils.s3.endpoint}") String endpoint, @Value("${mc-utils.s3.accessKey}") String accessKey, @Value("${mc-utils.s3.secretKey}") String secretKey, @Value("${mc-utils.cache.s3.enabled}") boolean cacheEnabled) {
+    public StorageService(@Value("${mc-utils.s3.endpoint}") String endpoint, @Value("${mc-utils.s3.accessKey}") String accessKey, @Value("${mc-utils.s3.secretKey}") String secretKey, @Value("${mc-utils.cache.s3.enabled}") boolean cacheEnabled, CacheProperties cacheProperties) {
         this.minioClient = MinioClient.builder().endpoint(endpoint).credentials(accessKey, secretKey).build();
         if (cacheEnabled) {
-            long maxWeightBytes = 100L * 1024 * 1024; // 100MB
+            long maxWeightBytes = cacheProperties.limit(100L * 1024 * 1024);
             this.objectCache = CacheBuilder.newBuilder().maximumWeight(maxWeightBytes).weigher((ObjectCacheKey _, byte[] value) -> value.length).build();
         }
 

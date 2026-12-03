@@ -12,6 +12,7 @@ import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import xyz.mcutils.backend.config.CacheProperties;
 import xyz.mcutils.backend.Constants;
 import xyz.mcutils.backend.Main;
 import xyz.mcutils.backend.common.*;
@@ -60,19 +61,11 @@ public class SkinService {
      * Rendered part cache. Weight-bounded (256MB) instead of entry-count-bounded so a few
      * 768px PNGs cannot pin the whole heap; per-size variants are cached under {@code key-size}.
      */
-    private final Cache<String, byte[]> renderedSkinCache = CacheBuilder.newBuilder()
-            .expireAfterAccess(6, TimeUnit.HOURS)
-            .maximumWeight(256L * 1024 * 1024)
-            .weigher((String key, byte[] value) -> value.length)
-            .build();
+    private final Cache<String, byte[]> renderedSkinCache;
     /**
      * Upgraded/fixed texture bytes are content-addressed per textureId and never change.
      */
-    private final Cache<String, byte[]> processedTextureCache = CacheBuilder.newBuilder()
-            .expireAfterWrite(24, TimeUnit.HOURS)
-            .maximumWeight(64L * 1024 * 1024)
-            .weigher((String key, byte[] value) -> value.length)
-            .build();
+    private final Cache<String, byte[]> processedTextureCache;
     private final CoalescingLoader<String, byte[]> processedLoader = new CoalescingLoader<>(Main.EXECUTOR);
     private final CoalescingLoader<String, byte[]> textureLoader = new CoalescingLoader<>(Main.EXECUTOR);
     private final CoalescingLoader<String, SkinRow> skinCreationLoader = new CoalescingLoader<>(Runnable::run);
@@ -94,7 +87,17 @@ public class SkinService {
     public SkinService(SkinRepository skinRepository, OwnerRepository ownerRepository, PlayerRepository playerRepository, PlayerIdRepository playerIdRepository,
                        OwnerPages ownerPages, StorageService storageService, WebRequest webRequest,
                        PlatformTransactionManager transactionManager,
-                       @Lazy LegacySkinCheckService legacySkinCheckService) {
+                       @Lazy LegacySkinCheckService legacySkinCheckService, CacheProperties cacheProperties) {
+        this.renderedSkinCache = CacheBuilder.newBuilder()
+                .expireAfterAccess(6, TimeUnit.HOURS)
+                .maximumWeight(cacheProperties.limit(256L * 1024 * 1024))
+                .weigher((String key, byte[] value) -> value.length)
+                .build();
+        this.processedTextureCache = CacheBuilder.newBuilder()
+                .expireAfterWrite(24, TimeUnit.HOURS)
+                .maximumWeight(cacheProperties.limit(64L * 1024 * 1024))
+                .weigher((String key, byte[] value) -> value.length)
+                .build();
         this.skinRepository = skinRepository;
         this.ownerRepository = ownerRepository;
         this.playerRepository = playerRepository;

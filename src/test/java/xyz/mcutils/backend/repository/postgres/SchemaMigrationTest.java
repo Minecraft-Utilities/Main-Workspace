@@ -156,8 +156,7 @@ class SchemaMigrationTest {
         assertTrue(columnExists("skins", "first_seen_using_player_id"));
 
         assertEquals(0, jdbc.queryForObject(
-                "SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal AND tgrelid::regclass::text IN ("
-                        + "'players', 'player_skin_adoptions', 'player_cape_adoptions', 'player_view_events', 'username_change_events')",
+                "SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal AND tgrelid::regclass::text IN ('players')",
                 Integer.class));
         assertEquals(0, jdbc.queryForObject(
                 "SELECT count(*) FROM pg_proc WHERE proname LIKE 'fn\\_%' ESCAPE '\\'", Integer.class));

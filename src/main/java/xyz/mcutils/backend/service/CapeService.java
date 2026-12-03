@@ -10,6 +10,7 @@ import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import xyz.mcutils.backend.config.CacheProperties;
 import xyz.mcutils.backend.Constants;
 import xyz.mcutils.backend.Main;
 import xyz.mcutils.backend.common.*;
@@ -58,11 +59,7 @@ public class CapeService {
     private final WebRequest webRequest;
     private final CoalescingLoader<String, byte[]> textureLoader = new CoalescingLoader<>(Main.EXECUTOR);
     private final CoalescingLoader<String, CapeRow> capeCreationLoader = new CoalescingLoader<>(Runnable::run);
-    private final com.google.common.cache.Cache<String, byte[]> renderedCapeCache = com.google.common.cache.CacheBuilder.newBuilder()
-            .expireAfterAccess(6, java.util.concurrent.TimeUnit.HOURS)
-            .maximumWeight(128L * 1024 * 1024)
-            .weigher((String key, byte[] value) -> value.length)
-            .build();
+    private final com.google.common.cache.Cache<String, byte[]> renderedCapeCache;
     private final TransactionTemplate transactionTemplate;
     @Value("${mc-utils.renderer.cape.cache}")
     private boolean cacheEnabled;
@@ -83,7 +80,12 @@ public class CapeService {
                        CapeRepository capeRepository, PlayerRepository playerRepository,
                        OwnerRepository ownerRepository, PlayerIdRepository playerIdRepository, OwnerPages ownerPages,
                        TopCapesLeaderboard topCapesLeaderboard, WebRequest webRequest,
-                       PlatformTransactionManager transactionManager) {
+                       PlatformTransactionManager transactionManager, CacheProperties cacheProperties) {
+        this.renderedCapeCache = com.google.common.cache.CacheBuilder.newBuilder()
+                .expireAfterAccess(6, java.util.concurrent.TimeUnit.HOURS)
+                .maximumWeight(cacheProperties.limit(128L * 1024 * 1024))
+                .weigher((String key, byte[] value) -> value.length)
+                .build();
         this.storageService = storageService;
         this.playerService = playerService;
         this.capeRepository = capeRepository;

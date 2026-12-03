@@ -507,10 +507,10 @@ public class PlayerService {
      * whole list.
      */
     public List<BasicPlayer> toBasicPlayers(Collection<PlayerRow> players) {
-        PlayerOwnerCounts ownerCounts = ownerCounts(
+        PlayerOwnerCounts ownerTotals = ownerTotals(
                 players.stream().map((player) -> player.getSkin().getId()).toList(),
                 players.stream().map(PlayerRow::getCape).filter(Objects::nonNull).map(CapeRow::getId).toList());
-        return players.stream().map((player) -> BasicPlayer.fromRow(player, ownerCounts)).toList();
+        return players.stream().map((player) -> BasicPlayer.fromRow(player, ownerTotals)).toList();
     }
 
     /**
@@ -537,7 +537,7 @@ public class PlayerService {
             }
             capeIds.addAll(cosmeticIds(entry.capes()));
         }
-        PlayerOwnerCounts ownerCounts = ownerCounts(skinIds, capeIds);
+        PlayerOwnerCounts ownerTotals = ownerTotals(skinIds, capeIds);
         Map<Long, SkinRow> skinRows = this.skinService.getSkinRows(skinIds);
         Map<Long, CapeRow> capeRows = this.capeService.getCapeRows(capeIds);
 
@@ -549,14 +549,14 @@ public class PlayerService {
             fullPlayers.add(FullPlayer.builder()
                     .uniqueId(player.getUuid())
                     .username(player.getUsername())
-                    .skin(Skin.fromRowForPlayer(player.getSkin(), player.getUuid(), ownerCounts.skin(player.getSkin().getId())))
-                    .cape(cape != null ? VanillaCape.fromRowForPlayer(cape, player.getUuid(), ownerCounts.cape(cape.getId())) : null)
+                    .skin(Skin.fromRowForPlayer(player.getSkin(), player.getUuid(), ownerTotals.skin(player.getSkin().getId())))
+                    .cape(cape != null ? VanillaCape.fromRowForPlayer(cape, player.getUuid(), ownerTotals.cape(cape.getId())) : null)
                     .firstSeen(player.getFirstSeen())
                     .legacyAccount(player.isLegacyAccount())
                     .submittedUuids(getSubmittedUuids(player))
                     .monthlyViews(stats.monthlyViews())
-                    .skinHistory(skinHistory(entry.skins(), skinRows, ownerCounts))
-                    .capeHistory(capeHistory(entry.capes(), capeRows, ownerCounts))
+                    .skinHistory(skinHistory(entry.skins(), skinRows, ownerTotals))
+                    .capeHistory(capeHistory(entry.capes(), capeRows, ownerTotals))
                     .usernameHistory(usernameHistory(entry.names()))
                     .lastUpdated(stats.lastUpdated())
                     .build());
@@ -564,7 +564,7 @@ public class PlayerService {
         return fullPlayers;
     }
 
-    private PlayerOwnerCounts ownerCounts(Collection<Long> skinIds, Collection<Long> capeIds) {
+    private PlayerOwnerCounts ownerTotals(Collection<Long> skinIds, Collection<Long> capeIds) {
         return new PlayerOwnerCounts(
                 this.ownerRepository.uniqueOwners(CosmeticFamily.SKIN, Set.copyOf(skinIds)),
                 this.ownerRepository.uniqueOwners(CosmeticFamily.CAPE, Set.copyOf(capeIds)));
@@ -586,12 +586,12 @@ public class PlayerService {
     /**
      * Oldest first. A skin worn again later keeps the time it was first seen on the player.
      */
-    private static Set<Skin> skinHistory(List<Change<Long>> changes, Map<Long, SkinRow> skinRows, PlayerOwnerCounts ownerCounts) {
+    private static Set<Skin> skinHistory(List<Change<Long>> changes, Map<Long, SkinRow> skinRows, PlayerOwnerCounts ownerTotals) {
         Set<Skin> history = new LinkedHashSet<>();
         for (Map.Entry<Long, Instant> firstSeen : firstSeenByCosmetic(changes).entrySet()) {
             SkinRow row = skinRows.get(firstSeen.getKey());
             if (row != null) {
-                Skin skin = Skin.fromRow(row, ownerCounts.skin(row.getId()));
+                Skin skin = Skin.fromRow(row, ownerTotals.skin(row.getId()));
                 skin.setFirstSeen(firstSeen.getValue());
                 history.add(skin);
             }
@@ -599,12 +599,12 @@ public class PlayerService {
         return history;
     }
 
-    private static Set<VanillaCape> capeHistory(List<Change<Long>> changes, Map<Long, CapeRow> capeRows, PlayerOwnerCounts ownerCounts) {
+    private static Set<VanillaCape> capeHistory(List<Change<Long>> changes, Map<Long, CapeRow> capeRows, PlayerOwnerCounts ownerTotals) {
         Set<VanillaCape> history = new LinkedHashSet<>();
         for (Map.Entry<Long, Instant> firstSeen : firstSeenByCosmetic(changes).entrySet()) {
             CapeRow row = capeRows.get(firstSeen.getKey());
             if (row != null) {
-                VanillaCape cape = VanillaCape.fromRow(row, ownerCounts.cape(row.getId()));
+                VanillaCape cape = VanillaCape.fromRow(row, ownerTotals.cape(row.getId()));
                 cape.setFirstSeen(firstSeen.getValue());
                 history.add(cape);
             }

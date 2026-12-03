@@ -127,8 +127,8 @@ mc-utils:
 
   # Cache Settings
   cache:
-    player:
-      enabled: true
+    # Master switch: when false no cache, in memory or in Redis, is read or filled. Latency tests and benchmarks turn it off.
+    enabled: true
     servers:
       enabled: true
     dns:
@@ -250,15 +250,11 @@ mc-utils:
       enabled: true
     mojang-blocked-servers:
       enabled: true
-    skin-trending-rebuild:
-      enabled: true
     server-registry-update:
       enabled: true
     metrics-refresh:
       enabled: true
     mojang-status:
-      enabled: true
-    owner-count-fold:
       enabled: true
     name-model-sweep:
       enabled: true

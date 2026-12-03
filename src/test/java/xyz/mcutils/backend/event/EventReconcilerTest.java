@@ -208,9 +208,9 @@ class EventReconcilerTest {
         PrometheusRegistry registry = new PrometheusRegistry();
         EventReconcileMismatchesMetric metric = new EventReconcileMismatchesMetric(registry);
 
-        metric.record(new Report(Map.of(Check.SKIN_CURRENT_OWNERS, 3L), List.of()));
+        metric.record(new Report(Map.of(Check.SKIN_UNIQUE_OWNERS, 3L), List.of()));
 
-        assertEquals(3.0, metric.getValue().labelValues("skin_current_owners").get());
+        assertEquals(3.0, metric.getValue().labelValues("skin_unique_owners").get());
         assertEquals(0.0, metric.getValue().labelValues("cape_unique_owners").get());
     }
 

@@ -4,6 +4,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Component;
+import xyz.mcutils.backend.config.CacheProperties;
 
 import java.time.Duration;
 import java.util.Optional;
@@ -20,11 +21,17 @@ public class RedisBlobCache {
 
     private final RedisTemplate<String, byte[]> redis;
 
-    public RedisBlobCache(RedisTemplate<String, byte[]> blobRedisTemplate) {
+    private final CacheProperties cacheProperties;
+
+    public RedisBlobCache(RedisTemplate<String, byte[]> blobRedisTemplate, CacheProperties cacheProperties) {
         this.redis = blobRedisTemplate;
+        this.cacheProperties = cacheProperties;
     }
 
     public Optional<byte[]> get(String key) {
+        if (!cacheProperties.enabled()) {
+            return Optional.empty();
+        }
         try {
             return Optional.ofNullable(redis.opsForValue().get(key));
         } catch (DataAccessException e) {
@@ -34,6 +41,9 @@ public class RedisBlobCache {
     }
 
     public void set(String key, byte[] value, Duration ttl) {
+        if (!cacheProperties.enabled()) {
+            return;
+        }
         try {
             redis.opsForValue().set(key, value, ttl);
         } catch (DataAccessException e) {
