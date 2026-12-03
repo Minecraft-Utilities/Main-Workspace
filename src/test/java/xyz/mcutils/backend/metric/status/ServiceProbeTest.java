@@ -21,7 +21,7 @@ class ServiceProbeTest {
 
     @Test
     void rateLimitedSlowAnswersAreDegraded() {
-        assertEquals(Status.DEGRADED, ServiceProbe.classify(429, 1501).status());
+        assertEquals(Status.DEGRADED, ServiceProbe.classify(429, ServiceProbe.SLOW_LATENCY_MS + 1).status());
     }
 
     @Test
