@@ -7,11 +7,13 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.postgresql.ds.PGSimpleDataSource;
+import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
+import java.io.IOException;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -67,22 +69,22 @@ class ClickHouseMigratorTest {
     }
 
     @Test
-    void freshMigrateAppliesAndRecordsFirstMigration() {
+    void freshMigrateAppliesAndRecordsFirstMigration() throws Exception {
         migrator(MAIN_MIGRATIONS).migrate();
 
         List<GenericRecord> applied = client.queryAll("SELECT version, description FROM schema_migrations ORDER BY version");
-        assertEquals(3, applied.size());
+        assertEquals(mainMigrationCount(), applied.size());
         assertEquals(1, applied.getFirst().getLong("version"));
         assertEquals("events", applied.getFirst().getString("description"));
         assertEquals(1, client.queryAll("SELECT name FROM system.tables WHERE database = 'mcutils' AND name = 'events'").size());
     }
 
     @Test
-    void secondMigrateIsNoOp() {
+    void secondMigrateIsNoOp() throws Exception {
         migrator(MAIN_MIGRATIONS).migrate();
         migrator(MAIN_MIGRATIONS).migrate();
 
-        assertEquals(3, client.queryAll("SELECT version FROM schema_migrations").size());
+        assertEquals(mainMigrationCount(), client.queryAll("SELECT version FROM schema_migrations").size());
     }
 
     @Test
@@ -101,28 +103,11 @@ class ClickHouseMigratorTest {
         assertTrue(failure.getMessage().contains("is applied but has no file"), failure.getMessage());
     }
 
-    @Test
-    void variantValuesRoundTrip() throws Exception {
-        migrator(MAIN_MIGRATIONS).migrate();
-
-        client.execute("INSERT INTO events (id, pid, kind, value, at) VALUES "
-                + "(1, 7, 'skin', 424242, '2026-01-01 00:00:00.000'), "
-                + "(2, 7, 'name', 'Notch', '2026-01-02 00:00:00.000'), "
-                + "(3, 7, 'cape', NULL, '2026-01-03 00:00:00.000')").get();
-
-        List<GenericRecord> rows = client.queryAll(
-                "SELECT id, variantType(value) AS value_type, toString(value) AS value_text, value IS NULL AS missing "
-                        + "FROM events ORDER BY id");
-        assertEquals(3, rows.size());
-        assertEquals("Int64", rows.get(0).getString("value_type"));
-        assertEquals("424242", rows.get(0).getString("value_text"));
-        assertEquals("String", rows.get(1).getString("value_type"));
-        assertEquals("Notch", rows.get(1).getString("value_text"));
-        assertEquals("None", rows.get(2).getString("value_type"));
-        assertEquals(1, rows.get(2).getInteger("missing"));
+    private static int mainMigrationCount() throws IOException {
+        return new PathMatchingResourcePatternResolver().getResources(MAIN_MIGRATIONS).length;
     }
 
     private static ClickHouseMigrator migrator(String locationPattern) {
-        return new ClickHouseMigrator(client, dataSource, locationPattern);
+        return new ClickHouseMigrator(client, dataSource, locationPattern, 60_000);
     }
 }

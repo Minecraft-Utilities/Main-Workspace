@@ -4,14 +4,15 @@ import org.junit.jupiter.api.Test;
 import xyz.mcutils.backend.event.RelayBatchBuilder.CosmeticRows;
 import xyz.mcutils.backend.event.RelayBatchBuilder.EquipRow;
 import xyz.mcutils.backend.event.RelayBatchBuilder.FirstRow;
+import xyz.mcutils.backend.event.RelayBatchBuilder.HeadRow;
 import xyz.mcutils.backend.event.RelayBatchBuilder.MinuteRow;
 import xyz.mcutils.backend.event.RelayBatchBuilder.NameChangeRow;
-import xyz.mcutils.backend.event.RelayBatchBuilder.OwnerKey;
 import xyz.mcutils.backend.event.RelayBatchBuilder.OwnerLookup;
 import xyz.mcutils.backend.event.RelayBatchBuilder.OwnerRow;
 import xyz.mcutils.backend.event.RelayBatchBuilder.RelayRows;
 import xyz.mcutils.backend.event.RelayBatchBuilder.StatsTotalsRow;
 import xyz.mcutils.backend.event.RelayBatchBuilder.TotalsRow;
+import xyz.mcutils.backend.repository.clickhouse.RelayStateRepository.OwnerPair;
 
 import java.time.Instant;
 import java.util.List;
@@ -29,11 +30,12 @@ class RelayBatchBuilderTest {
 
     @Test
     void ordinalsContinueFromTheStoredMaximum() {
-        OwnerLookup stored = new OwnerLookup(Set.of(new OwnerKey(5, 1), new OwnerKey(5, 2)), Map.of(5L, 2L));
+        OwnerLookup stored = new OwnerLookup(Set.of(new OwnerPair(5, 1), new OwnerPair(5, 2)), Map.of(5L, 2L));
 
         RelayRows rows = build(List.of(skin(10, 3, 5, null, MINUTE_ONE), skin(11, 4, 5, null, MINUTE_ONE)), stored, OwnerLookup.EMPTY);
 
         assertEquals(List.of(new OwnerRow(5, 3, 3, MINUTE_ONE, BATCH), new OwnerRow(5, 4, 4, MINUTE_ONE, BATCH)), rows.skins().owners());
+        assertEquals(List.of(new HeadRow(5, BATCH, 4)), rows.skins().heads());
         assertTrue(rows.skins().firsts().isEmpty());
         assertEquals(List.of(new TotalsRow(5, 2, 2)), rows.skins().totals());
         assertTrue(rows.statsTotals().isEmpty());
@@ -50,17 +52,19 @@ class RelayBatchBuilderTest {
         assertEquals(List.of(
                 new OwnerRow(5, 1, 1, MINUTE_ONE, BATCH),
                 new OwnerRow(6, 1, 1, MINUTE_ONE, BATCH)), rows.skins().owners());
+        assertEquals(List.of(new HeadRow(5, BATCH, 1), new HeadRow(6, BATCH, 1)), rows.skins().heads());
         assertEquals(List.of(new FirstRow(5, 1, MINUTE_ONE), new FirstRow(6, 1, MINUTE_ONE)), rows.skins().firsts());
         assertEquals(List.of(new TotalsRow(5, 1, 1), new TotalsRow(6, 1, 0)), rows.skins().totals());
     }
 
     @Test
     void pairExistingFromAnEarlierBatchIsNotNewAgain() {
-        OwnerLookup stored = new OwnerLookup(Set.of(new OwnerKey(5, 1)), Map.of(5L, 1L));
+        OwnerLookup stored = new OwnerLookup(Set.of(new OwnerPair(5, 1)), Map.of(5L, 1L));
 
         RelayRows rows = build(List.of(skin(10, 1, 5, 6L, MINUTE_ONE)), stored, OwnerLookup.EMPTY);
 
         assertTrue(rows.skins().owners().isEmpty());
+        assertTrue(rows.skins().heads().isEmpty());
         assertTrue(rows.skins().firsts().isEmpty());
         assertEquals(List.of(new TotalsRow(5, 0, 1), new TotalsRow(6, 0, -1)), rows.skins().totals());
         assertEquals(List.of(new EquipRow(5, 1, MINUTE_ONE)), rows.equips());
@@ -68,7 +72,7 @@ class RelayBatchBuilderTest {
 
     @Test
     void reEquippingAPreviousSkinMovesCurrentOwnersOnly() {
-        OwnerLookup stored = new OwnerLookup(Set.of(new OwnerKey(5, 1), new OwnerKey(6, 1)), Map.of(5L, 1L, 6L, 1L));
+        OwnerLookup stored = new OwnerLookup(Set.of(new OwnerPair(5, 1), new OwnerPair(6, 1)), Map.of(5L, 1L, 6L, 1L));
 
         RelayRows rows = build(List.of(skin(10, 1, 5, 6L, MINUTE_ONE)), stored, OwnerLookup.EMPTY);
 
@@ -134,6 +138,7 @@ class RelayBatchBuilderTest {
 
         for (CosmeticRows cosmetics : List.of(rows.skins(), rows.capes())) {
             assertTrue(cosmetics.owners().isEmpty());
+            assertTrue(cosmetics.heads().isEmpty());
             assertTrue(cosmetics.firsts().isEmpty());
             assertTrue(cosmetics.totals().isEmpty());
         }

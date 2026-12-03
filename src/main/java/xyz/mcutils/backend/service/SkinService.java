@@ -21,6 +21,7 @@ import xyz.mcutils.backend.exception.impl.BadRequestException;
 import xyz.mcutils.backend.exception.impl.NotFoundException;
 import xyz.mcutils.backend.leaderboard.Leaderboard;
 import xyz.mcutils.backend.metric.impl.skin.SkinRenderMetric;
+import xyz.mcutils.backend.model.domain.player.PlayerOwnerCounts;
 import xyz.mcutils.backend.model.domain.skin.Skin;
 import xyz.mcutils.backend.model.domain.skin.SkinOwnerEntry;
 import xyz.mcutils.backend.model.persistence.postgres.PlayerRow;
@@ -32,7 +33,6 @@ import xyz.mcutils.backend.repository.postgres.PlayerRepository;
 import xyz.mcutils.backend.repository.postgres.PlayerIdRepository;
 import xyz.mcutils.backend.repository.postgres.SkinRepository;
 
-import java.awt.image.BufferedImage;
 import java.time.Instant;
 import java.util.List;
 import java.util.Collection;
@@ -72,8 +72,7 @@ public class SkinService {
     private final TransactionTemplate transactionTemplate;
     private final LegacySkinCheckService legacySkinCheckService;
 
-    @Value("${mc-utils.renderer.skin.cache}")
-    private boolean cacheEnabled;
+    private final boolean cacheEnabled;
 
     @Value("${mc-utils.renderer.skin.enabled}")
     private boolean renderingEnabled;
@@ -87,7 +86,9 @@ public class SkinService {
     public SkinService(SkinRepository skinRepository, OwnerRepository ownerRepository, PlayerRepository playerRepository, PlayerIdRepository playerIdRepository,
                        OwnerPages ownerPages, StorageService storageService, WebRequest webRequest,
                        PlatformTransactionManager transactionManager,
-                       @Lazy LegacySkinCheckService legacySkinCheckService, CacheProperties cacheProperties) {
+                       @Lazy LegacySkinCheckService legacySkinCheckService, CacheProperties cacheProperties,
+                       @Value("${mc-utils.renderer.skin.cache}") boolean renderCacheFlag) {
+        this.cacheEnabled = cacheProperties.allows(renderCacheFlag);
         this.renderedSkinCache = CacheBuilder.newBuilder()
                 .expireAfterAccess(6, TimeUnit.HOURS)
                 .maximumWeight(cacheProperties.limit(256L * 1024 * 1024))
@@ -151,7 +152,23 @@ public class SkinService {
                 .collect(Collectors.toMap(SkinRow::getId, Function.identity()));
     }
 
-    public SkinRow getSkinByQuery(String query) {
+    /**
+     * Gets a skin that is only rendered or fetched as a texture, in any form {@link #getSkinByQuery} accepts.
+     *
+     * @throws NotFoundException when no skin matches the query
+     */
+    public Skin getSkinForRender(String query) {
+        return Skin.fromRowForRender(this.getSkinByQuery(query));
+    }
+
+    /**
+     * Finds a skin row from the skin id, the texture id, or the username or UUID of a player wearing it.
+     * An all-digit query is tried as a skin id first and as a username second, because digits-only names
+     * are valid usernames.
+     *
+     * @throws NotFoundException when no skin matches the query
+     */
+    private SkinRow getSkinByQuery(String query) {
         if (!query.isEmpty() && query.chars().allMatch(Character::isDigit)) {
             // All-digit names are valid usernames, so an ID miss falls through to a player lookup.
             Optional<SkinRow> bySkinId = query.length() <= 18 ? this.skinRepository.findById(Long.parseLong(query)) : Optional.empty();
@@ -178,7 +195,7 @@ public class SkinService {
         return optionalSkinRow.get();
     }
 
-    public SkinRow getPlayerSkinRow(String playerQuery) {
+    private SkinRow getPlayerSkinRow(String playerQuery) {
         boolean isUsername = !UUIDUtils.isUuid(playerQuery);
         Optional<SkinRow> optionalSkinRow = isUsername
                 ? this.playerRepository.findSkinByUsernameIgnoreCase(playerQuery)
@@ -252,13 +269,12 @@ public class SkinService {
             List<Long> ids = leaderboard.page(SKINS_PER_PAGE, (page - 1) * SKINS_PER_PAGE).stream()
                     .map(Leaderboard.Ranked::id)
                     .toList();
-            Map<Long, SkinRow> byId = this.skinRepository.findAllById(ids).stream()
-                    .collect(Collectors.toMap(SkinRow::getId, Function.identity()));
-            Map<Long, Long> uniqueOwners = this.ownerRepository.uniqueOwners(CosmeticFamily.SKIN, ids);
+            Map<Long, SkinRow> byId = this.getSkinRows(ids);
+            PlayerOwnerCounts ownerCounts = new PlayerOwnerCounts(this.ownerRepository.uniqueOwners(CosmeticFamily.SKIN, ids), Map.of());
             return ids.stream()
                     .map(byId::get)
                     .filter(Objects::nonNull)
-                    .map((skinRow) -> Skin.fromRow(skinRow, uniqueOwners.getOrDefault(skinRow.getId(), 0L)))
+                    .map((skinRow) -> Skin.fromRow(skinRow, ownerCounts.skin(skinRow.getId())))
                     .toList();
         });
     }

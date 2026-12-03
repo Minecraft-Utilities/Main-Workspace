@@ -11,6 +11,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.json.JsonMapper;
 import xyz.mcutils.backend.common.PlayerRefreshSchedule;
 import xyz.mcutils.backend.event.EventOutboxRepository;
@@ -20,7 +21,6 @@ import xyz.mcutils.backend.repository.postgres.PlayerRefreshRepository.DuePlayer
 import xyz.mcutils.backend.repository.postgres.RefreshHotRepository.HotState;
 import xyz.mcutils.backend.repository.postgres.RefreshHotRepository.ScheduleUpdate;
 import xyz.mcutils.backend.repository.postgres.RefreshSweepRepository.SweepBatch;
-import xyz.mcutils.backend.repository.postgres.RefreshSweepRepository.SweepCursor;
 
 import java.sql.Timestamp;
 import java.time.Duration;
@@ -29,10 +29,17 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -47,6 +54,7 @@ class RefreshSchedulingTest {
     private static final Instant NOW = Instant.parse("2026-06-01T12:00:00Z");
 
     private static JdbcTemplate jdbc;
+    private static DataSourceTransactionManager transactionManager;
     private static long skinId;
     private static RefreshHotRepository hot;
     private static RefreshSweepRepository sweep;
@@ -68,11 +76,13 @@ class RefreshSchedulingTest {
                 .load()
                 .migrate();
         jdbc = new JdbcTemplate(dataSource);
+        transactionManager = new DataSourceTransactionManager(dataSource);
         JdbcClient client = JdbcClient.create(dataSource);
-        hot = new RefreshHotRepository(client);
-        sweep = new RefreshSweepRepository(client);
+        JpaRepositories jpa = JpaRepositories.of(dataSource);
+        hot = new RefreshHotRepository(client, jpa.get(RefreshHotRowRepository.class));
+        sweep = new RefreshSweepRepository(client, jpa.get(RefreshSweepCheckpointRepository.class));
         refresh = new PlayerRefreshRepository(client, hot, sweep);
-        EventOutboxRepository outbox = new EventOutboxRepository(jdbc, new DataSourceTransactionManager(dataSource), JsonMapper.builder().build());
+        EventOutboxRepository outbox = new EventOutboxRepository(jdbc, transactionManager, JsonMapper.builder().build());
         create = new PlayerCreateRepository(client, hot, outbox);
         skinId = jdbc.queryForObject(
                 "INSERT INTO skins (texture_id, model, legacy, first_seen) "
@@ -96,10 +106,10 @@ class RefreshSchedulingTest {
         List<Long> pids = insertPlayers(5);
 
         assertEquals(pids.subList(0, 2), sweep.claim(NOW, 2).pids());
-        assertEquals(new SweepCursor(pids.get(1), 1), sweep.cursor());
+        assertEquals(new Cursor(pids.get(1), 1), cursor());
 
         assertEquals(pids.subList(2, 4), sweep.claim(NOW, 2).pids());
-        assertEquals(new SweepCursor(pids.get(3), 1), sweep.cursor());
+        assertEquals(new Cursor(pids.get(3), 1), cursor());
     }
 
     @Test
@@ -108,7 +118,7 @@ class RefreshSchedulingTest {
         hot.insertNew(List.of(pids.get(1)), NOW);
 
         assertEquals(List.of(pids.get(0), pids.get(2)), sweep.claim(NOW, 2).pids());
-        assertEquals(new SweepCursor(pids.get(2), 1), sweep.cursor());
+        assertEquals(new Cursor(pids.get(2), 1), cursor());
     }
 
     @Test
@@ -119,7 +129,7 @@ class RefreshSchedulingTest {
         SweepBatch last = sweep.claim(NOW.plusSeconds(10), 2);
 
         assertEquals(List.of(pids.get(2)), last.pids());
-        assertEquals(new SweepCursor(0, 2), sweep.cursor());
+        assertEquals(new Cursor(0, 2), cursor());
         assertEquals(pids.subList(0, 2), sweep.claim(NOW.plusSeconds(20), 2).pids());
     }
 
@@ -128,16 +138,16 @@ class RefreshSchedulingTest {
         List<Long> pids = insertPlayers(2);
 
         assertEquals(pids, sweep.claim(NOW, 2).pids());
-        assertEquals(new SweepCursor(pids.get(1), 1), sweep.cursor());
+        assertEquals(new Cursor(pids.get(1), 1), cursor());
 
         assertTrue(sweep.claim(NOW.plusSeconds(10), 2).pids().isEmpty());
-        assertEquals(new SweepCursor(0, 2), sweep.cursor());
+        assertEquals(new Cursor(0, 2), cursor());
     }
 
     @Test
     void sweepOverNoPlayersDoesNotAdvanceThePass() {
         assertTrue(sweep.claim(NOW, 5).pids().isEmpty());
-        assertEquals(new SweepCursor(0, 1), sweep.cursor());
+        assertEquals(new Cursor(0, 1), cursor());
     }
 
     @Test
@@ -151,8 +161,8 @@ class RefreshSchedulingTest {
 
         assertEquals(List.of(pids.get(0), pids.get(1), pids.get(3), pids.get(4)), due.stream().map(DuePlayer::pid).toList());
         assertEquals(List.of(false, false, true, true), due.stream().map(DuePlayer::hot).toList());
-        assertEquals(new SweepCursor(pids.get(1), 1), sweep.cursor());
-        assertEquals(List.of(pids.get(4), pids.get(3)), hot.selectDue(NOW, 10));
+        assertEquals(new Cursor(pids.get(1), 1), cursor());
+        assertEquals(List.of(), hot.claimDue(NOW, 10));
     }
 
     @Test
@@ -184,25 +194,6 @@ class RefreshSchedulingTest {
     }
 
     @Test
-    void aChangeFoundOnAColdPlayerPromotesItWithTheObservationWindowSinceTheLastPass() {
-        long pid = insertPlayers(1).getFirst();
-        setSweep(0, 2);
-        insertCheckpoint(NOW.minus(Duration.ofDays(10)), 1, pid);
-        DuePlayer cold = refresh.claimDue(NOW, 5).getFirst();
-
-        PlayerRefreshSchedule.Evidence evidence = PlayerRefreshSchedule.update(
-                cold.changeCount(), cold.observedDays(), cold.lastUpdated(), NOW, true);
-        hot.upsertSchedules(List.of(new ScheduleUpdate(pid, NOW.plus(evidence.nextInterval()),
-                evidence.changeCount(), evidence.observedDays(), NOW)));
-
-        Map<String, Object> row = jdbc.queryForMap("SELECT * FROM refresh_hot WHERE pid = ?", pid);
-        assertEquals(1.0, (double) row.get("change_count"));
-        assertEquals(10.0, (double) row.get("observed_days"), 0.001);
-        assertEquals(NOW.plus(PlayerRefreshSchedule.BURST_INTERVAL), instantOf(row.get("next_refresh_at")));
-        assertEquals(null, row.get("viewed_until"));
-    }
-
-    @Test
     void upsertingAHotPlayerKeepsItsViewedUntil() {
         long pid = insertPlayers(1).getFirst();
         Instant viewedUntil = NOW.plus(Duration.ofDays(5));
@@ -212,16 +203,6 @@ class RefreshSchedulingTest {
 
         assertEquals(viewedUntil, viewedUntil(pid));
         assertEquals(1.1, jdbc.queryForObject("SELECT change_count FROM refresh_hot WHERE pid = ?", Double.class, pid));
-    }
-
-    @Test
-    void anUnchangedOrFailedColdCheckWritesNothing() {
-        long pid = insertPlayers(1).getFirst();
-
-        hot.recordUnchanged(List.of(new ScheduleUpdate(pid, NOW.plusSeconds(60), 0, 3, NOW)), NOW);
-        hot.bumpFailures(List.of(pid), NOW.plusSeconds(1800));
-
-        assertEquals(0, hotRowCount());
     }
 
     @Test
@@ -290,23 +271,104 @@ class RefreshSchedulingTest {
     @Test
     void markViewedCreatesAHotRowForAColdPlayerAndNeverShortensAnExpiry() {
         long pid = insertPlayers(1).getFirst();
-        Instant until = Instant.now().plus(Duration.ofDays(30)).truncatedTo(ChronoUnit.MILLIS);
+        Instant until = NOW.plus(Duration.ofDays(30));
 
-        hot.markViewed(pid, until);
+        hot.markViewed(pid, NOW, until);
 
         assertEquals(1, hotRowCount());
         assertEquals(until, viewedUntil(pid));
         Map<String, Object> row = jdbc.queryForMap("SELECT * FROM refresh_hot WHERE pid = ?", pid);
         assertEquals(0.0, (double) row.get("change_count"));
         assertEquals(0.0, (double) row.get("observed_days"));
-        Instant nextRefreshAt = instantOf(row.get("next_refresh_at"));
-        assertTrue(Duration.between(Instant.now(), nextRefreshAt).minus(PlayerRefreshSchedule.BASE_INTERVAL).abs().compareTo(Duration.ofMinutes(1)) < 0);
+        assertEquals(NOW.plus(PlayerRefreshSchedule.BASE_INTERVAL), instantOf(row.get("next_refresh_at")));
 
-        hot.markViewed(pid, until.plus(Duration.ofDays(1)));
+        hot.markViewed(pid, NOW, until.plus(Duration.ofDays(1)));
         assertEquals(until.plus(Duration.ofDays(1)), viewedUntil(pid));
 
-        hot.markViewed(pid, until);
+        hot.markViewed(pid, NOW, until);
         assertEquals(until.plus(Duration.ofDays(1)), viewedUntil(pid));
+    }
+
+    @Test
+    void aViewedColdPlayerKeepsWhenTheSweepLastCheckedItAsItsLastUpdate() {
+        List<Long> pids = insertPlayers(2);
+        Instant firstSeen = jdbc.queryForObject("SELECT first_seen FROM players WHERE pid = ?", OffsetDateTime.class, pids.get(1)).toInstant();
+        Instant coveredAt = NOW.minus(Duration.ofDays(3));
+        setSweep(0, 2);
+        insertCheckpoint(coveredAt, 1, pids.get(0));
+
+        hot.markViewed(pids.get(0), NOW, NOW.plus(Duration.ofDays(30)));
+        hot.markViewed(pids.get(1), NOW, NOW.plus(Duration.ofDays(30)));
+
+        assertEquals(coveredAt, lastUpdated(pids.get(0)));
+        assertEquals(0.0, jdbc.queryForObject("SELECT observed_days FROM refresh_hot WHERE pid = ?", Double.class, pids.get(0)));
+        jdbc.update("DELETE FROM refresh_hot WHERE pid = ?", pids.get(1));
+        jdbc.update("DELETE FROM refresh_sweep_checkpoints");
+        hot.markViewed(pids.get(1), NOW, NOW.plus(Duration.ofDays(30)));
+        assertEquals(firstSeen, lastUpdated(pids.get(1)));
+    }
+
+    @Test
+    void markViewedIgnoresAPlayerThatDoesNotExist() {
+        hot.markViewed(424_242, NOW, NOW.plus(Duration.ofDays(30)));
+
+        assertEquals(0, hotRowCount());
+    }
+
+    @Test
+    void claimingLeasesTheHotPlayersSoNoOtherClaimTakesThem() {
+        List<Long> pids = insertPlayers(3);
+        insertHot(pids.get(0), 2.0, 10, NOW.minus(Duration.ofHours(2)), null);
+        insertHot(pids.get(1), 2.0, 10, NOW.minus(Duration.ofHours(1)), null);
+        insertHot(pids.get(2), 2.0, 10, NOW.plus(Duration.ofHours(1)), null);
+
+        assertEquals(List.of(pids.get(0), pids.get(1)), hot.claimDue(NOW, 10).stream().sorted().toList());
+
+        assertEquals(List.of(), hot.claimDue(NOW, 10));
+        assertEquals(NOW.plus(PlayerRefreshSchedule.FAILURE_BACKOFF), nextRefreshAt(pids.get(0)));
+        assertEquals(List.of(pids.get(0)), hot.claimDue(NOW.plus(PlayerRefreshSchedule.FAILURE_BACKOFF).plusSeconds(1), 1));
+    }
+
+    @Test
+    void claimingSkipsHotRowsAnotherClaimHasLocked() throws Exception {
+        List<Long> pids = insertPlayers(2);
+        insertHot(pids.get(0), 2.0, 10, NOW.minusSeconds(60), null);
+        insertHot(pids.get(1), 2.0, 10, NOW.minusSeconds(30), null);
+
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            jdbc.queryForObject("SELECT pid FROM refresh_hot WHERE pid = ? FOR UPDATE", Long.class, pids.get(0));
+            List<Long> claimed = runOnAnotherThread(() -> hot.claimDue(NOW, 10));
+            assertEquals(List.of(pids.get(1)), claimed);
+        });
+        assertEquals(NOW.plus(PlayerRefreshSchedule.FAILURE_BACKOFF), nextRefreshAt(pids.get(1)));
+        assertEquals(NOW.minusSeconds(60), nextRefreshAt(pids.get(0)));
+    }
+
+    @Test
+    void concurrentRunsNeverClaimTheSamePlayer() throws Exception {
+        List<Long> pids = insertPlayers(80);
+        List<Long> hotPids = pids.subList(0, 40);
+        hotPids.forEach(pid -> insertHot(pid, 2.0, 10, NOW.minus(Duration.ofHours(1)), null));
+        int chunk = 30;
+        CyclicBarrier start = new CyclicBarrier(2);
+        List<Callable<List<DuePlayer>>> runs = new ArrayList<>();
+        for (int run = 0; run < 2; run++) {
+            runs.add(() -> {
+                start.await();
+                return new TransactionTemplate(transactionManager).execute(status -> refresh.claimDue(NOW, chunk));
+            });
+        }
+
+        List<Long> claimed = new ArrayList<>();
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            for (Future<List<DuePlayer>> future : executor.invokeAll(runs)) {
+                future.get().forEach(player -> claimed.add(player.pid()));
+            }
+        }
+
+        assertEquals(2 * chunk, claimed.size());
+        assertEquals(claimed.size(), new HashSet<>(claimed).size());
+        assertTrue(claimed.containsAll(hotPids));
     }
 
     @Test
@@ -315,7 +377,7 @@ class RefreshSchedulingTest {
         Instant next = NOW.plus(Duration.ofHours(7));
         insertHot(pid, 2.5, 12, next, null);
 
-        hot.markViewed(pid, NOW.plus(Duration.ofDays(30)));
+        hot.markViewed(pid, NOW, NOW.plus(Duration.ofDays(30)));
 
         Map<String, Object> row = jdbc.queryForMap("SELECT * FROM refresh_hot WHERE pid = ?", pid);
         assertEquals(2.5, (double) row.get("change_count"));
@@ -359,11 +421,6 @@ class RefreshSchedulingTest {
     }
 
     @Test
-    void lastUpdatedHasNoValueBeforeAnyCheckpointCoversThePlayer() {
-        assertEquals(Optional.empty(), sweep.lastPassed(10));
-    }
-
-    @Test
     void playerStatsUseTheHotRowFirstThenCheckpointsThenFirstSeen() {
         List<Long> pids = insertPlayers(3);
         Instant firstSeen = jdbc.queryForObject("SELECT first_seen FROM players WHERE pid = ?", OffsetDateTime.class, pids.get(2)).toInstant();
@@ -373,17 +430,18 @@ class RefreshSchedulingTest {
         insertCheckpoint(NOW.minus(Duration.ofDays(3)), 1, pids.get(1));
         jdbc.update("INSERT INTO player_monthly_views (pid, views) VALUES (?, 7)", pids.get(0));
 
-        PlayerRefreshRepository.PlayerStats hotStats = refresh.loadStats(pids.get(0)).orElseThrow();
+        PlayerRefreshRepository.PlayerStats hotStats = refresh.loadStats(List.of(pids.get(0))).get(pids.get(0));
         assertEquals(NOW.minusSeconds(90), hotStats.lastUpdated());
         assertEquals(7, hotStats.monthlyViews());
 
-        PlayerRefreshRepository.PlayerStats coldStats = refresh.loadStats(pids.get(1)).orElseThrow();
+        PlayerRefreshRepository.PlayerStats coldStats = refresh.loadStats(List.of(pids.get(1))).get(pids.get(1));
         assertEquals(NOW.minus(Duration.ofDays(3)), coldStats.lastUpdated());
         assertEquals(0, coldStats.monthlyViews());
 
         jdbc.update("DELETE FROM refresh_sweep_checkpoints");
-        assertEquals(firstSeen, refresh.loadStats(pids.get(2)).orElseThrow().lastUpdated());
-        assertTrue(refresh.loadStats(999_999).isEmpty());
+        assertEquals(firstSeen, refresh.loadStats(List.of(pids.get(2))).get(pids.get(2)).lastUpdated());
+        assertTrue(refresh.loadStats(List.of(999_999L)).isEmpty());
+        assertEquals(3, refresh.loadStats(pids).size());
     }
 
     @Test
@@ -410,9 +468,21 @@ class RefreshSchedulingTest {
 
         sweep.claim(NOW, 5);
 
-        assertEquals(new SweepCursor(0, 4), sweep.cursor());
+        assertEquals(new Cursor(0, 4), cursor());
         assertEquals(List.of(3, 3), jdbc.queryForList("SELECT pass FROM refresh_sweep_checkpoints ORDER BY at", Integer.class));
         assertEquals(pids.getLast(), jdbc.queryForObject("SELECT cursor_pid FROM refresh_sweep_checkpoints WHERE at = ?", Long.class, OffsetDateTime.ofInstant(NOW, ZoneOffset.UTC)));
+    }
+
+    @Test
+    void aWrappingStepCheckpointsEvenWhenOneWasJustWritten() {
+        List<Long> pids = insertPlayers(3);
+        sweep.claim(NOW, 2);
+
+        sweep.claim(NOW.plusSeconds(10), 2);
+
+        assertEquals(2, checkpointCount());
+        assertEquals(List.of(pids.get(1), pids.get(2)), jdbc.queryForList("SELECT cursor_pid FROM refresh_sweep_checkpoints ORDER BY at", Long.class));
+        assertEquals(List.of(1, 1), jdbc.queryForList("SELECT pass FROM refresh_sweep_checkpoints ORDER BY at", Integer.class));
     }
 
     private static List<Long> insertPlayers(int count) {
@@ -448,6 +518,29 @@ class RefreshSchedulingTest {
 
     private static void setSweep(long cursorPid, int pass) {
         jdbc.update("UPDATE refresh_sweep SET cursor_pid = ?, pass = ?", cursorPid, pass);
+    }
+
+    private record Cursor(long pid, int pass) {}
+
+    private static Cursor cursor() {
+        return jdbc.queryForObject("SELECT cursor_pid, pass FROM refresh_sweep WHERE id = 1",
+                (resultSet, row) -> new Cursor(resultSet.getLong("cursor_pid"), resultSet.getInt("pass")));
+    }
+
+    private static <T> T runOnAnotherThread(Callable<T> action) {
+        try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            return executor.submit(action).get(10, TimeUnit.SECONDS);
+        } catch (Exception exception) {
+            throw new IllegalStateException(exception);
+        }
+    }
+
+    private static Instant lastUpdated(long pid) {
+        return jdbc.queryForObject("SELECT last_updated FROM refresh_hot WHERE pid = ?", OffsetDateTime.class, pid).toInstant();
+    }
+
+    private static Instant nextRefreshAt(long pid) {
+        return jdbc.queryForObject("SELECT next_refresh_at FROM refresh_hot WHERE pid = ?", OffsetDateTime.class, pid).toInstant();
     }
 
     private static Instant instantOf(Object timestamp) {

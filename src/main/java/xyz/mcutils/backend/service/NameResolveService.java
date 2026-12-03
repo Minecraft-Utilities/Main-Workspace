@@ -82,11 +82,11 @@ public class NameResolveService {
     private boolean awaitSucceeded(Future<Boolean> future) {
         try {
             return future.get();
-        } catch (InterruptedException e) {
+        } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
             return false;
-        } catch (Exception e) {
-            log.warn("Name sweep chunk failed: {}", e.getCause() == null ? e.toString() : e.getCause().toString());
+        } catch (Exception exception) {
+            log.warn("Name sweep chunk failed: {}", exception.getCause() == null ? exception.toString() : exception.getCause().toString());
             return false;
         }
     }
@@ -113,7 +113,7 @@ public class NameResolveService {
             record(source, length, NameSweepChecksMetric.Outcome.NEW_PLAYER, enqueued);
             record(source, length, NameSweepChecksMetric.Outcome.ALREADY_QUEUED, newPlayers.size() - enqueued);
             return true;
-        } catch (RateLimitException e) {
+        } catch (RateLimitException exception) {
             rateLimiter.slowDown();
             return false;
         }

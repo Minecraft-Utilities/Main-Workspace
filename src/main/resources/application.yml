@@ -1,6 +1,7 @@
 server:
   address: 0.0.0.0
   port: 80
+  forward-headers-strategy: native
   servlet:
     context-path: /
   # Bound request concurrency: virtual threads remove the need for a request thread-pool
@@ -8,6 +9,11 @@ server:
   tomcat:
     max-connections: 1024
     accept-count: 200
+    # Traffic arrives through Cloudflare and then the internal reverse proxy. X-Forwarded-For would resolve to a
+    # Cloudflare edge address, which is public and so untrusted, so the client address comes from CF-Connecting-IP.
+    # Tomcat only honours the header when the direct peer is in its internal-proxy ranges.
+    remoteip:
+      remote-ip-header: CF-Connecting-IP
   # Compress JSON/text responses (images are already compressed; excluded via mime-types).
   compression:
     enabled: true
@@ -107,9 +113,16 @@ mc-utils:
     password: "mcutils"
     connect-timeout-ms: 2500
     socket-timeout-ms: 10000
+    long-query-timeout-ms: 120000
+    max-connections: 50
 
   event-relay:
     batch-size: 50000
+
+  # Ids per reconciliation chunk, and how long a step waits for the relay to release its lock.
+  event-reconcile:
+    chunk-size: 100000
+    lock-wait-ms: 60000
 
   # Redis - This is used for caching
   redis:
@@ -183,8 +196,8 @@ mc-utils:
   # Player monthly views
   turnstile-key: set_me
   player-views:
+    # Secret key of the HMAC that hashes viewer IPs. The application refuses to start while it is unset or set_me.
     ip-salt: set_me
-    auth-token: set_me
 
   webhooks:
     new_cape_discovered: webhook_url_here

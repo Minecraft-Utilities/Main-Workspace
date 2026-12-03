@@ -26,9 +26,12 @@ public class ClickHouseConfig {
                 .setDefaultDatabase(properties.database())
                 .setConnectTimeout(properties.connectTimeoutMs())
                 .setSocketTimeout(properties.socketTimeoutMs())
+                .setMaxConnections(properties.maxConnections())
+                .compressServerResponse(true)
+                .useHttpCompression(true)
                 .build();
         try {
-            new ClickHouseMigrator(client, dataSource, "classpath:db/clickhouse/V*.sql").migrate();
+            new ClickHouseMigrator(client, dataSource, "classpath:db/clickhouse/V*.sql", properties.longQueryTimeoutMs()).migrate();
         } catch (RuntimeException exception) {
             client.close();
             throw exception;

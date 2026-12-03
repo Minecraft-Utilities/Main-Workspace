@@ -11,6 +11,7 @@ import xyz.mcutils.backend.common.CoalescingLoader;
 import xyz.mcutils.backend.common.EnumUtils;
 import xyz.mcutils.backend.common.ImageUtils;
 import xyz.mcutils.backend.common.redis.RedisBlobCache;
+import xyz.mcutils.backend.config.CacheProperties;
 import xyz.mcutils.backend.common.redis.ServerCacheKeys;
 import xyz.mcutils.backend.common.renderer.impl.server.ServerPreviewRenderer;
 import xyz.mcutils.backend.exception.impl.BadRequestException;
@@ -48,6 +49,8 @@ public class ServerService {
     private final ServerRegistryService serverRegistryService;
     private final MinecraftServerCacheRepository serverCacheRepository;
     private final RedisBlobCache previewCache;
+    private final ServerPreviewRenderer previewRenderer;
+    private final CacheProperties cacheProperties;
     private final CoalescingLoader<String, CachedMinecraftServer> serverLoader = new CoalescingLoader<>(Main.EXECUTOR);
     private final CoalescingLoader<String, byte[]> previewLoader = new CoalescingLoader<>(Main.EXECUTOR);
     @Value("${mc-utils.cache.servers.enabled}")
@@ -68,13 +71,15 @@ public class ServerService {
     private List<String> blacklistedSubnetCidrs;
     private List<Subnet> blacklistedSubnets;
 
-    public ServerService(MojangService mojangService, MaxMindService maxMindService, DNSService dnsService, ServerRegistryService serverRegistryService, MinecraftServerCacheRepository serverCacheRepository, RedisBlobCache previewCache) {
+    public ServerService(MojangService mojangService, MaxMindService maxMindService, DNSService dnsService, ServerRegistryService serverRegistryService, MinecraftServerCacheRepository serverCacheRepository, RedisBlobCache previewCache, ServerPreviewRenderer previewRenderer, CacheProperties cacheProperties) {
         this.mojangService = mojangService;
         this.maxMindService = maxMindService;
         this.dnsService = dnsService;
         this.serverRegistryService = serverRegistryService;
         this.serverCacheRepository = serverCacheRepository;
         this.previewCache = previewCache;
+        this.previewRenderer = previewRenderer;
+        this.cacheProperties = cacheProperties;
     }
 
     @PostConstruct
@@ -105,7 +110,7 @@ public class ServerService {
             hostname = parts[0];
             try {
                 port = Integer.parseInt(parts[1]);
-            } catch (NumberFormatException e) {
+            } catch (NumberFormatException exception) {
                 log.debug("Invalid port: {} for server {}", parts[1], hostname);
                 throw new BadRequestException("Invalid port: '%s'".formatted(parts[1]));
             }
@@ -118,7 +123,7 @@ public class ServerService {
         log.debug("Getting server: {}:{}", hostname, port);
 
         long cacheStart = System.currentTimeMillis();
-        if (cacheEnabled) {
+        if (this.cacheProperties.allows(this.cacheEnabled)) {
             Optional<CachedMinecraftServer> cached = serverCacheRepository.find(platform, hostname, port);
             if (cached.isPresent()) {
                 CachedMinecraftServer server = cached.get();
@@ -179,7 +184,7 @@ public class ServerService {
             ((JavaMinecraftServer) cachedServer.getServer()).setMojangBlocked(mojangService.isServerBlocked(hostname));
         }
 
-        if (cacheEnabled) {
+        if (this.cacheProperties.allows(this.cacheEnabled)) {
             CompletableFuture.runAsync(() -> this.serverCacheRepository.save(platform, requestedHostname, requestedPort, cachedServer.getServer()), Main.EXECUTOR).exceptionally(ex -> {
                 log.warn("Save failed for server {}: {}", requestedHostname, ex.getMessage());
                 return null;
@@ -234,6 +239,18 @@ public class ServerService {
     }
 
     /**
+     * Computes the ETag of a server's preview without rendering it, so a conditional request can be
+     * answered before any image work is done.
+     *
+     * @param server the server the preview shows
+     * @param size   the requested size of the preview
+     * @return the ETag, which changes whenever the rendered preview would
+     */
+    public String getServerPreviewEtag(MinecraftServer server, int size) {
+        return this.previewRenderer.etag(server, faviconBase64(server), size);
+    }
+
+    /**
      * Gets the server list preview image.
      *
      * @param cachedServer the server to get the preview of
@@ -262,7 +279,7 @@ public class ServerService {
      */
     private byte[] getCanonicalPreview(String key, MinecraftServer server) {
         long cacheStart = System.currentTimeMillis();
-        if (previewCacheEnabled) {
+        if (this.cacheProperties.allows(this.previewCacheEnabled)) {
             Optional<byte[]> cached = previewCache.get(key);
             if (cached.isPresent()) {
                 log.debug("Got server preview {}:{} from cache in {}ms", server.getHostname(), server.getPort(), System.currentTimeMillis() - cacheStart);
@@ -273,11 +290,11 @@ public class ServerService {
         // Rendering is CPU-bound, so a burst of requests for one preview must share a single render.
         return previewLoader.get(key, () -> {
             long renderStart = System.currentTimeMillis();
-            byte[] preview = ImageUtils.imageToBytes(ServerPreviewRenderer.INSTANCE.renderCanonical(server));
+            byte[] preview = ImageUtils.imageToBytes(this.previewRenderer.renderCanonical(server));
             log.debug("Took {}ms to render preview for server: {}:{}", System.currentTimeMillis() - renderStart, server.getHostname(), server.getPort());
 
             // don't save to cache in development
-            if (previewCacheEnabled) {
+            if (this.cacheProperties.allows(this.previewCacheEnabled)) {
                 CompletableFuture.runAsync(() -> previewCache.set(key, preview, PREVIEW_TTL), Main.EXECUTOR).exceptionally(ex -> {
                     log.warn("Save failed for server preview {}: {}", key, ex.getMessage());
                     return null;
@@ -296,7 +313,7 @@ public class ServerService {
         InetAddress address;
         try {
             address = InetAddresses.forString(ip);
-        } catch (Exception e) {
+        } catch (Exception exception) {
             throw new BadRequestException("Invalid IP address");
         }
 
@@ -321,14 +338,14 @@ public class ServerService {
             byte[] network;
             try {
                 network = InetAddresses.forString(trimmed.substring(0, slash)).getAddress();
-            } catch (IllegalArgumentException e) {
-                throw new IllegalStateException("Invalid blacklisted subnet: '%s'".formatted(trimmed), e);
+            } catch (IllegalArgumentException exception) {
+                throw new IllegalStateException("Invalid blacklisted subnet: '%s'".formatted(trimmed), exception);
             }
             int prefixLength;
             try {
                 prefixLength = Integer.parseInt(trimmed.substring(slash + 1));
-            } catch (NumberFormatException e) {
-                throw new IllegalStateException("Invalid blacklisted subnet: '%s'".formatted(trimmed), e);
+            } catch (NumberFormatException exception) {
+                throw new IllegalStateException("Invalid blacklisted subnet: '%s'".formatted(trimmed), exception);
             }
             if (prefixLength < 0 || prefixLength > network.length * 8) {
                 throw new IllegalStateException("Invalid blacklisted subnet prefix: '%s'".formatted(trimmed));

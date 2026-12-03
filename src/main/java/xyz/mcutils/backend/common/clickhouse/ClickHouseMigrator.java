@@ -1,7 +1,9 @@
 package xyz.mcutils.backend.common.clickhouse;
 
 import com.clickhouse.client.api.Client;
+import com.clickhouse.client.api.command.CommandSettings;
 import com.clickhouse.client.api.query.GenericRecord;
+import com.clickhouse.client.api.query.QuerySettings;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
@@ -14,16 +16,14 @@ import java.security.NoSuchAlgorithmException;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -45,21 +45,24 @@ import java.util.regex.Pattern;
 @Slf4j
 public class ClickHouseMigrator {
     private static final long ADVISORY_LOCK_KEY = 0x6D635574696C434CL;
-    private static final long STATEMENT_TIMEOUT_SECONDS = 120;
     private static final Pattern FILE_NAME = Pattern.compile("V(\\d+)__([A-Za-z0-9_]+)\\.sql");
 
     private final Client client;
     private final DataSource lockDataSource;
     private final String locationPattern;
+    private final long statementTimeoutMillis;
 
     /**
      * @param lockDataSource Postgres data source used only to hold the advisory lock
      * @param locationPattern Spring resource pattern matching the migration files
+     * @param statementTimeoutMillis network timeout of every statement, which a long DDL such as
+     *                              {@code MATERIALIZE} can legitimately need most of
      */
-    public ClickHouseMigrator(Client client, DataSource lockDataSource, String locationPattern) {
+    public ClickHouseMigrator(Client client, DataSource lockDataSource, String locationPattern, long statementTimeoutMillis) {
         this.client = client;
         this.lockDataSource = lockDataSource;
         this.locationPattern = locationPattern;
+        this.statementTimeoutMillis = statementTimeoutMillis;
     }
 
     /**
@@ -116,8 +119,9 @@ public class ClickHouseMigrator {
                     throw new IllegalStateException("ClickHouse migration " + file.name() + " failed on: " + statement, exception);
                 }
             }
-            execute("INSERT INTO schema_migrations (version, description, checksum, applied_at) VALUES ("
-                    + file.version() + ", " + quote(file.description()) + ", " + quote(file.checksum()) + ", now64(3, 'UTC'))");
+            execute("INSERT INTO schema_migrations (version, description, checksum, applied_at) "
+                            + "VALUES ({version:UInt32}, {description:String}, {checksum:String}, now64(3, 'UTC'))",
+                    Map.of("version", file.version(), "description", file.description(), "checksum", file.checksum()));
             log.info("Applied ClickHouse migration {}", file.name());
         }
     }
@@ -158,7 +162,7 @@ public class ClickHouseMigrator {
 
     private Map<Long, String> loadAppliedChecksums() {
         Map<Long, String> checksums = new HashMap<>();
-        for (GenericRecord row : this.client.queryAll("SELECT version, checksum FROM schema_migrations")) {
+        for (GenericRecord row : this.client.queryAll("SELECT version, checksum FROM schema_migrations", querySettings())) {
             checksums.put(row.getLong("version"), row.getString("checksum"));
         }
         return checksums;
@@ -188,18 +192,26 @@ public class ClickHouseMigrator {
     }
 
     private void execute(String statement) {
-        await(this.client.execute(statement));
+        execute(statement, Map.of());
     }
 
-    private static <T> void await(CompletableFuture<T> future) {
+    private void execute(String statement, Map<String, Object> parameters) {
+        CommandSettings settings = new CommandSettings();
+        settings.setNetworkTimeout(this.statementTimeoutMillis, ChronoUnit.MILLIS);
         try {
-            future.get(STATEMENT_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            this.client.execute(statement, parameters, settings).get();
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("Interrupted while running a ClickHouse statement", exception);
-        } catch (ExecutionException | TimeoutException exception) {
+        } catch (ExecutionException exception) {
             throw new IllegalStateException("ClickHouse statement failed", exception);
         }
+    }
+
+    private QuerySettings querySettings() {
+        QuerySettings settings = new QuerySettings();
+        settings.setNetworkTimeout(this.statementTimeoutMillis, ChronoUnit.MILLIS);
+        return settings;
     }
 
     private static void lock(Connection connection) throws SQLException {
@@ -214,10 +226,6 @@ public class ClickHouseMigrator {
             statement.setLong(1, ADVISORY_LOCK_KEY);
             statement.execute();
         }
-    }
-
-    private static String quote(String value) {
-        return "'" + value.replace("\\", "\\\\").replace("'", "\\'") + "'";
     }
 
     private static String sha256(byte[] bytes) {

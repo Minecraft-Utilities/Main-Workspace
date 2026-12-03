@@ -51,7 +51,6 @@ import xyz.mcutils.backend.exception.impl.BadRequestException;
 import xyz.mcutils.backend.leaderboard.Leaderboard;
 import xyz.mcutils.backend.leaderboard.impl.player.PlayerListEntry;
 import xyz.mcutils.backend.leaderboard.impl.player.submitteduuids.SubmittedUuidsLeaderboard;
-import java.util.function.Function;
 import xyz.mcutils.backend.repository.postgres.PlayerRepository;
 import xyz.mcutils.backend.repository.postgres.PlayerSubmissionRepository;
 import xyz.mcutils.backend.repository.postgres.PreviousUsernameCheckRepository;
@@ -61,6 +60,7 @@ import xyz.mcutils.backend.websocket.impl.NameChangeWebSocket;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
+import java.util.function.Function;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Semaphore;
@@ -70,7 +70,6 @@ import java.util.stream.Stream;
 @Service
 @Slf4j
 public class PlayerService {
-    static final Duration PLAYER_UPDATE_INTERVAL = PlayerRefreshSchedule.BASE_INTERVAL;
     private static final int MAX_PLAYER_SEARCH_RESULTS = 5;
     private static final int PLAYERS_PER_PAGE = 20;
     private static final int MAX_PAGES = 50;
@@ -176,7 +175,7 @@ public class PlayerService {
                             return;
                         }
                         this.self.updatePlayer(playerRow, refreshState, token);
-                    } catch (Exception e) {
+                    } catch (Exception exception) {
                         this.bumpRefreshFailure(playerRow.getPid());
                     } finally {
                         this.refreshesInFlight.remove(playerRow.getUuid());
@@ -185,22 +184,6 @@ public class PlayerService {
             }
             return playerRow;
         });
-    }
-
-    /**
-     * Cache-only player lookup: returns the already-known player row for a username or a
-     * UUID, without any Mojang call and without creating the player. The
-     * players table is only ever populated from Mojang-verified profiles, so a match here
-     * proves the identity without spending a Mojang lookup. Same single-argument query
-     * contract as {@link #getPlayer} (which remains the compatibility entry point); this is
-     * its read-only twin.
-     */
-    @Transactional(readOnly = true)
-    public Optional<PlayerRow> getCachedPlayer(String query) {
-        if (!UUIDUtils.isUuid(query)) {
-            return this.playerRepository.findByUsernameIgnoreCase(query);
-        }
-        return this.playerRepository.findByUuid(UUIDUtils.parseUuid(query));
     }
 
     /**
@@ -228,9 +211,9 @@ public class PlayerService {
 
     @Transactional
     public void createPlayers(List<MojangProfileToken> tokens) {
-        Set<String> skinTextureIds = tokens.stream().map(t -> t.getSkinAndCape().left().getTextureId()).collect(Collectors.toSet());
+        Set<String> skinTextureIds = tokens.stream().map(token -> token.getSkinAndCape().left().getTextureId()).collect(Collectors.toSet());
         Set<String> capeTextureIds = tokens.stream()
-                .map(t -> t.getSkinAndCape().right())
+                .map(token -> token.getSkinAndCape().right())
                 .filter(Objects::nonNull)
                 .map(CapeTextureToken::getTextureId)
                 .collect(Collectors.toSet());
@@ -240,37 +223,37 @@ public class PlayerService {
 
         // Only textures the bulk lookup did not find need a create, which is the rare case.
         Map<String, CompletableFuture<SkinRow>> skinFutures = tokens.stream()
-                .map(t -> t.getSkinAndCape().left())
-                .filter(t -> !skinsByTextureId.containsKey(t.getTextureId()))
+                .map(token -> token.getSkinAndCape().left())
+                .filter(skinToken -> !skinsByTextureId.containsKey(skinToken.getTextureId()))
                 .collect(Collectors.toMap(
                         SkinTextureToken::getTextureId,
-                        t -> CompletableFuture.supplyAsync(() ->
-                                this.skinService.getOrCreateSkinCached(t),
+                        skinToken -> CompletableFuture.supplyAsync(() ->
+                                this.skinService.getOrCreateSkinCached(skinToken),
                                 Main.EXECUTOR),
-                        (a, b) -> a));
+                        (first, second) -> first));
 
         Map<String, CompletableFuture<CapeRow>> capeFutures = tokens.stream()
-                .map(t -> t.getSkinAndCape().right())
-                .filter(t -> t != null && !capesByTextureId.containsKey(t.getTextureId()))
+                .map(token -> token.getSkinAndCape().right())
+                .filter(capeToken -> capeToken != null && !capesByTextureId.containsKey(capeToken.getTextureId()))
                 .collect(Collectors.toMap(
                         CapeTextureToken::getTextureId,
-                        t -> CompletableFuture.supplyAsync(() ->
-                                this.capeService.getOrCreateCapeCached(t),
+                        capeToken -> CompletableFuture.supplyAsync(() ->
+                                this.capeService.getOrCreateCapeCached(capeToken),
                                 Main.EXECUTOR),
-                        (a, b) -> a));
+                        (first, second) -> first));
 
         CompletableFuture.allOf(Stream.concat(skinFutures.values().stream(), capeFutures.values().stream())
                 .toArray(CompletableFuture[]::new)).join();
         skinFutures.forEach((textureId, future) -> skinsByTextureId.put(textureId, future.join()));
         capeFutures.forEach((textureId, future) -> capesByTextureId.put(textureId, future.join()));
 
-        List<UUID> ids = tokens.stream().map(t -> UUIDUtils.parseUuid(t.getId())).toList();
+        List<UUID> ids = tokens.stream().map(token -> UUIDUtils.parseUuid(token.getId())).toList();
         Set<UUID> existingIds = this.playerRepository.findExistingUuids(ids);
 
         List<PlayerRow> playerRows = new ArrayList<>();
 
         Instant now = Instant.now();
-        List<MojangProfileToken> byId = tokens.stream().sorted(Comparator.comparing(t -> UUIDUtils.parseUuid(t.getId()).toString())).toList();
+        List<MojangProfileToken> byId = tokens.stream().sorted(Comparator.comparing(token -> UUIDUtils.parseUuid(token.getId()).toString())).toList();
         for (MojangProfileToken token : byId) {
             UUID id = UUIDUtils.parseUuid(token.getId());
             if (existingIds.contains(id)) {
@@ -323,14 +306,14 @@ public class PlayerService {
             }
             broadcastUsernameChange(usernameChange);
             return true;
-        } catch (InterruptedException e) {
+        } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
             log.warn("Interrupted while refreshing player {}", playerId);
             this.bumpRefreshFailure(duePlayer.pid());
             return false;
-        } catch (Exception e) {
-            log.warn("Failed to refresh player {}: {}", playerId, e.toString());
-            log.debug("Failed to refresh player {}", playerId, e);
+        } catch (Exception exception) {
+            log.warn("Failed to refresh player {}: {}", playerId, exception.toString());
+            log.debug("Failed to refresh player {}", playerId, exception);
             this.bumpRefreshFailure(duePlayer.pid());
             return false;
         }
@@ -364,12 +347,6 @@ public class PlayerService {
         List<ScheduleUpdate> unchanged = new ArrayList<>(1);
         this.persistPlayerRefresh(new PlayerUpdate(player, token), unchanged);
         this.persistUnchangedRefreshes(unchanged);
-    }
-
-    @Transactional(readOnly = true)
-    public PlayerRefreshRepository.PlayerStats getPlayerStats(long pid) {
-        return this.playerRefreshRepository.loadStats(pid)
-                .orElseThrow(() -> new IllegalStateException("Player %d does not exist".formatted(pid)));
     }
 
     private ScheduleUpdate scheduleRefresh(DuePlayer player, boolean hadChanges, Instant now) {
@@ -514,38 +491,38 @@ public class PlayerService {
     }
 
     /**
-     * Builds the full form of every player. Each player's histories are read separately, then the
-     * owner counts of every skin and cape on the response are fetched together.
+     * Builds the full form of every player. The histories of the whole list are read in one query per
+     * kind, then the owner counts of every skin and cape on the response are fetched together.
      */
     public List<FullPlayer> toFullPlayers(Collection<PlayerRow> players) {
-        record Histories(PlayerRow player, List<Change<Long>> skins, List<Change<Long>> capes, List<Change<String>> names) {}
-        List<Histories> histories = players.stream()
-                .map((player) -> new Histories(
-                        player,
-                        this.playerHistoryRepository.skinHistory(player.getPid()),
-                        this.playerHistoryRepository.capeHistory(player.getPid()),
-                        this.playerHistoryRepository.nameHistory(player.getPid())))
-                .toList();
+        List<Long> pids = players.stream().map(PlayerRow::getPid).toList();
+        Map<Long, List<Change<Long>>> skinChanges = this.playerHistoryRepository.skinHistories(pids);
+        Map<Long, List<Change<Long>>> capeChanges = this.playerHistoryRepository.capeHistories(pids);
+        Map<Long, List<Change<String>>> nameChanges = this.playerHistoryRepository.nameHistories(pids);
 
         Set<Long> skinIds = new HashSet<>();
         Set<Long> capeIds = new HashSet<>();
-        for (Histories entry : histories) {
-            skinIds.add(entry.player().getSkin().getId());
-            skinIds.addAll(cosmeticIds(entry.skins()));
-            if (entry.player().getCape() != null) {
-                capeIds.add(entry.player().getCape().getId());
+        for (PlayerRow player : players) {
+            skinIds.add(player.getSkin().getId());
+            skinIds.addAll(cosmeticIds(skinChanges.getOrDefault(player.getPid(), List.of())));
+            if (player.getCape() != null) {
+                capeIds.add(player.getCape().getId());
             }
-            capeIds.addAll(cosmeticIds(entry.capes()));
+            capeIds.addAll(cosmeticIds(capeChanges.getOrDefault(player.getPid(), List.of())));
         }
         PlayerOwnerCounts ownerTotals = ownerTotals(skinIds, capeIds);
+        Map<Long, PlayerRefreshRepository.PlayerStats> statsByPid = this.playerRefreshRepository.loadStats(pids);
+        Map<Long, Long> submittedUuidsByPid = this.playerSubmissionRepository.countFor(pids);
         Map<Long, SkinRow> skinRows = this.skinService.getSkinRows(skinIds);
         Map<Long, CapeRow> capeRows = this.capeService.getCapeRows(capeIds);
 
-        List<FullPlayer> fullPlayers = new ArrayList<>(histories.size());
-        for (Histories entry : histories) {
-            PlayerRow player = entry.player();
+        List<FullPlayer> fullPlayers = new ArrayList<>(players.size());
+        for (PlayerRow player : players) {
             CapeRow cape = player.getCape();
-            PlayerRefreshRepository.PlayerStats stats = getPlayerStats(player.getPid());
+            PlayerRefreshRepository.PlayerStats stats = statsByPid.get(player.getPid());
+            if (stats == null) {
+                throw new IllegalStateException("Player %d does not exist".formatted(player.getPid()));
+            }
             fullPlayers.add(FullPlayer.builder()
                     .uniqueId(player.getUuid())
                     .username(player.getUsername())
@@ -553,11 +530,11 @@ public class PlayerService {
                     .cape(cape != null ? VanillaCape.fromRowForPlayer(cape, player.getUuid(), ownerTotals.cape(cape.getId())) : null)
                     .firstSeen(player.getFirstSeen())
                     .legacyAccount(player.isLegacyAccount())
-                    .submittedUuids(getSubmittedUuids(player))
+                    .submittedUuids(submittedUuidsByPid.getOrDefault(player.getPid(), 0L))
                     .monthlyViews(stats.monthlyViews())
-                    .skinHistory(skinHistory(entry.skins(), skinRows, ownerTotals))
-                    .capeHistory(capeHistory(entry.capes(), capeRows, ownerTotals))
-                    .usernameHistory(usernameHistory(entry.names()))
+                    .skinHistory(skinHistory(skinChanges.getOrDefault(player.getPid(), List.of()), skinRows, ownerTotals))
+                    .capeHistory(capeHistory(capeChanges.getOrDefault(player.getPid(), List.of()), capeRows, ownerTotals))
+                    .usernameHistory(usernameHistory(nameChanges.getOrDefault(player.getPid(), List.of())))
                     .lastUpdated(stats.lastUpdated())
                     .build());
         }
@@ -686,10 +663,6 @@ public class PlayerService {
                 .toList();
     }
 
-    public long getSubmittedUuids(PlayerRow player) {
-        return this.playerSubmissionRepository.countFor(player.getPid());
-    }
-
     public Set<UUID> getExistingPlayerIds(List<UUID> ids) {
         return this.playerRepository.findExistingUuids(ids);
     }
@@ -699,12 +672,14 @@ public class PlayerService {
      */
     public void incrementSubmittedUuids(Map<UUID, Long> countsBySubmitter) {
         Map<UUID, Long> pids = this.playerIdRepository.findPidsByUuids(countsBySubmitter.keySet());
+        Map<Long, Long> countsByPid = new HashMap<>();
         countsBySubmitter.forEach((submitter, count) -> {
             Long pid = pids.get(submitter);
             if (pid != null) {
-                this.playerSubmissionRepository.increment(pid, count);
+                countsByPid.put(pid, count);
             }
         });
+        this.playerSubmissionRepository.incrementAll(countsByPid);
     }
 
     public void bumpRefreshFailure(long pid) {

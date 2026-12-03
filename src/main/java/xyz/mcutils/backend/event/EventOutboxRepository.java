@@ -20,6 +20,8 @@ import java.util.OptionalLong;
  */
 @Repository
 public class EventOutboxRepository {
+    static final int DEPTH_CAP = 1_000_000;
+
     private final JdbcTemplate jdbc;
     private final TransactionTemplate claimTransaction;
     private final JsonMapper jsonMapper;
@@ -60,10 +62,10 @@ public class EventOutboxRepository {
      * @return the batch number, or empty when there is nothing to relay
      */
     public OptionalLong claimBatch(int size) {
-        Long batch = this.claimTransaction.execute(status -> {
-            Long claimed = this.jdbc.queryForObject("SELECT min(batch) FROM event_outbox WHERE batch IS NOT NULL", Long.class);
-            if (claimed != null) {
-                return claimed;
+        Long batch = this.claimTransaction.execute((status) -> {
+            OptionalLong claimed = claimedBatch();
+            if (claimed.isPresent()) {
+                return claimed.getAsLong();
             }
             Long next = this.jdbc.queryForObject("SELECT nextval('event_relay_batch_seq')", Long.class);
             int updated = this.jdbc.update("""
@@ -75,17 +77,76 @@ public class EventOutboxRepository {
         return batch == null ? OptionalLong.empty() : OptionalLong.of(batch);
     }
 
+    /**
+     * The lowest batch whose rows are still in the outbox: one a relay claimed but did not finish.
+     */
+    public OptionalLong claimedBatch() {
+        Long batch = this.jdbc.queryForObject("SELECT min(batch) FROM event_outbox WHERE batch IS NOT NULL", Long.class);
+        return batch == null ? OptionalLong.empty() : OptionalLong.of(batch);
+    }
+
+    /**
+     * A cheap check on the pooled connections, so an idle relay never opens its lock connection.
+     */
+    public boolean hasPending() {
+        return Boolean.TRUE.equals(this.jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM event_outbox)", Boolean.class));
+    }
+
+    /**
+     * Moves the batch and outbox id sequences past what ClickHouse already holds, for the case that
+     * Postgres came back from a restore or a reset and would otherwise hand out numbers ClickHouse has
+     * seen: a reused batch number is deduplicated away and a reused event id is a duplicate event.
+     *
+     * <p>Rows that were appended before the id sequence was moved already carry ids ClickHouse has
+     * seen, and an identity column cannot be updated, so the unclaimed ones are re-inserted in order
+     * to take new ids.
+     *
+     * @return how many of the two sequences had to be moved
+     */
+    public int advanceSequencesPast(long maxEventId, long maxBatch) {
+        int advanced = this.jdbc.queryForList("""
+                SELECT setval('event_relay_batch_seq', ?) WHERE ? > coalesce(pg_sequence_last_value('event_relay_batch_seq'::regclass), 0)
+                """, maxBatch, maxBatch).size();
+        int idSequenceAdvanced = this.jdbc.queryForList("""
+                SELECT setval(sequence, ?) FROM (SELECT pg_get_serial_sequence('event_outbox', 'id')::regclass AS sequence) outbox
+                WHERE ? > coalesce(pg_sequence_last_value(sequence), 0)
+                """, maxEventId, maxEventId).size();
+        if (idSequenceAdvanced > 0) {
+            this.jdbc.update("""
+                    WITH stale AS (DELETE FROM event_outbox WHERE batch IS NULL AND id <= ? RETURNING id, pid, kind, payload, at)
+                    INSERT INTO event_outbox (pid, kind, payload, at) SELECT pid, kind, payload, at FROM stale ORDER BY id
+                    """, maxEventId);
+        }
+        return advanced + idSequenceAdvanced;
+    }
+
+    /**
+     * @param depth             the number of rows, saturating at {@value #DEPTH_CAP}
+     * @param oldestAgeSeconds  the age of the lowest-id row, 0 when the outbox is empty
+     */
+    public record OutboxStats(long depth, double oldestAgeSeconds) {}
+
+    /**
+     * Bounded, so a runaway outbox cannot make the metrics query itself the next problem.
+     */
+    public OutboxStats stats() {
+        return this.jdbc.queryForObject("""
+                SELECT (SELECT count(*) FROM (SELECT 1 FROM event_outbox LIMIT ?) capped) AS depth,
+                       coalesce((SELECT EXTRACT(EPOCH FROM now() - at) FROM event_outbox ORDER BY id LIMIT 1), 0) AS oldest_age_seconds
+                """, (resultSet, rowNumber) -> new OutboxStats(resultSet.getLong("depth"), resultSet.getDouble("oldest_age_seconds")), DEPTH_CAP);
+    }
+
     public List<StoredEvent> readBatch(long batch) {
         return this.jdbc.query("""
                 SELECT id, pid, kind, payload::text AS payload, at
                 FROM event_outbox WHERE batch = ? ORDER BY id
-                """, (rows, rowNumber) -> {
-            EventKind kind = EventKind.fromCode(rows.getShort("kind"));
+                """, (resultSet, rowNumber) -> {
+            EventKind kind = EventKind.fromCode(resultSet.getShort("kind"));
             return new StoredEvent(
-                    rows.getLong("id"),
-                    rows.getLong("pid"),
-                    decode(kind, rows.getString("payload")),
-                    rows.getObject("at", OffsetDateTime.class).toInstant());
+                    resultSet.getLong("id"),
+                    resultSet.getLong("pid"),
+                    decode(kind, resultSet.getString("payload")),
+                    resultSet.getObject("at", OffsetDateTime.class).toInstant());
         }, batch);
     }
 

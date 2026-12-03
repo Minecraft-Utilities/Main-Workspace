@@ -1,8 +1,10 @@
 package xyz.mcutils.backend.repository.postgres;
 
+import org.springframework.data.domain.Limit;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
+import xyz.mcutils.backend.model.persistence.postgres.PreviousUsernameCheckRow;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -20,9 +22,11 @@ public class PreviousUsernameCheckRepository {
     private static final Duration SECOND_RETRY_DELAY = Duration.ofDays(90);
 
     private final JdbcClient jdbc;
+    private final PreviousUsernameCheckRowRepository rowRepository;
 
-    public PreviousUsernameCheckRepository(JdbcClient jdbc) {
+    public PreviousUsernameCheckRepository(JdbcClient jdbc, PreviousUsernameCheckRowRepository rowRepository) {
         this.jdbc = jdbc;
+        this.rowRepository = rowRepository;
     }
 
     @Transactional
@@ -38,16 +42,9 @@ public class PreviousUsernameCheckRepository {
     }
 
     public List<String> selectDue(Instant now, int limit) {
-        return this.jdbc.sql("""
-                        SELECT username FROM previous_username_checks
-                        WHERE due_at <= :now
-                        ORDER BY due_at
-                        LIMIT :limit
-                        """)
-                .param("now", timestamp(now))
-                .param("limit", limit)
-                .query((rs, row) -> rs.getString("username"))
-                .list();
+        return this.rowRepository.findByDueAtLessThanEqualOrderByDueAt(now, Limit.of(limit)).stream()
+                .map(PreviousUsernameCheckRow::getUsername)
+                .toList();
     }
 
     @Transactional
@@ -124,11 +121,7 @@ public class PreviousUsernameCheckRepository {
     }
 
     public long countDue(Instant now) {
-        Long count = this.jdbc.sql("SELECT count(*) FROM previous_username_checks WHERE due_at <= :now")
-                .param("now", timestamp(now))
-                .query(Long.class)
-                .single();
-        return count == null ? 0 : count;
+        return this.rowRepository.countByDueAtLessThanEqual(now);
     }
 
     private static OffsetDateTime timestamp(Instant instant) {

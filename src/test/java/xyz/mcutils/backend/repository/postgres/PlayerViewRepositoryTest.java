@@ -19,6 +19,9 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -38,6 +41,7 @@ class PlayerViewRepositoryTest {
     private static JdbcTemplate jdbc;
     private static DataSourceTransactionManager transactionManager;
     private static PlayerViewRepository views;
+    private static long skinId;
 
     @BeforeAll
     static void migrate() {
@@ -55,8 +59,12 @@ class PlayerViewRepositoryTest {
                 .migrate();
         jdbc = new JdbcTemplate(dataSource);
         transactionManager = new DataSourceTransactionManager(dataSource);
+        skinId = jdbc.queryForObject(
+                "INSERT INTO skins (texture_id, model, legacy, first_seen) "
+                        + "VALUES (decode(repeat('ab', 32), 'hex'), 'DEFAULT', false, now()) RETURNING id",
+                Long.class);
         JdbcClient client = JdbcClient.create(dataSource);
-        views = new PlayerViewRepository(client, new RefreshHotRepository(client), transactionManager);
+        views = new PlayerViewRepository(client, new RefreshHotRepository(client, JpaRepositories.of(dataSource).get(RefreshHotRowRepository.class)), transactionManager);
     }
 
     @AfterAll
@@ -69,6 +77,11 @@ class PlayerViewRepositoryTest {
         jdbc.update("DELETE FROM player_view_ips");
         jdbc.update("DELETE FROM player_monthly_views");
         jdbc.update("DELETE FROM refresh_hot");
+        jdbc.update("DELETE FROM players");
+        for (long pid : new long[] {PID, 8}) {
+            jdbc.update("INSERT INTO players (pid, uuid, username, legacy_account, skin_id, first_seen) "
+                    + "OVERRIDING SYSTEM VALUE VALUES (?, gen_random_uuid(), ?, false, ?, now())", pid, "player" + pid, skinId);
+        }
     }
 
     @Test
@@ -133,7 +146,7 @@ class PlayerViewRepositoryTest {
     }
 
     @Test
-    void expirySkipsARowAWriterHasLockedAndNeverDoubleDecrements() {
+    void expirySkipsARowAWriterHasLockedAndKeepsTheCountExact() {
         Instant now = Instant.parse("2026-06-01T12:00:00Z");
         views.recordView(PID, IP_A, now.minus(WINDOW).minusSeconds(1));
 
@@ -157,6 +170,32 @@ class PlayerViewRepositoryTest {
         assertEquals(0, views.expire(now, 100));
         assertEquals(1, views(PID));
         assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM player_view_ips", Integer.class));
+    }
+
+    @Test
+    void aDuplicateViewDoesNotWaitForALockedRow() throws Exception {
+        Instant now = Instant.parse("2026-06-01T12:00:00Z");
+        views.recordView(PID, IP_A, now);
+
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            jdbc.queryForObject("SELECT 1 FROM player_view_ips WHERE pid = ? FOR UPDATE", Integer.class, PID);
+            try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
+                ViewResult result = executor.submit(() -> views.recordView(PID, IP_A, now.plusSeconds(60))).get(5, TimeUnit.SECONDS);
+                assertEquals(ViewResult.DUPLICATE, result);
+            } catch (Exception exception) {
+                throw new IllegalStateException(exception);
+            }
+        });
+    }
+
+    @Test
+    void aViewOfAPlayerWithoutARowCountsButCreatesNoHotRow() {
+        jdbc.update("DELETE FROM player_view_ips");
+        jdbc.update("DELETE FROM player_monthly_views");
+        jdbc.update("DELETE FROM players WHERE pid = 8");
+
+        assertEquals(ViewResult.COUNTED, views.recordView(8, IP_A, Instant.now()));
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM refresh_hot WHERE pid = 8", Integer.class));
     }
 
     @Test

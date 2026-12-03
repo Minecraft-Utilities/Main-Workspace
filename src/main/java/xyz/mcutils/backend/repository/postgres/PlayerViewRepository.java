@@ -18,11 +18,18 @@ import java.util.List;
  */
 @Repository
 public class PlayerViewRepository {
-    private static final String UPSERT_IP = """
+    private static final String IS_COUNTED = """
+            SELECT EXISTS (SELECT 1 FROM player_view_ips WHERE pid = :pid AND ip_hash = :ip_hash AND counted_at > :cutoff)
+            """;
+
+    private static final String INSERT_IP = """
             INSERT INTO player_view_ips (pid, ip_hash, counted_at) VALUES (:pid, :ip_hash, :now)
-            ON CONFLICT (pid, ip_hash) DO UPDATE SET counted_at = excluded.counted_at
-                WHERE player_view_ips.counted_at <= :cutoff
-            RETURNING (xmax = 0) AS inserted
+            ON CONFLICT (pid, ip_hash) DO NOTHING
+            """;
+
+    private static final String RENEW_IP = """
+            UPDATE player_view_ips SET counted_at = :now
+            WHERE pid = :pid AND ip_hash = :ip_hash AND counted_at <= :cutoff
             """;
 
     private static final String INCREMENT_VIEWS = """
@@ -66,11 +73,18 @@ public class PlayerViewRepository {
      * What a view did to the stored state.
      */
     public enum ViewResult {
-        /** First view from this IP inside the window; the player's count went up by one. */
+        /**
+         * First view from this IP inside the window; the player's count went up by one.
+         */
         COUNTED,
-        /** The IP's previous view had left the window but not yet been expired, so its row was renewed and the count is unchanged. */
+        /**
+         * The IP's previous view had left the window but not yet been expired, so its row was renewed and the
+         * count is unchanged.
+         */
         RENEWED,
-        /** The IP already counted inside the window; nothing changed. */
+        /**
+         * The IP already counted inside the window; nothing changed.
+         */
         DUPLICATE
     }
 
@@ -86,25 +100,39 @@ public class PlayerViewRepository {
 
     /**
      * Records one view and, unless the IP already counted inside the window, keeps the player in the hot
-     * refresh set for another window. All writes share one transaction.
+     * refresh set for another window. A repeat view is answered by a plain read, so it takes no row lock.
      */
     public ViewResult recordView(long pid, byte[] ipHash, Instant now) {
+        Instant cutoff = now.minus(MonthlyViewsLeaderboard.VIEW_WINDOW);
+        Boolean counted = this.jdbc.sql(IS_COUNTED)
+                .param("pid", pid)
+                .param("ip_hash", ipHash)
+                .param("cutoff", toOffset(cutoff))
+                .query(Boolean.class)
+                .single();
+        if (counted) {
+            return ViewResult.DUPLICATE;
+        }
         return this.transactions.execute(status -> {
-            Boolean inserted = this.jdbc.sql(UPSERT_IP)
+            boolean inserted = this.jdbc.sql(INSERT_IP)
                     .param("pid", pid)
                     .param("ip_hash", ipHash)
                     .param("now", toOffset(now))
-                    .param("cutoff", toOffset(now.minus(MonthlyViewsLeaderboard.VIEW_WINDOW)))
-                    .query(Boolean.class)
-                    .optional()
-                    .orElse(null);
-            if (inserted == null) {
-                return ViewResult.DUPLICATE;
-            }
+                    .update() > 0;
             if (inserted) {
                 this.jdbc.sql(INCREMENT_VIEWS).param("pid", pid).update();
+            } else {
+                boolean renewed = this.jdbc.sql(RENEW_IP)
+                        .param("pid", pid)
+                        .param("ip_hash", ipHash)
+                        .param("now", toOffset(now))
+                        .param("cutoff", toOffset(cutoff))
+                        .update() > 0;
+                if (!renewed) {
+                    return ViewResult.DUPLICATE;
+                }
             }
-            this.refreshHotRepository.markViewed(pid, now.plus(MonthlyViewsLeaderboard.VIEW_WINDOW));
+            this.refreshHotRepository.markViewed(pid, now, now.plus(MonthlyViewsLeaderboard.VIEW_WINDOW));
             return inserted ? ViewResult.COUNTED : ViewResult.RENEWED;
         });
     }

@@ -131,8 +131,8 @@ public class MaxMindService {
                 return new AsnLookup("AS%s".formatted(asn.autonomousSystemNumber()), asn.autonomousSystemOrganization(), asn.network().toString());
             } catch (AddressNotFoundException ignored) {
                 return null;
-            } catch (Exception e) {
-                throw new CompletionException(e);
+            } catch (Exception exception) {
+                throw new CompletionException(exception);
             }
         }, Main.EXECUTOR);
     }
@@ -165,8 +165,8 @@ public class MaxMindService {
                 return new GeoLocation(country.name(), isoCode, city.mostSpecificSubdivision().name(), city.city().name(), location.timeZone(), postal != null ? postal.code() : null, location.latitude(), location.longitude(), "https://flagcdn.com/w20/" + isoCode.toLowerCase() + ".webp");
             } catch (AddressNotFoundException ignored) {
                 return null;
-            } catch (Exception e) {
-                throw new CompletionException(e);
+            } catch (Exception exception) {
+                throw new CompletionException(exception);
             }
         }, Main.EXECUTOR);
     }
@@ -182,7 +182,7 @@ public class MaxMindService {
     private static InetAddress parseAddress(@NonNull String ip) {
         try {
             return InetAddresses.forString(ip);
-        } catch (IllegalArgumentException e) {
+        } catch (IllegalArgumentException exception) {
             throw new BadRequestException("Invalid IP address: %s".formatted(ip));
         }
     }
@@ -314,8 +314,8 @@ public class MaxMindService {
                     }
                 }
                 log.info("Downloaded database {} in {}ms", database.getEdition(), System.currentTimeMillis() - before);
-            } catch (IOException e) {
-                log.warn("Failed to download {}: {}", database.getEdition(), e.getMessage());
+            } catch (IOException exception) {
+                log.warn("Failed to download {}: {}", database.getEdition(), exception.getMessage());
                 FileUtils.deleteQuietly(downloadedFile);
                 return false;
             }
@@ -353,8 +353,8 @@ public class MaxMindService {
             }
             log.warn("Could not find {} in extracted archive", databaseFile.getName());
             return false;
-        } catch (Exception e) {
-            log.warn("Failed to extract {}: {}", database.getEdition(), e.getMessage());
+        } catch (Exception exception) {
+            log.warn("Failed to extract {}: {}", database.getEdition(), exception.getMessage());
             FileUtils.deleteQuietly(downloadedFile);
             return false;
         }

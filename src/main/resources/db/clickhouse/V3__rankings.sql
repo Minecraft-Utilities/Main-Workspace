@@ -6,10 +6,10 @@ ORDER BY id;
 CREATE TABLE IF NOT EXISTS skin_ranking (
     rank UInt32,
     id UInt64,
-    value Int64,
-    PROJECTION by_id (SELECT * ORDER BY id)
+    value Int64
 ) ENGINE = MergeTree
-ORDER BY rank;
+ORDER BY rank
+SETTINGS index_granularity = 1024;
 
 CREATE MATERIALIZED VIEW IF NOT EXISTS skin_ranking_refresh
 REFRESH EVERY 1 MINUTE
@@ -22,10 +22,10 @@ FROM (
 CREATE TABLE IF NOT EXISTS cape_ranking (
     rank UInt32,
     id UInt64,
-    value Int64,
-    PROJECTION by_id (SELECT * ORDER BY id)
+    value Int64
 ) ENGINE = MergeTree
-ORDER BY rank;
+ORDER BY rank
+SETTINGS index_granularity = 1024;
 
 CREATE MATERIALIZED VIEW IF NOT EXISTS cape_ranking_refresh
 REFRESH EVERY 1 MINUTE
@@ -38,10 +38,10 @@ FROM (
 CREATE TABLE IF NOT EXISTS latest_skin_ranking (
     rank UInt32,
     id UInt64,
-    value Int64,
-    PROJECTION by_id (SELECT * ORDER BY id)
+    value Int64
 ) ENGINE = MergeTree
-ORDER BY rank;
+ORDER BY rank
+SETTINGS index_granularity = 1024;
 
 CREATE MATERIALIZED VIEW IF NOT EXISTS latest_skin_ranking_refresh
 REFRESH EVERY 1 MINUTE
@@ -54,10 +54,10 @@ FROM (
 CREATE TABLE IF NOT EXISTS name_change_ranking (
     rank UInt32,
     id UInt64,
-    value Int64,
-    PROJECTION by_id (SELECT * ORDER BY id)
+    value Int64
 ) ENGINE = MergeTree
-ORDER BY rank;
+ORDER BY rank
+SETTINGS index_granularity = 1024;
 
 CREATE MATERIALIZED VIEW IF NOT EXISTS name_change_ranking_refresh
 REFRESH EVERY 1 MINUTE
@@ -70,10 +70,10 @@ FROM (
 CREATE TABLE IF NOT EXISTS skin_trending_ranking (
     rank UInt32,
     id UInt64,
-    value Int64,
-    PROJECTION by_id (SELECT * ORDER BY id)
+    value Int64
 ) ENGINE = MergeTree
-ORDER BY rank;
+ORDER BY rank
+SETTINGS index_granularity = 1024;
 
 CREATE MATERIALIZED VIEW IF NOT EXISTS skin_trending_ranking_refresh
 REFRESH EVERY 5 MINUTE

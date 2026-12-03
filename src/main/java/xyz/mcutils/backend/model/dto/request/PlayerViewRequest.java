@@ -1,3 +1,5 @@
 package xyz.mcutils.backend.model.dto.request;
 
-public record PlayerViewRequest(String playerQuery, String turnstileToken) {}
+import jakarta.validation.constraints.NotBlank;
+
+public record PlayerViewRequest(@NotBlank String playerQuery, @NotBlank String turnstileToken) {}

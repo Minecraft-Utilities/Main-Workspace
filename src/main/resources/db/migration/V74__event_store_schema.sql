@@ -1,6 +1,10 @@
 -- Event store cutover, schema half. The old tables stay in place and frozen until V75; a one-off
 -- migrator fills the new ones during the maintenance window.
 
+-- One transaction holds ACCESS EXCLUSIVE on players from the identity rewrite to the last index build.
+SET LOCAL lock_timeout = 0;
+SET LOCAL statement_timeout = 0;
+
 -- The old counters are no longer maintained by the database.
 DROP TRIGGER trg_players_skin_current_owners_insert ON players;
 DROP TRIGGER trg_players_skin_current_owners_delete ON players;
@@ -98,5 +102,6 @@ CREATE TABLE refresh_sweep_checkpoints (
     pass       INTEGER NOT NULL,
     cursor_pid BIGINT  NOT NULL
 );
+CREATE INDEX idx_refresh_sweep_checkpoints_pass_at ON refresh_sweep_checkpoints (pass, at) INCLUDE (cursor_pid);
 
 ANALYZE players;

@@ -8,10 +8,19 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * in-memory caches are sized to hold nothing and the Redis caches neither read nor write, so a latency
  * test or benchmark measures the uncached path.
  *
- * <p>Caches built in code take their size from {@link #limit(long)}, so none of them can forget the switch.
+ * <p>Caches built in code take their size from {@link #limit(long)}, and caches with a switch of their own
+ * ask {@link #allows(boolean)}, so none of them can forget the master switch.
  */
 @ConfigurationProperties("mc-utils.cache")
 public record CacheProperties(@DefaultValue("true") boolean enabled) {
+
+    /**
+     * Whether a cache with its own on/off setting may be used: both the master switch and that setting
+     * must be on.
+     */
+    public boolean allows(boolean featureEnabled) {
+        return this.enabled && featureEnabled;
+    }
 
     /**
      * The size bound a cache should be built with: the requested bound while caching is on, and zero

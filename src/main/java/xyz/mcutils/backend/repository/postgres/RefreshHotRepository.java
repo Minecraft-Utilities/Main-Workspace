@@ -6,6 +6,7 @@ import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 import xyz.mcutils.backend.common.PlayerRefreshSchedule;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -22,12 +23,21 @@ import java.util.Optional;
  */
 @Repository
 public class RefreshHotRepository {
-    private final JdbcClient jdbc;
+    private static final Duration CLAIM_LEASE = PlayerRefreshSchedule.FAILURE_BACKOFF;
 
-    public RefreshHotRepository(JdbcClient jdbc) {
+    private final JdbcClient jdbc;
+    private final RefreshHotRowRepository rowRepository;
+
+    public RefreshHotRepository(JdbcClient jdbc, RefreshHotRowRepository rowRepository) {
         this.jdbc = jdbc;
+        this.rowRepository = rowRepository;
     }
 
+    /**
+     * A hot player's schedule as loaded for an on-demand refresh.
+     *
+     * @param viewedUntil when the player stops counting as viewed, or null if it never has been
+     */
     public record HotState(
             double changeCount,
             double observedDays,
@@ -36,22 +46,32 @@ public class RefreshHotRepository {
             @Nullable Instant viewedUntil
     ) {}
 
+    /**
+     * The schedule to write for one refreshed player.
+     */
     public record ScheduleUpdate(long pid, Instant nextRefreshAt, double changeCount, double observedDays, Instant lastUpdated) {}
 
     /**
-     * Selects up to {@code limit} due hot players, most overdue first, without writing anything: a claim that
-     * rewrote every row would double the index and WAL traffic of the refresh itself. Callers must give every
-     * returned player a new schedule, success or failure backoff.
+     * Claims up to {@code limit} due hot players, most overdue first, by pushing their {@code next_refresh_at}
+     * a lease ahead in the same statement. Rows another claim holds a lock on are skipped, so two instances
+     * never take the same player. Callers must give every returned player a new schedule, success or failure
+     * backoff; a crashed instance's players come due again once the lease runs out.
      */
-    @Transactional(readOnly = true)
-    public List<Long> selectDue(Instant now, int limit) {
+    @Transactional
+    public List<Long> claimDue(Instant now, int limit) {
         return this.jdbc.sql("""
-                        SELECT pid FROM refresh_hot
-                        WHERE next_refresh_at < :now
-                        ORDER BY next_refresh_at
-                        LIMIT :limit
+                        UPDATE refresh_hot SET next_refresh_at = :lease
+                        WHERE pid IN (
+                            SELECT pid FROM refresh_hot
+                            WHERE next_refresh_at < :now
+                            ORDER BY next_refresh_at
+                            LIMIT :limit
+                            FOR UPDATE SKIP LOCKED
+                        )
+                        RETURNING pid
                         """)
                 .param("now", toOffset(now))
+                .param("lease", toOffset(now.plus(CLAIM_LEASE)))
                 .param("limit", limit)
                 .query(Long.class)
                 .list();
@@ -63,20 +83,8 @@ public class RefreshHotRepository {
      */
     @Transactional(readOnly = true)
     public Optional<HotState> findViewedAndDue(long pid, Instant now) {
-        return this.jdbc.sql("""
-                        SELECT change_count, observed_days, last_updated, next_refresh_at, viewed_until
-                        FROM refresh_hot
-                        WHERE pid = :pid AND viewed_until > :now AND next_refresh_at < :now
-                        """)
-                .param("pid", pid)
-                .param("now", toOffset(now))
-                .query((resultSet, row) -> new HotState(
-                        resultSet.getDouble("change_count"),
-                        resultSet.getDouble("observed_days"),
-                        resultSet.getObject("last_updated", OffsetDateTime.class).toInstant(),
-                        resultSet.getObject("next_refresh_at", OffsetDateTime.class).toInstant(),
-                        toInstant(resultSet.getObject("viewed_until", OffsetDateTime.class))))
-                .optional();
+        return this.rowRepository.findByPidAndViewedUntilAfterAndNextRefreshAtBefore(pid, now, now)
+                .map(row -> new HotState(row.getChangeCount(), row.getObservedDays(), row.getLastUpdated(), row.getNextRefreshAt(), row.getViewedUntil()));
     }
 
     /**
@@ -101,19 +109,19 @@ public class RefreshHotRepository {
     }
 
     /**
-     * Keeps the player hot until at least {@code until}. A player without a row gets a fresh-player schedule,
-     * so a viewed cold player joins the hot tier. The expiry is never shortened.
+     * Keeps the player hot until at least {@code until}. A player without a row joins the hot tier with the
+     * evidence a cold player has: no changes, and a last check dated to when the sweep last covered it (or its
+     * first sighting), so the first refresh counts the whole unobserved gap. The expiry is never shortened.
      */
     @Transactional
-    public void markViewed(long pid, Instant until) {
-        Instant now = Instant.now();
+    public void markViewed(long pid, Instant now, Instant until) {
         this.jdbc.sql("""
                         INSERT INTO refresh_hot (pid, change_count, observed_days, last_updated, next_refresh_at, viewed_until)
-                        VALUES (:pid, 0, 0, :now, :next, :until)
+                        SELECT p.pid, 0, 0, GREATEST(%s, p.first_seen), :next, :until
+                        FROM players p WHERE p.pid = :pid
                         ON CONFLICT (pid) DO UPDATE SET viewed_until = GREATEST(refresh_hot.viewed_until, excluded.viewed_until)
-                        """)
+                        """.formatted(RefreshSweepRepository.lastPassedSql(":pid")))
                 .param("pid", pid)
-                .param("now", toOffset(now))
                 .param("next", toOffset(now.plus(PlayerRefreshSchedule.BASE_INTERVAL)))
                 .param("until", toOffset(until))
                 .update();
@@ -226,9 +234,5 @@ public class RefreshHotRepository {
 
     private static OffsetDateTime toOffset(Instant instant) {
         return OffsetDateTime.ofInstant(instant, ZoneOffset.UTC);
-    }
-
-    private static @Nullable Instant toInstant(@Nullable OffsetDateTime value) {
-        return value != null ? value.toInstant() : null;
     }
 }

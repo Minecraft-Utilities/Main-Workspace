@@ -11,11 +11,13 @@ import java.sql.Types;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Optional;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * Picks the players one refresh run checks and loads what the check needs. A run takes the due hot
@@ -69,13 +71,13 @@ public class PlayerRefreshRepository {
     ) {}
 
     /**
-     * Claims up to {@code limit} players for one run. The sweep cursor advances as part of the claim, so
-     * callers must either refresh every returned player or accept that a failed cold check waits for the
-     * next pass.
+     * Claims up to {@code limit} players for one run. Hot players are leased and the sweep cursor advances as
+     * part of the claim, so callers must either refresh every returned player or accept that a failed cold
+     * check waits for the next pass.
      */
     @Transactional
     public List<DuePlayer> claimDue(Instant now, int limit) {
-        List<Long> hotPids = this.refreshHotRepository.selectDue(now, limit);
+        List<Long> hotPids = this.refreshHotRepository.claimDue(now, limit);
         SweepBatch sweep = this.refreshSweepRepository.claim(now, limit - hotPids.size());
         Set<Long> pids = new LinkedHashSet<>(hotPids);
         pids.addAll(sweep.pids());
@@ -103,33 +105,34 @@ public class PlayerRefreshRepository {
     public record PlayerStats(Instant lastUpdated, long monthlyViews) {}
 
     /**
-     * Both profile counters. A hot player reports its own last refresh; a cold one reports when the sweep
-     * last checked it, or its first sighting before any checkpoint covers it. Empty when the player does not exist.
+     * Both profile counters of every player in {@code pids}, in one query. A hot player reports its own last
+     * refresh; a cold one reports when the sweep last checked it, or its first sighting before any checkpoint
+     * covers it. A player that does not exist is absent from the result.
      */
     @Transactional(readOnly = true)
-    public Optional<PlayerStats> loadStats(long pid) {
-        record Row(Instant firstSeen, @Nullable Instant hotLastUpdated, long views) {}
-        Optional<Row> row = this.jdbc.sql("""
-                        SELECT p.first_seen, h.last_updated, COALESCE(v.views, 0) AS views
+    public Map<Long, PlayerStats> loadStats(Collection<Long> pids) {
+        if (pids.isEmpty()) {
+            return Map.of();
+        }
+        record Row(long pid, PlayerStats stats) {}
+        return this.jdbc.sql("""
+                        SELECT p.pid, p.first_seen, h.last_updated, COALESCE(v.views, 0) AS views,
+                               %s AS last_passed
                         FROM players p
                         LEFT JOIN refresh_hot h ON h.pid = p.pid
                         LEFT JOIN player_monthly_views v ON v.pid = p.pid
-                        WHERE p.pid = :pid
-                        """)
-                .param("pid", pid)
+                        WHERE p.pid = ANY(:pids::bigint[])
+                        """.formatted(RefreshSweepRepository.lastPassedSql("p.pid")))
+                .param("pids", pids.stream().mapToLong(Long::longValue).toArray())
                 .query((resultSet, rowNumber) -> {
                     OffsetDateTime hotLastUpdated = resultSet.getObject("last_updated", OffsetDateTime.class);
-                    return new Row(
-                            resultSet.getObject("first_seen", OffsetDateTime.class).toInstant(),
-                            hotLastUpdated != null ? hotLastUpdated.toInstant() : null,
-                            resultSet.getLong("views"));
+                    OffsetDateTime lastPassed = resultSet.getObject("last_passed", OffsetDateTime.class);
+                    OffsetDateTime lastUpdated = hotLastUpdated != null ? hotLastUpdated
+                            : lastPassed != null ? lastPassed
+                            : resultSet.getObject("first_seen", OffsetDateTime.class);
+                    return new Row(resultSet.getLong("pid"), new PlayerStats(lastUpdated.toInstant(), resultSet.getLong("views")));
                 })
-                .optional();
-        return row.map(found -> {
-            Instant lastUpdated = found.hotLastUpdated() != null
-                    ? found.hotLastUpdated()
-                    : this.refreshSweepRepository.lastPassed(pid).orElse(found.firstSeen());
-            return new PlayerStats(lastUpdated, found.views());
-        });
+                .list().stream()
+                .collect(Collectors.toMap(Row::pid, Row::stats));
     }
 }

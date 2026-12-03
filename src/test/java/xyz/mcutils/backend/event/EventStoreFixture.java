@@ -1,9 +1,9 @@
 package xyz.mcutils.backend.event;
 
 import com.clickhouse.client.api.Client;
+import io.prometheus.metrics.model.registry.PrometheusRegistry;
 import org.flywaydb.core.Flyway;
 import org.postgresql.ds.PGSimpleDataSource;
-import org.springframework.boot.jdbc.autoconfigure.DataSourceProperties;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -12,28 +12,38 @@ import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.json.JsonMapper;
 import xyz.mcutils.backend.common.clickhouse.ClickHouseMigrator;
+import xyz.mcutils.backend.metric.impl.event.EventStoreMetrics;
+import xyz.mcutils.backend.repository.clickhouse.ReconciliationRepository;
+import xyz.mcutils.backend.repository.clickhouse.RelayStateRepository;
 
 import java.sql.SQLException;
+import java.time.Clock;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 /**
  * A fully migrated Postgres and ClickHouse pair shared by every test that seeds events through the real
  * outbox and relay. The containers start on first use and live until the JVM exits.
  */
 public final class EventStoreFixture {
+    public static final long LONG_QUERY_TIMEOUT_MILLIS = 60_000;
     private static final String[] CLICKHOUSE_TABLES = {
-            "events", "skin_owners", "cape_owners", "skin_totals", "cape_totals", "skin_firsts", "cape_firsts",
+            "events", "skin_owners", "cape_owners", "skin_heads", "cape_heads", "skin_totals", "cape_totals", "skin_firsts", "cape_firsts",
             "skin_equips_window", "player_name_changes", "stats_minutely", "stats_totals"};
 
     private static EventStoreFixture instance;
 
     private final Client client;
+    private final String clickhouseUrl;
     private final PGSimpleDataSource dataSource;
     private final JdbcTemplate jdbc;
+    private final DataSourceTransactionManager transactionManager;
     private final TransactionTemplate transaction;
     private final EventOutboxRepository outbox;
+    private final RelayStateRepository relayState;
+    private final ReconciliationRepository reconciliation;
     private final EventRelay relay;
 
     private EventStoreFixture() throws Exception {
@@ -47,8 +57,9 @@ public final class EventStoreFixture {
         clickhouse.start();
         postgres.start();
 
+        this.clickhouseUrl = "http://" + clickhouse.getHost() + ":" + clickhouse.getMappedPort(8123);
         this.client = new Client.Builder()
-                .addEndpoint("http://" + clickhouse.getHost() + ":" + clickhouse.getMappedPort(8123))
+                .addEndpoint(this.clickhouseUrl)
                 .setUsername("mcutils")
                 .setPassword("mcutils")
                 .setDefaultDatabase("mcutils")
@@ -64,17 +75,15 @@ public final class EventStoreFixture {
                 .configuration(Map.of("flyway.postgresql.transactional.lock", "false"))
                 .load()
                 .migrate();
-        new ClickHouseMigrator(this.client, this.dataSource, "classpath:db/clickhouse/V*.sql").migrate();
+        new ClickHouseMigrator(this.client, this.dataSource, "classpath:db/clickhouse/V*.sql", LONG_QUERY_TIMEOUT_MILLIS).migrate();
 
         this.jdbc = new JdbcTemplate(this.dataSource);
-        DataSourceTransactionManager transactionManager = new DataSourceTransactionManager(this.dataSource);
-        this.transaction = new TransactionTemplate(transactionManager);
-        this.outbox = new EventOutboxRepository(this.jdbc, transactionManager, JsonMapper.builder().build());
-        DataSourceProperties properties = new DataSourceProperties();
-        properties.setUrl(postgres.getJdbcUrl());
-        properties.setUsername(postgres.getUsername());
-        properties.setPassword(postgres.getPassword());
-        this.relay = new EventRelay(this.outbox, this.client, 1000, new RelayLock(properties));
+        this.transactionManager = new DataSourceTransactionManager(this.dataSource);
+        this.transaction = new TransactionTemplate(this.transactionManager);
+        this.outbox = new EventOutboxRepository(this.jdbc, this.transactionManager, JsonMapper.builder().build());
+        this.relayState = new RelayStateRepository(this.client);
+        this.reconciliation = new ReconciliationRepository(this.client, LONG_QUERY_TIMEOUT_MILLIS);
+        this.relay = relay(1000);
     }
 
     public static synchronized EventStoreFixture get() {
@@ -92,6 +101,14 @@ public final class EventStoreFixture {
         return this.client;
     }
 
+    /**
+     * The HTTP endpoint of the ClickHouse container; the credentials are {@code mcutils}/{@code mcutils}
+     * and the database {@code mcutils}.
+     */
+    public String clickhouseUrl() {
+        return this.clickhouseUrl;
+    }
+
     public PGSimpleDataSource dataSource() {
         return this.dataSource;
     }
@@ -100,11 +117,70 @@ public final class EventStoreFixture {
         return this.jdbc;
     }
 
+    public DataSourceTransactionManager transactionManager() {
+        return this.transactionManager;
+    }
+
+    public EventOutboxRepository outbox() {
+        return this.outbox;
+    }
+
+    public RelayStateRepository relayState() {
+        return this.relayState;
+    }
+
+    public ReconciliationRepository reconciliation() {
+        return this.reconciliation;
+    }
+
+    /**
+     * A lock whose connections come straight from the data source, so a test can look at them.
+     */
+    public RelayLock lock() {
+        return new RelayLock(() -> this.dataSource.getConnection());
+    }
+
+    public RelayLock lock(RelayLock.ConnectionFactory connections) {
+        return new RelayLock(connections);
+    }
+
+    /**
+     * A relay over the fixture's stores. Each call is a new instance, so it also runs its once-per-process
+     * position check against whatever the stores hold at that moment.
+     */
+    public EventRelay relay(int batchSize) {
+        return relay(batchSize, this.outbox, lock());
+    }
+
+    public EventRelay relay(int batchSize, EventOutboxRepository repository, RelayLock lock) {
+        return new EventRelay(repository, this.relayState, this.client, batchSize, LONG_QUERY_TIMEOUT_MILLIS, lock,
+                new EventStoreMetrics(new PrometheusRegistry(), Clock.systemUTC()));
+    }
+
+    /**
+     * A relay that reports every table it has just written, so a test can fail it between two inserts.
+     */
+    public EventRelay relayFailingAfter(int batchSize, Consumer<String> afterInsert) {
+        return new EventRelay(this.outbox, this.relayState, this.client, batchSize, LONG_QUERY_TIMEOUT_MILLIS, lock(),
+                new EventStoreMetrics(new PrometheusRegistry(), Clock.systemUTC())) {
+            @Override
+            void send(long batch, String table, List<String> columns, xyz.mcutils.backend.common.clickhouse.RowBinaryWriter body) {
+                super.send(batch, table, columns, body);
+                afterInsert.accept(table);
+            }
+        };
+    }
+
+    public void append(List<OutboxEvent> events) {
+        this.transaction.executeWithoutResult((status) -> this.outbox.append(events));
+    }
+
     /**
      * Empties every table a test can seed, in both stores.
      */
     public void reset() {
         this.jdbc.execute("TRUNCATE players, refresh_hot, event_outbox, skins, capes RESTART IDENTITY CASCADE");
+        this.jdbc.execute("ALTER SEQUENCE event_relay_batch_seq RESTART");
         for (String table : CLICKHOUSE_TABLES) {
             try {
                 this.client.execute("TRUNCATE TABLE " + table).get();
@@ -140,7 +216,7 @@ public final class EventStoreFixture {
      * production ones.
      */
     public void publish(List<OutboxEvent> events) {
-        this.transaction.executeWithoutResult((status) -> this.outbox.append(events));
+        append(events);
         try {
             while (this.relay.relay(() -> true)) {
                 // Drain the outbox batch by batch.

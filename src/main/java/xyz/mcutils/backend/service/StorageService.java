@@ -26,8 +26,8 @@ public class StorageService {
     @SneakyThrows
     public StorageService(@Value("${mc-utils.s3.endpoint}") String endpoint, @Value("${mc-utils.s3.accessKey}") String accessKey, @Value("${mc-utils.s3.secretKey}") String secretKey, @Value("${mc-utils.cache.s3.enabled}") boolean cacheEnabled, CacheProperties cacheProperties) {
         this.minioClient = MinioClient.builder().endpoint(endpoint).credentials(accessKey, secretKey).build();
-        if (cacheEnabled) {
-            long maxWeightBytes = cacheProperties.limit(100L * 1024 * 1024);
+        if (cacheProperties.allows(cacheEnabled)) {
+            long maxWeightBytes = 100L * 1024 * 1024;
             this.objectCache = CacheBuilder.newBuilder().maximumWeight(maxWeightBytes).weigher((ObjectCacheKey _, byte[] value) -> value.length).build();
         }
 
@@ -65,10 +65,10 @@ public class StorageService {
             long duration = System.currentTimeMillis() - before;
             MetricService.getMetric(StorageOperationMetric.class).record(StorageOperationMetric.Operation.UPLOAD, StorageOperationMetric.Status.SUCCESS, duration);
             log.debug("Uploaded object {} to bucket {} in {}ms", fileName, bucket.getName(), duration);
-        } catch (Exception ex) {
+        } catch (Exception exception) {
             MetricService.getMetric(StorageOperationMetric.class).record(StorageOperationMetric.Operation.UPLOAD, StorageOperationMetric.Status.FAILURE, System.currentTimeMillis() - before);
             // Upload is best-effort: callers may rely on the object being present only when no error is logged.
-            log.error("Failed to upload file to bucket {}", bucket.getName(), ex);
+            log.error("Failed to upload file to bucket {}", bucket.getName(), exception);
         }
     }
 
@@ -98,7 +98,7 @@ public class StorageService {
             MetricService.getMetric(StorageOperationMetric.class).record(StorageOperationMetric.Operation.GET, StorageOperationMetric.Status.SUCCESS, duration);
             log.debug("Got object {} from bucket {} in {}ms", fileName, bucket.getName(), duration);
             return bytes;
-        } catch (Exception ex) {
+        } catch (Exception exception) {
             MetricService.getMetric(StorageOperationMetric.class).record(StorageOperationMetric.Operation.GET, StorageOperationMetric.Status.FAILURE, System.currentTimeMillis() - before);
             return null;
         }
@@ -115,7 +115,7 @@ public class StorageService {
     public boolean exists(Bucket bucket, String fileName) {
         try {
             return this.minioClient.statObject(StatObjectArgs.builder().bucket(bucket.getName()).object(fileName).build()).object() != null;
-        } catch (Exception ex) {
+        } catch (Exception exception) {
             return false;
         }
     }

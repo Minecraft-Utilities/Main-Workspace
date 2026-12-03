@@ -1,8 +1,9 @@
 package xyz.mcutils.backend.event;
 
+import xyz.mcutils.backend.repository.clickhouse.RelayStateRepository.OwnerPair;
+
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -68,14 +69,17 @@ public final class RelayBatchBuilder {
      * The owner state stored before the batch: pairs that already exist, and the highest ordinal of
      * each cosmetic that has any.
      */
-    public record OwnerLookup(Set<OwnerKey> existingPairs, Map<Long, Long> maxOrdinals) {
+    public record OwnerLookup(Set<OwnerPair> existingPairs, Map<Long, Long> highestOrdinals) {
         public static final OwnerLookup EMPTY = new OwnerLookup(Set.of(), Map.of());
     }
 
-    public record OwnerKey(long id, long pid) {
+    public record OwnerRow(long id, long ordinal, long pid, Instant at, long batch) {
     }
 
-    public record OwnerRow(long id, long ordinal, long pid, Instant at, long batch) {
+    /**
+     * The highest ordinal a cosmetic had after the batch, written only for cosmetics that gained owners.
+     */
+    public record HeadRow(long id, long batch, long ordinal) {
     }
 
     public record FirstRow(long id, long pid, Instant at) {
@@ -96,7 +100,7 @@ public final class RelayBatchBuilder {
     public record StatsTotalsRow(long players, long skins, long capes, long nameChanges) {
     }
 
-    public record CosmeticRows(List<OwnerRow> owners, List<FirstRow> firsts, List<TotalsRow> totals) {
+    public record CosmeticRows(List<OwnerRow> owners, List<HeadRow> heads, List<FirstRow> firsts, List<TotalsRow> totals) {
     }
 
     /**
@@ -116,8 +120,8 @@ public final class RelayBatchBuilder {
     private static final class CosmeticAccumulator {
         private final long batch;
         private final OwnerLookup lookup;
-        private final Set<OwnerKey> seen = new HashSet<>();
-        private final Map<Long, Long> lastOrdinals = new HashMap<>();
+        private final Set<OwnerPair> seen = new HashSet<>();
+        private final Map<Long, Long> lastOrdinals = new TreeMap<>();
         private final List<OwnerRow> owners = new ArrayList<>();
         private final List<FirstRow> firsts = new ArrayList<>();
         // id -> {unique owners delta, current owners delta}, sorted so the rows are deterministic
@@ -139,9 +143,9 @@ public final class RelayBatchBuilder {
             if (id != null) {
                 long[] delta = this.totals.computeIfAbsent(id, key -> new long[2]);
                 delta[1]++;
-                OwnerKey pair = new OwnerKey(id, event.pid());
+                OwnerPair pair = new OwnerPair(id, event.pid());
                 if (!this.lookup.existingPairs().contains(pair) && this.seen.add(pair)) {
-                    long ordinal = this.lastOrdinals.merge(id, this.lookup.maxOrdinals().getOrDefault(id, 0L) + 1, (last, ignored) -> last + 1);
+                    long ordinal = this.lastOrdinals.merge(id, this.lookup.highestOrdinals().getOrDefault(id, 0L) + 1, (previous, initial) -> previous + 1);
                     this.owners.add(new OwnerRow(id, ordinal, event.pid(), event.at(), this.batch));
                     delta[0]++;
                     if (ordinal == 1) {
@@ -160,7 +164,9 @@ public final class RelayBatchBuilder {
                     rows.add(new TotalsRow(id, delta[0], delta[1]));
                 }
             });
-            return new CosmeticRows(this.owners, this.firsts, rows);
+            List<HeadRow> heads = new ArrayList<>();
+            this.lastOrdinals.forEach((id, ordinal) -> heads.add(new HeadRow(id, this.batch, ordinal)));
+            return new CosmeticRows(this.owners, heads, this.firsts, rows);
         }
     }
 

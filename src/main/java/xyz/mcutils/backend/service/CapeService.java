@@ -23,6 +23,7 @@ import xyz.mcutils.backend.leaderboard.impl.cape.top.TopCapesLeaderboard;
 import xyz.mcutils.backend.metric.impl.cape.CapeRenderMetric;
 import xyz.mcutils.backend.model.domain.cape.Cape;
 import xyz.mcutils.backend.model.domain.cape.impl.VanillaCape;
+import xyz.mcutils.backend.model.domain.player.PlayerOwnerCounts;
 import xyz.mcutils.backend.model.persistence.postgres.CapeRow;
 import xyz.mcutils.backend.model.token.mojang.CapeTextureToken;
 import xyz.mcutils.backend.common.OwnerPages;
@@ -61,8 +62,7 @@ public class CapeService {
     private final CoalescingLoader<String, CapeRow> capeCreationLoader = new CoalescingLoader<>(Runnable::run);
     private final com.google.common.cache.Cache<String, byte[]> renderedCapeCache;
     private final TransactionTemplate transactionTemplate;
-    @Value("${mc-utils.renderer.cape.cache}")
-    private boolean cacheEnabled;
+    private final boolean cacheEnabled;
 
     @Value("${mc-utils.renderer.cape.enabled}")
     private boolean renderingEnabled;
@@ -80,7 +80,9 @@ public class CapeService {
                        CapeRepository capeRepository, PlayerRepository playerRepository,
                        OwnerRepository ownerRepository, PlayerIdRepository playerIdRepository, OwnerPages ownerPages,
                        TopCapesLeaderboard topCapesLeaderboard, WebRequest webRequest,
-                       PlatformTransactionManager transactionManager, CacheProperties cacheProperties) {
+                       PlatformTransactionManager transactionManager, CacheProperties cacheProperties,
+                       @Value("${mc-utils.renderer.cape.cache}") boolean renderCacheFlag) {
+        this.cacheEnabled = cacheProperties.allows(renderCacheFlag);
         this.renderedCapeCache = com.google.common.cache.CacheBuilder.newBuilder()
                 .expireAfterAccess(6, java.util.concurrent.TimeUnit.HOURS)
                 .maximumWeight(cacheProperties.limit(128L * 1024 * 1024))
@@ -140,7 +142,23 @@ public class CapeService {
                 .collect(Collectors.toMap(CapeRow::getId, Function.identity()));
     }
 
-    public CapeRow getCapeByQuery(String query) {
+    /**
+     * Gets a cape that is only rendered or fetched as a texture, in any form {@link #getCapeByQuery} accepts.
+     *
+     * @throws NotFoundException when no cape matches the query
+     */
+    public VanillaCape getCapeForRender(String query) {
+        return VanillaCape.fromRowForRender(this.getCapeByQuery(query));
+    }
+
+    /**
+     * Finds a cape row from the cape id, the texture id, or the username or UUID of a player wearing it.
+     * An all-digit query is tried as a cape id first and as a username second, because digits-only names
+     * are valid usernames.
+     *
+     * @throws NotFoundException when no cape matches, or the named player has no cape
+     */
+    private CapeRow getCapeByQuery(String query) {
         if (!query.isEmpty() && query.chars().allMatch(Character::isDigit)) {
             // All-digit names are valid usernames, so an ID miss falls through to a player lookup.
             Optional<CapeRow> byCapeId = query.length() <= 18 ? this.capeRepository.findById(Long.parseLong(query)) : Optional.empty();
@@ -157,7 +175,11 @@ public class CapeService {
         }
         // By player (name or UUID)
         if (query.length() <= 36) {
-            return this.playerService.getPlayer(query).getCape();
+            CapeRow cape = this.playerService.getPlayer(query).getCape();
+            if (cape == null) {
+                throw new NotFoundException("Player has no cape");
+            }
+            return cape;
         }
         // By texture ID
         Optional<CapeRow> optionalCapeRow = this.capeRepository.findByTextureId(query);
@@ -204,8 +226,8 @@ public class CapeService {
             );
             discordWebhook.setContent("A new cape has been discovered! Check it out: %s/capes/%d".formatted(AppConfig.INSTANCE.getWebPublicUrl(), newCape.getId()));
             discordWebhook.execute();
-        } catch (IOException ex) {
-            log.warn(ex.getMessage());
+        } catch (IOException exception) {
+            log.warn(exception.getMessage());
         }
     }
 
@@ -219,13 +241,12 @@ public class CapeService {
         List<Long> capeIds = this.topCapesLeaderboard.page(Integer.MAX_VALUE, 0).stream()
                 .map(Leaderboard.Ranked::id)
                 .toList();
-        Map<Long, CapeRow> capesById = this.capeRepository.findAllById(capeIds).stream()
-                .collect(Collectors.toMap(CapeRow::getId, Function.identity()));
-        Map<Long, Long> uniqueOwners = this.ownerRepository.uniqueOwners(CosmeticFamily.CAPE, capeIds);
+        Map<Long, CapeRow> capesById = this.getCapeRows(capeIds);
+        PlayerOwnerCounts ownerCounts = new PlayerOwnerCounts(Map.of(), this.ownerRepository.uniqueOwners(CosmeticFamily.CAPE, capeIds));
         return capeIds.stream()
                 .map(capesById::get)
                 .filter(Objects::nonNull)
-                .map((capeRow) -> VanillaCape.fromRow(capeRow, uniqueOwners.getOrDefault(capeRow.getId(), 0L)))
+                .map((capeRow) -> VanillaCape.fromRow(capeRow, ownerCounts.cape(capeRow.getId())))
                 .toList();
     }
 

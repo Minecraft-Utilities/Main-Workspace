@@ -30,7 +30,9 @@ import xyz.mcutils.backend.model.token.mojang.SkinTextureToken;
 import xyz.mcutils.backend.repository.postgres.PlayerCreateRepository;
 import xyz.mcutils.backend.repository.postgres.PlayerRefreshRepository.DuePlayer;
 import xyz.mcutils.backend.repository.postgres.PlayerRepository;
+import xyz.mcutils.backend.repository.postgres.JpaRepositories;
 import xyz.mcutils.backend.repository.postgres.PreviousUsernameCheckRepository;
+import xyz.mcutils.backend.repository.postgres.RefreshHotRowRepository;
 import xyz.mcutils.backend.repository.postgres.RefreshHotRepository;
 import xyz.mcutils.backend.websocket.WebSocketManager;
 
@@ -101,7 +103,7 @@ class PlayerWriteEventsTest {
         jdbc = new JdbcTemplate(dataSource);
         transactionManager = new DataSourceTransactionManager(dataSource);
         JdbcClient client = JdbcClient.create(dataSource);
-        refreshHotRepository = new RefreshHotRepository(client);
+        refreshHotRepository = new RefreshHotRepository(client, JpaRepositories.of(dataSource).get(RefreshHotRowRepository.class));
         eventOutboxRepository = transactional(new EventOutboxRepository(jdbc, transactionManager, JsonMapper.builder().build()));
         playerCreateRepository = transactional(new PlayerCreateRepository(client, refreshHotRepository, eventOutboxRepository));
 

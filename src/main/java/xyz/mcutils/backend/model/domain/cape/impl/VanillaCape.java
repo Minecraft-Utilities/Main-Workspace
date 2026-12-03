@@ -127,6 +127,13 @@ public class VanillaCape extends Cape<VanillaCape.Part> {
         return cape;
     }
 
+    /**
+     * A cape that is only rendered or fetched as a texture, never serialized, so no owner count is read for it.
+     */
+    public static VanillaCape fromRowForRender(CapeRow capeRow) {
+        return fromRow(capeRow, 0);
+    }
+
     public static VanillaCape fromRow(CapeRow capeRow, long uniqueOwners) {
         return new VanillaCape(
                 capeRow.getId(),

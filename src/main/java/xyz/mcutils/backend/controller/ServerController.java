@@ -11,7 +11,6 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.context.request.WebRequest;
 import xyz.mcutils.backend.common.ConditionalResponses;
 import xyz.mcutils.backend.common.ETags;
-import xyz.mcutils.backend.common.renderer.impl.server.ServerPreviewRenderer;
 import xyz.mcutils.backend.model.domain.server.MinecraftServer;
 import xyz.mcutils.backend.model.domain.server.Platform;
 import xyz.mcutils.backend.model.domain.serverregistry.ServerRegistryEntry;
@@ -71,7 +70,7 @@ public class ServerController {
         serverService.validatePreviewRequest(size);
         CachedMinecraftServer cachedServer = serverService.getServer(platform, hostname);
         MinecraftServer server = cachedServer.getServer();
-        String etag = ServerPreviewRenderer.INSTANCE.etag(server, ServerService.faviconBase64(server), size);
+        String etag = serverService.getServerPreviewEtag(server, size);
         CacheControl cacheControl = CacheControl.maxAge(6, TimeUnit.HOURS).cachePublic();
         ResponseEntity<byte[]> notModified = ConditionalResponses.notModified(webRequest, etag, cacheControl);
         if (notModified != null) {

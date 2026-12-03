@@ -34,8 +34,8 @@ public class RedisBlobCache {
         }
         try {
             return Optional.ofNullable(redis.opsForValue().get(key));
-        } catch (DataAccessException e) {
-            log.warn("Cache read failed for {}: {}", key, e.getMessage());
+        } catch (DataAccessException exception) {
+            log.warn("Cache read failed for {}: {}", key, exception.getMessage());
             return Optional.empty();
         }
     }
@@ -46,8 +46,8 @@ public class RedisBlobCache {
         }
         try {
             redis.opsForValue().set(key, value, ttl);
-        } catch (DataAccessException e) {
-            log.warn("Cache write failed for {}: {}", key, e.getMessage());
+        } catch (DataAccessException exception) {
+            log.warn("Cache write failed for {}: {}", key, exception.getMessage());
         }
     }
 }

@@ -25,12 +25,6 @@ public interface Leaderboard<I> {
     long count(int cap);
 
     /**
-     * Gets the entity's value in this leaderboard, or 0 when the entity is not ranked. This is how
-     * callers outside the leaderboard read the same statistic.
-     */
-    long valueOf(I id);
-
-    /**
      * A ranked entity id and the value it is ranked by.
      */
     record Ranked<I>(I id, long value) {}

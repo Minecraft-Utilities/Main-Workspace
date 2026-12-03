@@ -8,39 +8,45 @@ import xyz.mcutils.backend.model.dto.request.PlayerViewRequest;
 import xyz.mcutils.backend.model.persistence.postgres.PlayerRow;
 import xyz.mcutils.backend.model.token.turnstile.TurnstileResponse;
 import xyz.mcutils.backend.repository.postgres.PlayerViewRepository;
+import xyz.mcutils.backend.repository.postgres.PlayerViewRepository.ViewResult;
 
 import java.time.Instant;
 
 @Service
 public class PlayerViewService {
-
-    @Value("${mc-utils.player-views.auth-token}")
-    public String authToken;
-
-    @Value("${mc-utils.player-views.ip-salt}")
-    public String ipSalt;
+    private static final String UNSET_IP_KEY = "set_me";
 
     private final PlayerService playerService;
     private final TurnstileService turnstileService;
     private final PlayerViewRepository playerViewRepository;
+    private final String ipKey;
 
-    public PlayerViewService(PlayerService playerService, TurnstileService turnstileService, PlayerViewRepository playerViewRepository) {
+    /**
+     * @throws IllegalStateException if the IP hashing key is blank or still the {@code set_me} placeholder,
+     *                               which would leave the stored view hashes unkeyed
+     */
+    public PlayerViewService(
+            PlayerService playerService,
+            TurnstileService turnstileService,
+            PlayerViewRepository playerViewRepository,
+            @Value("${mc-utils.player-views.ip-salt}") String ipKey
+    ) {
+        if (ipKey == null || ipKey.isBlank() || ipKey.equals(UNSET_IP_KEY)) {
+            throw new IllegalStateException("mc-utils.player-views.ip-salt must be set to a secret value");
+        }
         this.playerService = playerService;
         this.turnstileService = turnstileService;
         this.playerViewRepository = playerViewRepository;
+        this.ipKey = ipKey;
     }
 
-    public void countView(PlayerViewRequest request, String ip) {
-        if (authToken == null) {
-            throw new IllegalStateException("Player view auth token has not been set");
-        }
-
-        byte[] ipHash = IPUtils.hashIp(ip, ipSalt);
+    public ViewResult countView(PlayerViewRequest request, String ip) {
+        byte[] ipHash = IPUtils.hashIp(ip, this.ipKey);
         TurnstileResponse turnstileResponse = this.turnstileService.validateToken(request.turnstileToken(), ip);
         if (!turnstileResponse.isSuccess()) {
             throw new BadRequestException("Invalid Turnstile Token");
         }
         PlayerRow player = this.playerService.getPlayer(request.playerQuery());
-        this.playerViewRepository.recordView(player.getPid(), ipHash, Instant.now());
+        return this.playerViewRepository.recordView(player.getPid(), ipHash, Instant.now());
     }
 }

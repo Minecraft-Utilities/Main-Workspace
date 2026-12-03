@@ -1,51 +1,28 @@
 package xyz.mcutils.backend.common;
 
-import jakarta.servlet.http.HttpServletRequest;
 import lombok.experimental.UtilityClass;
 
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
+import java.security.GeneralSecurityException;
 
 @UtilityClass
 public class IPUtils {
-    /**
-     * The headers that contain the IP.
-     */
-    private static final String[] IP_HEADERS = new String[]{"CF-Connecting-IP", "X-Forwarded-For"};
+    private static final String HMAC_ALGORITHM = "HmacSHA256";
 
     /**
-     * Get the real IP from the given request.
-     *
-     * @param request the request
-     * @return the real IP
+     * Keyed hash of an IP, the raw 32 bytes stored in {@code player_view_ips.ip_hash}. The IPv4 space is small
+     * enough to enumerate, so a bare or salt-prefixed digest of a leaked table can be reversed; an HMAC cannot
+     * without the key.
      */
-    public static String getRealIp(HttpServletRequest request) {
-        String ip = request.getRemoteAddr();
-        for (String headerName : IP_HEADERS) {
-            String header = request.getHeader(headerName);
-            if (header == null) {
-                continue;
-            }
-            if (!header.contains(",")) { // Handle single IP
-                ip = header;
-                break;
-            }
-            // Handle multiple IPs - take the first (leftmost client IP)
-            ip = header.split(",")[0].trim();
-        }
-        return ip;
-    }
-
-    /**
-     * Salted SHA-256 of an IP, the raw 32 bytes stored in {@code player_view_ips.ip_hash}.
-     */
-    public static byte[] hashIp(String ip, String salt) {
+    public static byte[] hashIp(String ip, String key) {
         try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            return digest.digest((salt + ip).getBytes(StandardCharsets.UTF_8));
-        } catch (NoSuchAlgorithmException e) {
-            throw new RuntimeException(e);
+            Mac mac = Mac.getInstance(HMAC_ALGORITHM);
+            mac.init(new SecretKeySpec(key.getBytes(StandardCharsets.UTF_8), HMAC_ALGORITHM));
+            return mac.doFinal(ip.getBytes(StandardCharsets.UTF_8));
+        } catch (GeneralSecurityException exception) {
+            throw new IllegalStateException("Could not hash the IP address", exception);
         }
     }
 }

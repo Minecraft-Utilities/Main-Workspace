@@ -142,8 +142,8 @@ public class Skin extends Texture implements PartRenderable<Skin, Skin.SkinPart>
         try {
             BufferedImage image = ImageUtils.decodeImage(webRequest.request(textureUrl).asBytes());
             return image.getWidth() == 64 && image.getHeight() == 32;
-        } catch (IllegalStateException e) {
-            log.debug("Failed to determine legacy skin status for texture URL: {}", textureUrl, e);
+        } catch (IllegalStateException exception) {
+            log.debug("Failed to determine legacy skin status for texture URL: {}", textureUrl, exception);
             return false;
         }
     }
@@ -197,6 +197,13 @@ public class Skin extends Texture implements PartRenderable<Skin, Skin.SkinPart>
                 skinRow.isLegacy(),
                 skinRow.getFirstSeen()
         );
+    }
+
+    /**
+     * A skin that is only rendered or fetched as a texture, never serialized, so no owner count is read for it.
+     */
+    public static Skin fromRowForRender(SkinRow skinRow) {
+        return fromRow(skinRow, 0);
     }
 
     public static Skin fromRowForPlayer(SkinRow skinRow, UUID playerId, long uniqueOwners) {

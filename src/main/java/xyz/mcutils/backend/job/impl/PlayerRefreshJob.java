@@ -27,14 +27,15 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 
 @Component
@@ -100,29 +101,34 @@ public class PlayerRefreshJob implements Job {
         Collection<ScheduleUpdate> unchanged = new ConcurrentLinkedQueue<>();
         Set<Long> finishedIds = ConcurrentHashMap.newKeySet();
         Semaphore inflightFetches = new Semaphore(concurrentFetches);
-        List<CompletableFuture<Void>> futures = new ArrayList<>(playerRows.size());
+        List<Future<?>> futures = new ArrayList<>(playerRows.size());
 
         for (DuePlayer playerRow : playerRows) {
             if (!context.isRunning()) {
                 return;
             }
-            futures.add(CompletableFuture.runAsync(
-                    () -> refreshPlayer(playerRow, failedIds, failureReasons, persisted, unchanged, finishedIds, inflightFetches, context),
-                    refreshExecutor
+            futures.add(refreshExecutor.submit(
+                    () -> refreshPlayer(playerRow, failedIds, failureReasons, persisted, unchanged, finishedIds, inflightFetches, context)
             ));
         }
 
+        // Futures from submit() can be interrupted, unlike CompletableFuture ones, so a timed-out chunk stops its workers.
+        long deadlineNanos = System.nanoTime() + CHUNK_TIMEOUT.toNanos();
         try {
-            CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new))
-                    .orTimeout(CHUNK_TIMEOUT.toSeconds(), TimeUnit.SECONDS)
-                    .join();
-        } catch (CompletionException e) {
+            for (Future<?> future : futures) {
+                future.get(Math.max(0, deadlineNanos - System.nanoTime()), TimeUnit.NANOSECONDS);
+            }
+        } catch (TimeoutException | ExecutionException exception) {
             log.error(
                     "Player refresh chunk timed out or failed for {} players after {}ms",
                     playerRows.size(),
                     System.currentTimeMillis() - chunkStart,
-                    e
+                    exception
             );
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+        } finally {
+            futures.forEach(future -> future.cancel(true));
         }
 
         try {

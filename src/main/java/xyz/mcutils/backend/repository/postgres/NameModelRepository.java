@@ -29,10 +29,14 @@ public class NameModelRepository {
     private static final int TRAINING_PARALLELISM = 2;
 
     private final JdbcClient jdbc;
+    private final NameModelRowRepository modelRepository;
+    private final NameModelProgressRowRepository progressRepository;
     private final Semaphore trainingPermits = new Semaphore(TRAINING_PARALLELISM);
 
-    public NameModelRepository(JdbcClient jdbc) {
+    public NameModelRepository(JdbcClient jdbc, NameModelRowRepository modelRepository, NameModelProgressRowRepository progressRepository) {
         this.jdbc = jdbc;
+        this.modelRepository = modelRepository;
+        this.progressRepository = progressRepository;
     }
 
     /**
@@ -60,11 +64,11 @@ public class NameModelRepository {
             for (Future<?> partition : partitions) {
                 partition.get();
             }
-        } catch (InterruptedException e) {
+        } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
-            throw new IllegalStateException("Interrupted while training the name model", e);
-        } catch (ExecutionException e) {
-            throw new IllegalStateException("Failed to train the name model", e.getCause());
+            throw new IllegalStateException("Interrupted while training the name model", exception);
+        } catch (ExecutionException exception) {
+            throw new IllegalStateException("Failed to train the name model", exception.getCause());
         }
         return names.get();
     }
@@ -77,7 +81,7 @@ public class NameModelRepository {
             List<String> usernames = this.jdbc.sql("""
                             SELECT lower(username)
                             FROM players
-                            WHERE id >= CAST(:low AS uuid) AND (CAST(:high AS uuid) IS NULL OR id < CAST(:high AS uuid))
+                            WHERE uuid >= CAST(:low AS uuid) AND (CAST(:high AS uuid) IS NULL OR uuid < CAST(:high AS uuid))
                               AND char_length(username) BETWEEN :minLength AND :maxLength AND username ~ '^[A-Za-z0-9_]+$'
                             """)
                     .param("minLength", NameModel.MIN_LENGTH)
@@ -100,9 +104,8 @@ public class NameModelRepository {
     }
 
     public Optional<StoredModel> findModel() {
-        return this.jdbc.sql("SELECT model, trained_on FROM name_model WHERE id = 1")
-                .query((rs, row) -> new StoredModel(NameModel.fromBytes(rs.getBytes("model")), rs.getLong("trained_on")))
-                .optional();
+        return this.modelRepository.findById((short) 1)
+                .map(row -> new StoredModel(NameModel.fromBytes(row.getModel()), row.getTrainedOn()));
     }
 
     public void saveModel(NameModel model, long trainedOn) {
@@ -117,13 +120,8 @@ public class NameModelRepository {
     }
 
     public Optional<Progress> findProgress(int length) {
-        return this.jdbc.sql("SELECT cost, last_name, consumed, passes FROM name_model_progress WHERE length = :length")
-                .param("length", length)
-                .query((rs, row) -> new Progress(
-                        new NameRanking.Cursor(rs.getInt("cost"), rs.getString("last_name")),
-                        rs.getLong("consumed"),
-                        rs.getInt("passes")))
-                .optional();
+        return this.progressRepository.findById((short) length)
+                .map(row -> new Progress(new NameRanking.Cursor(row.getCost(), row.getLastName()), row.getConsumed(), row.getPasses()));
     }
 
     public void saveProgress(int length, Progress progress) {

@@ -10,7 +10,7 @@ public class NameChangesMetric extends GaugeWithCallbackMetric {
         super(GaugeWithCallback.builder()
                 .name("name_changes_total")
                 .help("Total number of tracked player name changes")
-                .callback(callback -> callback.call(statisticsService.getNameChangesCount()))
+                .callback(callback -> callback.call(statisticsService.nameChanges()))
                 .register(MetricService.REGISTRY));
     }
 }

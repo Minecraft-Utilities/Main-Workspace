@@ -20,6 +20,24 @@ CREATE TABLE IF NOT EXISTS cape_owners (
 ORDER BY (id, ordinal)
 SETTINGS fsync_after_insert = 1, fsync_part_directory = 1, non_replicated_deduplication_window = 1000, index_granularity = 1024;
 
+-- The highest ordinal a cosmetic had after each batch that gave it new owners. The relay reads it with
+-- batch < N, so a lookup touches one row per batch instead of every owner of a popular cosmetic.
+CREATE TABLE IF NOT EXISTS skin_heads (
+    id UInt64,
+    batch UInt64,
+    ordinal UInt64
+) ENGINE = MergeTree
+ORDER BY (id, batch)
+SETTINGS fsync_after_insert = 1, fsync_part_directory = 1, non_replicated_deduplication_window = 1000, index_granularity = 1024;
+
+CREATE TABLE IF NOT EXISTS cape_heads (
+    id UInt64,
+    batch UInt64,
+    ordinal UInt64
+) ENGINE = MergeTree
+ORDER BY (id, batch)
+SETTINGS fsync_after_insert = 1, fsync_part_directory = 1, non_replicated_deduplication_window = 1000, index_granularity = 1024;
+
 CREATE TABLE IF NOT EXISTS skin_totals (
     id UInt64,
     unique_owners Int64,

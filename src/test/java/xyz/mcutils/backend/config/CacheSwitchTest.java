@@ -9,11 +9,25 @@ import org.springframework.cache.support.SimpleCacheManager;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 import xyz.mcutils.backend.common.redis.RedisBlobCache;
+import xyz.mcutils.backend.common.renderer.impl.server.ServerPreviewRenderer;
+import xyz.mcutils.backend.model.domain.dns.DNSRecord;
+import xyz.mcutils.backend.model.domain.server.Favicon;
+import xyz.mcutils.backend.model.domain.server.MOTD;
+import xyz.mcutils.backend.model.domain.server.MinecraftServer;
+import xyz.mcutils.backend.model.domain.server.Players;
+import xyz.mcutils.backend.model.domain.server.java.JavaMinecraftServer;
+import xyz.mcutils.backend.model.domain.server.java.JavaVersion;
+import xyz.mcutils.backend.service.ServerService;
 
+import java.awt.image.BufferedImage;
 import java.time.Duration;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -50,6 +64,34 @@ class CacheSwitchTest {
     void sizeLimitIsZeroWhileOff() {
         assertEquals(0, OFF.limit(1_000));
         assertEquals(1_000, ON.limit(1_000));
+    }
+
+    @Test
+    void aCacheWithItsOwnFlagNeedsBothSwitchesOn() {
+        assertTrue(ON.allows(true));
+        assertFalse(ON.allows(false));
+        assertFalse(OFF.allows(true));
+        assertFalse(OFF.allows(false));
+    }
+
+    @Test
+    void faviconCacheHoldsNothingWhileOff() {
+        MinecraftServer server = JavaMinecraftServer.builder()
+                .hostname("mc.example.net").ip("203.0.113.7").port(25565).records(new DNSRecord[0])
+                .motd(new MOTD(new String[]{"a", "b"}, new String[]{"a", "b"}, new String[]{"", ""}, "https://x/preview.png"))
+                .players(new Players(1, 2, null))
+                .version(new JavaVersion("Paper 1.21.4", 769, "1.21.4", "Paper"))
+                .favicon(new Favicon(ServerService.DEFAULT_SERVER_ICON, "https://x/favicon.png"))
+                .build();
+
+        BufferedImage firstOff = new ServerPreviewRenderer(OFF).getServerFavicon(server);
+        ServerPreviewRenderer on = new ServerPreviewRenderer(ON);
+        BufferedImage firstOn = on.getServerFavicon(server);
+
+        ServerPreviewRenderer off = new ServerPreviewRenderer(OFF);
+        assertNotSame(off.getServerFavicon(server), off.getServerFavicon(server));
+        assertSame(firstOn, on.getServerFavicon(server));
+        assertNotNull(firstOff);
     }
 
     @Test

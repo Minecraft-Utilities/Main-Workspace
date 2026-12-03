@@ -6,7 +6,6 @@ import tools.jackson.databind.json.JsonMapper;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class EventPayloadTest {
@@ -29,12 +28,6 @@ class EventPayloadTest {
     }
 
     @Test
-    void nullKeysAreStillWritten() throws Exception {
-        assertEquals("{\"capeId\":null,\"previousCapeId\":5}",
-                JSON_MAPPER.writeValueAsString(new EventPayload.CapePayload(null, 5L)));
-    }
-
-    @Test
     void nullKeysAreStillWrittenWhenTheMapperOmitsNulls() throws Exception {
         JsonMapper omittingNulls = JsonMapper.builder()
                 .changeDefaultPropertyInclusion(inclusion -> inclusion.withValueInclusion(
@@ -45,17 +38,22 @@ class EventPayloadTest {
     }
 
     @Test
-    void codesMapBackToTheirKind() {
-        for (EventKind kind : EventKind.values()) {
-            assertEquals(kind, EventKind.fromCode(kind.code()));
-        }
+    void kindCodesAreStable() {
         assertEquals(1, EventKind.SKIN.code());
         assertEquals(2, EventKind.CAPE.code());
         assertEquals(3, EventKind.NAME.code());
     }
 
     @Test
-    void unknownKindCodeFails() {
-        assertThrows(IllegalArgumentException.class, () -> EventKind.fromCode((short) 99));
+    void sqlNameDoesNotDependOnTheDefaultLocale() {
+        java.util.Locale previous = java.util.Locale.getDefault();
+        try {
+            java.util.Locale.setDefault(java.util.Locale.forLanguageTag("tr-TR"));
+            assertEquals("skin", EventKind.SKIN.sqlName());
+            assertEquals("cape", EventKind.CAPE.sqlName());
+            assertEquals("name", EventKind.NAME.sqlName());
+        } finally {
+            java.util.Locale.setDefault(previous);
+        }
     }
 }

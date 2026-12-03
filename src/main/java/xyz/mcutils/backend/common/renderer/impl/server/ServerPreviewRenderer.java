@@ -3,6 +3,7 @@ package xyz.mcutils.backend.common.renderer.impl.server;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Component;
 import xyz.mcutils.backend.Main;
 import xyz.mcutils.backend.common.ETags;
 import xyz.mcutils.backend.common.Fonts;
@@ -13,6 +14,7 @@ import xyz.mcutils.backend.common.color.ColorUtils;
 import xyz.mcutils.backend.common.color.HexColorResult;
 import xyz.mcutils.backend.common.renderer.RenderOptions;
 import xyz.mcutils.backend.common.renderer.Renderer;
+import xyz.mcutils.backend.config.CacheProperties;
 import xyz.mcutils.backend.model.domain.server.MinecraftServer;
 import xyz.mcutils.backend.model.domain.server.Players;
 import xyz.mcutils.backend.service.ServerService;
@@ -25,8 +27,8 @@ import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 
 @Slf4j
+@Component
 public class ServerPreviewRenderer extends Renderer<MinecraftServer> {
-    public static final ServerPreviewRenderer INSTANCE = new ServerPreviewRenderer();
 
     private static final int SCALE = 3;
     private static final int PADDING = 5;
@@ -38,11 +40,6 @@ public class ServerPreviewRenderer extends Renderer<MinecraftServer> {
     private static final int STATUS_ICON_HEIGHT = 8 * SCALE;
     private static final int RIGHT_SPACING = 5 * SCALE;
 
-    private static final Cache<String, BufferedImage> FAVICON_CACHE = Caffeine.newBuilder()
-            .maximumSize(256)
-            .expireAfterAccess(10, TimeUnit.MINUTES)
-            .build();
-
     private static BufferedImage SERVER_BACKGROUND;
     private static BufferedImage PING_ICON;
     private static BufferedImage PING_ICON_SCALED;
@@ -52,9 +49,21 @@ public class ServerPreviewRenderer extends Renderer<MinecraftServer> {
             SERVER_BACKGROUND = ImageIO.read(new ByteArrayInputStream(Objects.requireNonNull(Main.class.getResourceAsStream("/icons/server_background.png")).readAllBytes()));
             PING_ICON = ImageIO.read(new ByteArrayInputStream(Objects.requireNonNull(Main.class.getResourceAsStream("/icons/ping.png")).readAllBytes()));
             PING_ICON_SCALED = ImageUtils.resize(PING_ICON, SCALE);
-        } catch (Exception ex) {
-            log.error("Failed to load server preview assets", ex);
+        } catch (Exception exception) {
+            log.error("Failed to load server preview assets", exception);
         }
+    }
+
+    private final Cache<String, BufferedImage> faviconCache;
+
+    public ServerPreviewRenderer(CacheProperties cacheProperties) {
+        // Caffeine evicts on an executor; run it inline so a zero-sized cache (master switch off) never
+        // serves an entry on the very next read.
+        this.faviconCache = Caffeine.newBuilder()
+                .executor(Runnable::run)
+                .maximumSize(cacheProperties.limit(256))
+                .expireAfterAccess(10, TimeUnit.MINUTES)
+                .build();
     }
 
     @Override
@@ -230,6 +239,6 @@ public class ServerPreviewRenderer extends Renderer<MinecraftServer> {
      */
     public BufferedImage getServerFavicon(MinecraftServer server) {
         // Favicons repeat across every render of the same server; decoding is the expensive part.
-        return FAVICON_CACHE.get(ServerService.faviconBase64(server), ImageUtils::base64ToImage);
+        return this.faviconCache.get(ServerService.faviconBase64(server), ImageUtils::base64ToImage);
     }
 }

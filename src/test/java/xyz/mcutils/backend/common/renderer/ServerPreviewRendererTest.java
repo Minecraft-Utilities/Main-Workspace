@@ -3,6 +3,7 @@ package xyz.mcutils.backend.common.renderer;
 import org.junit.jupiter.api.Test;
 import xyz.mcutils.backend.common.ImageUtils;
 import xyz.mcutils.backend.common.renderer.impl.server.ServerPreviewRenderer;
+import xyz.mcutils.backend.config.CacheProperties;
 import xyz.mcutils.backend.model.domain.dns.DNSRecord;
 import xyz.mcutils.backend.model.domain.server.MOTD;
 import xyz.mcutils.backend.model.domain.server.MinecraftServer;
@@ -17,6 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
 class ServerPreviewRendererTest {
+    private static final ServerPreviewRenderer RENDERER = new ServerPreviewRenderer(new CacheProperties(true));
 
     private static MinecraftServer server() {
         return JavaMinecraftServer.builder()
@@ -29,7 +31,7 @@ class ServerPreviewRendererTest {
 
     @Test
     void canonicalPreviewHasNativeWidthRegardlessOfRequestedSize() {
-        BufferedImage canonical = ServerPreviewRenderer.INSTANCE.renderCanonical(server());
+        BufferedImage canonical = RENDERER.renderCanonical(server());
 
         assertEquals(ServerPreviewRenderer.ROW_WIDTH, canonical.getWidth());
         assertEquals(ServerPreviewRenderer.ROW_WIDTH, ServerPreviewRenderer.resize(canonical, ServerPreviewRenderer.ROW_WIDTH).getWidth());
@@ -39,8 +41,8 @@ class ServerPreviewRendererTest {
     @Test
     void resizingAStoredCanonicalPngMatchesRenderingAtThatSize() {
         MinecraftServer server = server();
-        BufferedImage direct = ServerPreviewRenderer.INSTANCE.render(server, 256);
-        byte[] stored = ImageUtils.imageToBytes(ServerPreviewRenderer.INSTANCE.renderCanonical(server));
+        BufferedImage direct = RENDERER.render(server, 256);
+        byte[] stored = ImageUtils.imageToBytes(RENDERER.renderCanonical(server));
         BufferedImage fromStored = ServerPreviewRenderer.resize(ImageUtils.decodeImage(stored), 256);
 
         assertEquals(256, fromStored.getWidth());

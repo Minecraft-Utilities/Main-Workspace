@@ -6,28 +6,36 @@ import org.springframework.stereotype.Repository;
 import xyz.mcutils.backend.event.EventKind;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Function;
 
 /**
- * A player's skin, cape and name history, read from {@code events} as a key range on
- * {@code (pid, kind)}. Every history is returned newest first, each entry with the value it replaced.
+ * The skin, cape and name history of many players, read from {@code events} as a key range on
+ * {@code (pid, kind)}. Each history is returned newest first, every entry with the value it replaced.
+ * Each read is one query however many players it covers.
  */
 @Repository
 public class PlayerHistoryRepository {
-    // The window spans the whole partition so lagInFrame can see the row before the current one.
+    // The aliases differ from the column names because ClickHouse resolves a name to the alias first, which
+    // would feed the already extracted value back into variantElement. The frame spans the whole partition
+    // so lagInFrame can see the row before the current one.
     private static final String HISTORY_SQL = """
-            SELECT value, previous, at FROM (
+            SELECT pid, changedValue, replacedValue, atMillis FROM (
                 SELECT
-                    value.%1$s AS value,
-                    lagInFrame(value.%1$s, 1, NULL) OVER (ORDER BY at, id ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS previous,
-                    toUnixTimestamp64Milli(at) AS at,
+                    pid,
+                    variantElement(value, {variantType:String}) AS changedValue,
+                    lagInFrame(variantElement(value, {variantType:String}), 1, NULL)
+                        OVER (PARTITION BY pid ORDER BY at, id ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS replacedValue,
+                    toUnixTimestamp64Milli(at) AS atMillis,
+                    at,
                     id
                 FROM events
-                WHERE pid = {pid:UInt64} AND kind = {kind:String}
+                WHERE pid IN {pids:Array(UInt64)} AND kind = {kind:String}
             )
-            ORDER BY at DESC, id DESC
+            ORDER BY pid, at DESC, id DESC
             """;
 
     private final Client client;
@@ -44,31 +52,49 @@ public class PlayerHistoryRepository {
      */
     public record Change<T>(T value, T previous, Instant at) {}
 
-    public List<Change<Long>> skinHistory(long pid) {
-        return history(pid, EventKind.SKIN, "Int64", (row) -> row.getLong("value"), (row) -> row.getLong("previous"));
+    /**
+     * Skin ids of every player in {@code pids}. A player without events is absent from the result.
+     */
+    public Map<Long, List<Change<Long>>> skinHistories(Collection<Long> pids) {
+        return histories(pids, EventKind.SKIN, "Int64", GenericRecord::getLong);
     }
 
-    public List<Change<Long>> capeHistory(long pid) {
-        return history(pid, EventKind.CAPE, "Int64", (row) -> row.getLong("value"), (row) -> row.getLong("previous"));
+    /**
+     * Cape ids of every player in {@code pids}. A player without events is absent from the result.
+     */
+    public Map<Long, List<Change<Long>>> capeHistories(Collection<Long> pids) {
+        return histories(pids, EventKind.CAPE, "Int64", GenericRecord::getLong);
     }
 
-    public List<Change<String>> nameHistory(long pid) {
-        return history(pid, EventKind.NAME, "String", (row) -> row.getString("value"), (row) -> row.getString("previous"));
+    /**
+     * Names of every player in {@code pids}. A player without events is absent from the result.
+     */
+    public Map<Long, List<Change<String>>> nameHistories(Collection<Long> pids) {
+        return histories(pids, EventKind.NAME, "String", GenericRecord::getString);
     }
 
-    private <T> List<Change<T>> history(
-            long pid,
+    private <T> Map<Long, List<Change<T>>> histories(
+            Collection<Long> pids,
             EventKind kind,
             String variantType,
-            Function<GenericRecord, T> valueReader,
-            Function<GenericRecord, T> previousReader
+            ColumnReader<T> reader
     ) {
-        return this.client.queryAll(HISTORY_SQL.formatted(variantType), Map.of("pid", pid, "kind", kind.name().toLowerCase()))
-                .stream()
-                .map((row) -> new Change<>(
-                        row.hasValue("value") ? valueReader.apply(row) : null,
-                        row.hasValue("previous") ? previousReader.apply(row) : null,
-                        Instant.ofEpochMilli(row.getLong("at"))))
-                .toList();
+        if (pids.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, List<Change<T>>> historiesByPid = new HashMap<>();
+        for (GenericRecord row : this.client.queryAll(
+                HISTORY_SQL,
+                Map.of("pids", List.copyOf(pids), "kind", kind.sqlName(), "variantType", variantType))) {
+            historiesByPid.computeIfAbsent(row.getLong("pid"), (_) -> new ArrayList<>()).add(new Change<>(
+                    row.hasValue("changedValue") ? reader.read(row, "changedValue") : null,
+                    row.hasValue("replacedValue") ? reader.read(row, "replacedValue") : null,
+                    Instant.ofEpochMilli(row.getLong("atMillis"))));
+        }
+        return historiesByPid;
+    }
+
+    private interface ColumnReader<T> {
+        T read(GenericRecord row, String column);
     }
 }

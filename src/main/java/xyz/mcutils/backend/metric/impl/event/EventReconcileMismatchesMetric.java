@@ -7,6 +7,8 @@ import xyz.mcutils.backend.event.EventReconciler.Report;
 import xyz.mcutils.backend.metric.Metric;
 import xyz.mcutils.backend.service.MetricService;
 
+import java.util.Locale;
+
 /**
  * The number of cosmetic ids on which ClickHouse disagreed with Postgres in the last nightly
  * reconciliation, by check. Anything above zero means the derived tables have drifted.
@@ -27,7 +29,7 @@ public class EventReconcileMismatchesMetric extends Metric<Gauge> {
 
     public void record(Report report) {
         for (Check check : Check.values()) {
-            getValue().labelValues(check.name().toLowerCase()).set(report.counts().getOrDefault(check, 0L));
+            getValue().labelValues(check.name().toLowerCase(Locale.ROOT)).set(report.counts().getOrDefault(check, 0L));
         }
     }
 }

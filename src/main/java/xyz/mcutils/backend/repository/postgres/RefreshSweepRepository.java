@@ -21,13 +21,28 @@ import java.util.Optional;
 public class RefreshSweepRepository {
     static final Duration CHECKPOINT_INTERVAL = Duration.ofMinutes(1);
 
-    private final JdbcClient jdbc;
-
-    public RefreshSweepRepository(JdbcClient jdbc) {
-        this.jdbc = jdbc;
+    /**
+     * Scalar subquery for when the sweep last checked the player whose pid {@code pidExpression} evaluates
+     * to: the oldest checkpoint of the current pass the cursor had reached the player by, else the last
+     * checkpoint of the previous pass. Null before any checkpoint covers the player.
+     */
+    static String lastPassedSql(String pidExpression) {
+        return """
+                (SELECT COALESCE(
+                    (SELECT min(c.at) FROM refresh_sweep_checkpoints c WHERE c.pass = s.pass AND c.cursor_pid >= %1$s),
+                    (SELECT max(c.at) FROM refresh_sweep_checkpoints c WHERE c.pass = s.pass - 1))
+                 FROM refresh_sweep s WHERE s.id = 1)""".formatted(pidExpression);
     }
 
-    public record SweepCursor(long cursorPid, int pass) {}
+    private final JdbcClient jdbc;
+    private final RefreshSweepCheckpointRepository checkpointRepository;
+
+    public RefreshSweepRepository(JdbcClient jdbc, RefreshSweepCheckpointRepository checkpointRepository) {
+        this.jdbc = jdbc;
+        this.checkpointRepository = checkpointRepository;
+    }
+
+    private record SweepCursor(long cursorPid, int pass) {}
 
     /**
      * Cold players claimed by one sweep step. {@code lastPassed} is when the previous pass finished, which
@@ -35,19 +50,14 @@ public class RefreshSweepRepository {
      */
     public record SweepBatch(List<Long> pids, @Nullable Instant lastPassed) {}
 
-    public SweepCursor cursor() {
-        return this.jdbc.sql("SELECT cursor_pid, pass FROM refresh_sweep WHERE id = 1")
-                .query((resultSet, row) -> new SweepCursor(resultSet.getLong("cursor_pid"), resultSet.getInt("pass")))
-                .single();
-    }
-
     /**
      * Claims the next {@code limit} cold players after the cursor and moves the cursor onto the last one.
      * Hot players are skipped, as they are scheduled on their own. A step that finds fewer players than
      * asked has reached the end of {@code players}: the cursor returns to 0 and the pass increments.
      * <p>
-     * Writes a checkpoint when none has been written in the last {@link #CHECKPOINT_INTERVAL}, and drops the
-     * checkpoints of passes older than the previous one. A wrapping step checkpoints the pass it finishes.
+     * Writes a checkpoint when none has been written in the last {@link #CHECKPOINT_INTERVAL}, and always
+     * when the step wraps, which checkpoints the pass it finishes. Checkpoints of passes older than the
+     * previous one are dropped.
      */
     @Transactional
     public SweepBatch claim(Instant now, int limit) {
@@ -68,14 +78,14 @@ public class RefreshSweepRepository {
                 .param("limit", limit)
                 .query(Long.class)
                 .list();
-        Instant lastPassed = previousPassEnd(cursor.pass());
+        Instant lastPassed = this.checkpointRepository.findLatestCheckpointOfPass(cursor.pass() - 1).orElse(null);
 
         boolean wrapped = pids.size() < limit && (cursor.cursorPid() > 0 || !pids.isEmpty());
         long swept = pids.isEmpty() ? cursor.cursorPid() : pids.getLast();
         if (wrapped) {
             swept = Math.max(swept, this.jdbc.sql("SELECT COALESCE(max(pid), 0) FROM players").query(Long.class).single());
         }
-        boolean checkpointed = writeCheckpoint(now, cursor.pass(), swept);
+        boolean checkpointed = writeCheckpoint(now, cursor.pass(), swept, wrapped);
         long nextCursor = wrapped ? 0 : swept;
         int nextPass = wrapped ? cursor.pass() + 1 : cursor.pass();
         if (nextCursor != cursor.cursorPid() || nextPass != cursor.pass()) {
@@ -93,18 +103,11 @@ public class RefreshSweepRepository {
     }
 
     /**
-     * When the sweep last checked the player: the oldest checkpoint of the current pass the cursor had
-     * reached the player by, else the last checkpoint of the previous pass. Empty before any checkpoint covers
-     * the player.
+     * When the sweep last checked the player, empty before any checkpoint covers it.
      */
     @Transactional(readOnly = true)
     public Optional<Instant> lastPassed(long pid) {
-        OffsetDateTime passed = this.jdbc.sql("""
-                        SELECT COALESCE(
-                            (SELECT min(c.at) FROM refresh_sweep_checkpoints c WHERE c.pass = s.pass AND c.cursor_pid >= :pid),
-                            (SELECT max(c.at) FROM refresh_sweep_checkpoints c WHERE c.pass = s.pass - 1))
-                        FROM refresh_sweep s WHERE s.id = 1
-                        """)
+        OffsetDateTime passed = this.jdbc.sql("SELECT " + lastPassedSql(":pid"))
                 .param("pid", pid)
                 .query((resultSet, row) -> resultSet.getObject(1, OffsetDateTime.class))
                 .list()
@@ -112,26 +115,18 @@ public class RefreshSweepRepository {
         return Optional.ofNullable(passed).map(OffsetDateTime::toInstant);
     }
 
-    private @Nullable Instant previousPassEnd(int pass) {
-        OffsetDateTime end = this.jdbc.sql("SELECT max(at) FROM refresh_sweep_checkpoints WHERE pass = :pass")
-                .param("pass", pass - 1)
-                .query((resultSet, row) -> resultSet.getObject(1, OffsetDateTime.class))
-                .list()
-                .getFirst();
-        return end != null ? end.toInstant() : null;
-    }
-
-    private boolean writeCheckpoint(Instant now, int pass, long cursorPid) {
+    private boolean writeCheckpoint(Instant now, int pass, long cursorPid, boolean force) {
         return this.jdbc.sql("""
                         INSERT INTO refresh_sweep_checkpoints (at, pass, cursor_pid)
                         SELECT :at, :pass, :cursor
-                        WHERE NOT EXISTS (SELECT 1 FROM refresh_sweep_checkpoints WHERE at > :since)
+                        WHERE CAST(:force AS boolean) OR NOT EXISTS (SELECT 1 FROM refresh_sweep_checkpoints WHERE at > :since)
                         ON CONFLICT (at) DO NOTHING
                         """)
                 .param("at", OffsetDateTime.ofInstant(now, ZoneOffset.UTC))
                 .param("since", OffsetDateTime.ofInstant(now.minus(CHECKPOINT_INTERVAL), ZoneOffset.UTC))
                 .param("pass", pass)
                 .param("cursor", cursorPid)
+                .param("force", force)
                 .update() > 0;
     }
 }

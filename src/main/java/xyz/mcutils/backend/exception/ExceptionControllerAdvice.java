@@ -1,5 +1,6 @@
 package xyz.mcutils.backend.exception;
 
+import com.clickhouse.client.api.ClickHouseException;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
@@ -46,8 +47,24 @@ public final class ExceptionControllerAdvice {
         return ResponseEntity.badRequest().body(new ErrorResponse(HttpStatus.BAD_REQUEST, message));
     }
 
+    /**
+     * The event-store reads are the only users of ClickHouse, so a failure there means the store is
+     * unreachable or overloaded, not that the request was wrong; 503 tells clients to retry.
+     */
+    @ExceptionHandler(ClickHouseException.class)
+    public ResponseEntity<ErrorResponse> handleClickHouse(ClickHouseException ex, HttpServletResponse response) {
+        stripEtag(response);
+        log.warn("ClickHouse request failed: {}", ex.getMessage());
+        return new ResponseEntity<>(new ErrorResponse(HttpStatus.SERVICE_UNAVAILABLE, "The statistics store is unavailable. Please try again."), HttpStatus.SERVICE_UNAVAILABLE);
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<?> handleException(@NonNull Exception ex, HttpServletResponse response) {
+        for (Throwable cause = ex.getCause(); cause != null && cause != cause.getCause(); cause = cause.getCause()) {
+            if (cause instanceof ClickHouseException clickHouseException) {
+                return handleClickHouse(clickHouseException, response);
+            }
+        }
         stripEtag(response);
         HttpStatus status = null; // Get the HTTP status
         if (ex instanceof NoResourceFoundException) { // Not found

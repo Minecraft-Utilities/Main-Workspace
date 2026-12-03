@@ -18,7 +18,6 @@ public abstract class TableLeaderboard<I> implements Leaderboard<I> {
     private final Class<I> idType;
     private final String pageSql;
     private final String countSql;
-    private final String valueSql;
 
     /**
      * @param valueSelect the SQL expression whose result is reported as the entry's value, or null
@@ -40,7 +39,6 @@ public abstract class TableLeaderboard<I> implements Leaderboard<I> {
         this.pageSql = "SELECT " + idColumn + " AS id, " + reportedValue + " AS value FROM " + table + where
                 + " ORDER BY " + valueColumn + " DESC, " + idColumn + " LIMIT :limit OFFSET :offset";
         this.countSql = "SELECT COUNT(*) FROM (SELECT 1 FROM " + table + where + " LIMIT :cap) capped";
-        this.valueSql = "SELECT " + reportedValue + " FROM " + table + " WHERE " + idColumn + " = :id";
     }
 
     @Override
@@ -60,10 +58,5 @@ public abstract class TableLeaderboard<I> implements Leaderboard<I> {
     @Override
     public long count(int cap) {
         return this.jdbc.sql(this.countSql).param("cap", cap).query(Long.class).single();
-    }
-
-    @Override
-    public long valueOf(I id) {
-        return this.jdbc.sql(this.valueSql).param("id", id).query(Long.class).optional().orElse(0L);
     }
 }

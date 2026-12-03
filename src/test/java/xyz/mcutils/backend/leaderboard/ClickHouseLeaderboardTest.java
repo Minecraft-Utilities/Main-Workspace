@@ -1,16 +1,9 @@
 package xyz.mcutils.backend.leaderboard;
 
 import com.clickhouse.client.api.Client;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.postgresql.ds.PGSimpleDataSource;
-import org.testcontainers.containers.GenericContainer;
-import org.testcontainers.containers.wait.strategy.Wait;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.postgresql.PostgreSQLContainer;
-import xyz.mcutils.backend.common.clickhouse.ClickHouseMigrator;
+import xyz.mcutils.backend.event.EventStoreFixture;
 import xyz.mcutils.backend.leaderboard.Leaderboard.Ranked;
 import xyz.mcutils.backend.leaderboard.impl.cape.top.TopCapesLeaderboard;
 import xyz.mcutils.backend.leaderboard.impl.skin.VanillaSkinSeeder;
@@ -29,46 +22,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-@Testcontainers
 class ClickHouseLeaderboardTest {
-    private static final GenericContainer<?> CLICKHOUSE = new GenericContainer<>("clickhouse/clickhouse-server:26.8")
-            .withEnv("CLICKHOUSE_USER", "mcutils")
-            .withEnv("CLICKHOUSE_PASSWORD", "mcutils")
-            .withEnv("CLICKHOUSE_DB", "mcutils")
-            .withExposedPorts(8123)
-            .waitingFor(Wait.forHttp("/ping").forPort(8123));
-    private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18-alpine");
     private static final List<String> TABLES = List.of(
             "skin_totals", "cape_totals", "skin_firsts", "player_name_changes", "skin_equips_window", "vanilla_skins",
             "skin_ranking", "cape_ranking", "latest_skin_ranking", "name_change_ranking", "skin_trending_ranking");
 
-    private static Client client;
-
-    @BeforeAll
-    static void startContainers() {
-        CLICKHOUSE.start();
-        POSTGRES.start();
-        client = new Client.Builder()
-                .addEndpoint("http://" + CLICKHOUSE.getHost() + ":" + CLICKHOUSE.getMappedPort(8123))
-                .setUsername("mcutils")
-                .setPassword("mcutils")
-                .setDefaultDatabase("mcutils")
-                .build();
-        PGSimpleDataSource dataSource = new PGSimpleDataSource();
-        dataSource.setUrl(POSTGRES.getJdbcUrl());
-        dataSource.setUser(POSTGRES.getUsername());
-        dataSource.setPassword(POSTGRES.getPassword());
-        new ClickHouseMigrator(client, dataSource, "classpath:db/clickhouse/V*.sql").migrate();
-    }
-
-    @AfterAll
-    static void stopContainers() {
-        if (client != null) {
-            client.close();
-        }
-        POSTGRES.stop();
-        CLICKHOUSE.stop();
-    }
+    private static final Client client = EventStoreFixture.get().client();
 
     @BeforeEach
     void emptyTables() {
@@ -158,8 +117,6 @@ class ClickHouseLeaderboardTest {
         assertEquals(25, leaderboard.page(Integer.MAX_VALUE, 0).size());
         assertEquals(25, leaderboard.count(Integer.MAX_VALUE));
         assertEquals(10, leaderboard.count(10));
-        assertEquals(990, leaderboard.valueOf(10L));
-        assertEquals(0, leaderboard.valueOf(999L));
     }
 
     @Test
@@ -191,13 +148,34 @@ class ClickHouseLeaderboardTest {
         SkinRepository skinRepository = mock(SkinRepository.class);
         when(skinRepository.findByTextureIdIn(org.mockito.ArgumentMatchers.anyCollection())).thenReturn(List.of(first, second));
 
-        VanillaSkinSeeder seeder = new VanillaSkinSeeder(skinRepository, client);
+        VanillaSkinSeeder seeder = new VanillaSkinSeeder(skinRepository, client, 60_000);
         seeder.seed();
         seeder.seed();
 
         Set<Long> ids = Set.copyOf(client.queryAll("SELECT id FROM vanilla_skins FINAL").stream().map((row) -> row.getLong("id")).toList());
         assertEquals(Set.of(7L, 9L), ids);
         assertEquals(2, client.queryAll("SELECT id FROM vanilla_skins FINAL").size());
+    }
+
+    @Test
+    void seederSwallowsAnUnreachableClickHouse() {
+        SkinRow skin = mock(SkinRow.class);
+        when(skin.getId()).thenReturn(7L);
+        SkinRepository skinRepository = mock(SkinRepository.class);
+        when(skinRepository.findByTextureIdIn(org.mockito.ArgumentMatchers.anyCollection())).thenReturn(List.of(skin));
+        Client unreachable = new Client.Builder()
+                .addEndpoint("http://127.0.0.1:1")
+                .setUsername("mcutils")
+                .setPassword("mcutils")
+                .setConnectTimeout(500, java.time.temporal.ChronoUnit.MILLIS)
+                .setMaxRetries(0)
+                .build();
+
+        try (unreachable) {
+            new VanillaSkinSeeder(skinRepository, unreachable, 5_000).seed();
+        }
+
+        assertEquals(0, client.queryAll("SELECT id FROM vanilla_skins").size());
     }
 
     private static void execute(String sql) {

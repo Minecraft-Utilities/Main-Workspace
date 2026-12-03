@@ -59,6 +59,8 @@ class PlayerHistoryReadTest {
     private OwnerRepository ownerRepository;
     private SkinService skinService;
     private CapeService capeService;
+    private PlayerRefreshRepository refreshRepository;
+    private PlayerSubmissionRepository submissionRepository;
     private PlayerService playerService;
     private long firstSkinId;
     private long secondSkinId;
@@ -115,13 +117,20 @@ class PlayerHistoryReadTest {
         when(this.capeService.getCapeRows(anyCollection())).thenReturn(Map.of(this.capeId, capeRow(this.capeId)));
 
         PlayerRefreshRepository refreshRepository = mock(PlayerRefreshRepository.class);
-        when(refreshRepository.loadStats(any(Long.class)))
-                .thenReturn(Optional.of(new PlayerRefreshRepository.PlayerStats(FOURTH, 7)));
-        PlayerSubmissionRepository submissionRepository = mock(PlayerSubmissionRepository.class);
-        when(submissionRepository.countFor(any(Long.class))).thenReturn(3L);
+        when(refreshRepository.loadStats(anyCollection())).thenAnswer((invocation) -> {
+            java.util.Collection<Long> pids = invocation.getArgument(0);
+            return pids.stream().collect(java.util.stream.Collectors.toMap(
+                    (pid) -> pid, (pid) -> new PlayerRefreshRepository.PlayerStats(FOURTH, 7)));
+        });
+        this.submissionRepository = mock(PlayerSubmissionRepository.class);
+        when(this.submissionRepository.countFor(anyCollection())).thenAnswer((invocation) -> {
+            java.util.Collection<Long> pids = invocation.getArgument(0);
+            return pids.stream().collect(java.util.stream.Collectors.toMap((pid) -> pid, (pid) -> 3L));
+        });
+        this.refreshRepository = refreshRepository;
         this.playerService = new PlayerService(null, this.skinService, this.capeService, null,
                 new PlayerHistoryRepository(fixture.client()), this.ownerRepository, refreshRepository, null, null, null, null,
-                null, submissionRepository, null, null, 64);
+                null, this.submissionRepository, null, null, 64);
     }
 
     @Test
@@ -175,6 +184,14 @@ class PlayerHistoryReadTest {
         this.playerService.toFullPlayers(List.of(this.alpha, this.charlie));
         verify(this.ownerRepository, times(1)).uniqueOwners(eq(CosmeticFamily.SKIN), anyCollection());
         verify(this.ownerRepository, times(1)).uniqueOwners(eq(CosmeticFamily.CAPE), anyCollection());
+    }
+
+    @Test
+    void profileCountersAreReadOncePerListWhateverItsSize() {
+        this.playerService.toFullPlayers(List.of(this.alpha, this.bravo, this.charlie));
+
+        verify(this.refreshRepository, times(1)).loadStats(anyCollection());
+        verify(this.submissionRepository, times(1)).countFor(anyCollection());
     }
 
     private static PlayerRow player(long pid, String username, long skinId, Long capeId) {

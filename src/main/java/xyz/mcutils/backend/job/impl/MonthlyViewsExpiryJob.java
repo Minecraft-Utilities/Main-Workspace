@@ -42,7 +42,7 @@ public class MonthlyViewsExpiryJob implements Job {
         do {
             expired = this.playerViewRepository.expire(Instant.now(), BATCH_SIZE);
             total += expired;
-        } while (expired == BATCH_SIZE);
+        } while (expired == BATCH_SIZE && context.isRunning());
         if (total > 0) {
             LOGGER.info("Expired {} monthly views", total);
             return JobResult.WORKED;

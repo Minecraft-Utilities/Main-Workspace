@@ -133,8 +133,8 @@ public class MetricService {
             this.topSubmittedPlayersMetric.refresh();
             this.submissionQueueSizeMetric.refresh();
             this.previousUsernameChecksDueMetric.refresh();
-        } catch (Exception e) {
-            log.warn("Failed to refresh cached metrics: {}", e.toString());
+        } catch (Exception exception) {
+            log.warn("Failed to refresh cached metrics: {}", exception.toString());
         }
     }
 }

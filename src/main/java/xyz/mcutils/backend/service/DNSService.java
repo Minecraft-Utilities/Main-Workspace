@@ -42,15 +42,15 @@ public class DNSService {
     private final org.xbill.DNS.SimpleResolver resolver;
 
     public DNSService(@Value("${mc-utils.cache.dns.enabled}") boolean cacheEnabled, @Value("${mc-utils.cache.dns.ttl}") int objectCacheTtl, CacheProperties cacheProperties) {
-        this.objectCache = cacheEnabled
-                ? CacheBuilder.newBuilder().expireAfterWrite(objectCacheTtl, TimeUnit.MINUTES).maximumSize(cacheProperties.limit(10_000)).build()
+        this.objectCache = cacheProperties.allows(cacheEnabled)
+                ? CacheBuilder.newBuilder().expireAfterWrite(objectCacheTtl, TimeUnit.MINUTES).maximumSize(10_000).build()
                 : null;
         org.xbill.DNS.SimpleResolver resolver = null;
         try {
             resolver = new org.xbill.DNS.SimpleResolver();
             resolver.setTimeout(Duration.ofSeconds(2));
-        } catch (Exception e) {
-            log.warn("Failed to configure DNS resolver timeout, using dnsjava defaults", e);
+        } catch (Exception exception) {
+            log.warn("Failed to configure DNS resolver timeout, using dnsjava defaults", exception);
         }
         this.resolver = resolver;
     }

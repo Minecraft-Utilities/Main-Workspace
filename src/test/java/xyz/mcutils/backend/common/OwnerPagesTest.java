@@ -3,7 +3,6 @@ package xyz.mcutils.backend.common;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import xyz.mcutils.backend.event.EventPayload.CapePayload;
 import xyz.mcutils.backend.event.EventPayload.SkinPayload;
@@ -14,6 +13,7 @@ import xyz.mcutils.backend.model.domain.cape.CapeOwnerEntry;
 import xyz.mcutils.backend.model.domain.skin.SkinOwnerEntry;
 import xyz.mcutils.backend.repository.clickhouse.CosmeticFamily;
 import xyz.mcutils.backend.repository.clickhouse.OwnerRepository;
+import xyz.mcutils.backend.repository.postgres.JpaRepositories;
 import xyz.mcutils.backend.repository.postgres.PlayerIdRepository;
 
 import java.time.Instant;
@@ -63,7 +63,7 @@ class OwnerPagesTest {
         }
         fixture.publish(events);
         this.ownerPages = new OwnerPages(new OwnerRepository(fixture.client()),
-                new PlayerIdRepository(JdbcClient.create(fixture.dataSource())));
+                JpaRepositories.of(fixture.dataSource()).get(PlayerIdRepository.class));
     }
 
     @Test
@@ -134,6 +134,6 @@ class OwnerPagesTest {
     }
 
     private static UUID uuidOf(long pid) {
-        return new PlayerIdRepository(JdbcClient.create(fixture.dataSource())).findByPids(List.of(pid)).get(pid).uuid();
+        return JpaRepositories.of(fixture.dataSource()).get(PlayerIdRepository.class).findByPids(List.of(pid)).get(pid).uuid();
     }
 }

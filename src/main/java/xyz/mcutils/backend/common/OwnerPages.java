@@ -49,7 +49,7 @@ public class OwnerPages {
     public <T> Pagination.Page<T> page(CosmeticFamily family, long id, int page, String sort, EntryFactory<T> entryFactory) {
         Pagination<T> pagination = new Pagination<T>()
                 .setItemsPerPage(OWNERS_PER_PAGE)
-                .setTotalItems(this.ownerRepository.counts(family, id).uniqueOwners());
+                .setTotalItems(this.ownerRepository.ownerCount(family, id));
         if (pagination.isEmpty()) {
             return pagination.empty();
         }

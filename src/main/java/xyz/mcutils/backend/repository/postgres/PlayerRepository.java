@@ -1,6 +1,7 @@
 package xyz.mcutils.backend.repository.postgres;
 
 import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -14,10 +15,20 @@ import xyz.mcutils.backend.model.persistence.postgres.SkinRow;
 import java.util.*;
 
 public interface PlayerRepository extends JpaRepository<PlayerRow, Long> {
-    @Query("SELECT p.pid FROM PlayerRow p WHERE UPPER(p.username) = UPPER(:username)")
-    Optional<Long> findPidByUsernameIgnoreCase(@Param("username") String username);
+    /**
+     * Usernames are not unique, as a stale name outlives a rename, so the newest player comes first.
+     */
+    @Query("SELECT p.pid FROM PlayerRow p WHERE UPPER(p.username) = UPPER(:username) ORDER BY p.pid DESC")
+    List<Long> findPidsByUsernameIgnoreCase(@Param("username") String username, Limit limit);
 
-    /** Resolves the pid first: a joined username predicate makes the planner pick a parallel plan that costs far more than two index lookups. */
+    default Optional<Long> findPidByUsernameIgnoreCase(String username) {
+        return findPidsByUsernameIgnoreCase(username, Limit.of(1)).stream().findFirst();
+    }
+
+    /**
+     * Resolves the pid first: a joined username predicate makes the planner pick a parallel plan that costs far
+     * more than two index lookups.
+     */
     default Optional<PlayerRow> findByUsernameIgnoreCase(String username) {
         return findPidByUsernameIgnoreCase(username).flatMap(this::findById);
     }
@@ -28,7 +39,6 @@ public interface PlayerRepository extends JpaRepository<PlayerRow, Long> {
 
     @EntityGraph(attributePaths = {"skin", "cape"})
     Optional<PlayerRow> findByUuid(UUID uuid);
-
 
     /**
      * Case-insensitive prefix search, written as a byte-order range so the {@code text_pattern_ops} index serves it

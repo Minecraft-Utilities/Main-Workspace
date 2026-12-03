@@ -66,14 +66,14 @@ public class PlayerCreateRepository {
     private Map<Long, PlayerRow> insertPlayers(List<PlayerRow> rows) {
         Map<UUID, PlayerRow> rowsByUuid = new HashMap<>();
         rows.forEach(row -> rowsByUuid.putIfAbsent(row.getUuid(), row));
-        int n = rows.size();
-        String[] ids = new String[n];
-        String[] names = new String[n];
-        boolean[] legacy = new boolean[n];
-        long[] skinIds = new long[n];
-        Long[] capeIds = new Long[n];
-        long[] firstSeen = new long[n];
-        for (int i = 0; i < n; i++) {
+        int rowCount = rows.size();
+        String[] ids = new String[rowCount];
+        String[] names = new String[rowCount];
+        boolean[] legacy = new boolean[rowCount];
+        long[] skinIds = new long[rowCount];
+        Long[] capeIds = new Long[rowCount];
+        long[] firstSeen = new long[rowCount];
+        for (int i = 0; i < rowCount; i++) {
             PlayerRow row = rows.get(i);
             ids[i] = row.getUuid().toString();
             names[i] = row.getUsername();

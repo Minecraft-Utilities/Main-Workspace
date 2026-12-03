@@ -1,5 +1,7 @@
 package xyz.mcutils.backend.event;
 
+import java.util.Locale;
+
 /**
  * The kinds of event the store records. The codes are persisted in the outbox, so they never
  * change or get reused.
@@ -19,6 +21,14 @@ public enum EventKind {
 
     public short code() {
         return this.code;
+    }
+
+    /**
+     * The value of this kind in the ClickHouse {@code events.kind} enum. Locale-independent, so a
+     * Turkish default locale cannot turn {@code SKIN} into {@code skın}.
+     */
+    public String sqlName() {
+        return name().toLowerCase(Locale.ROOT);
     }
 
     public Class<? extends EventPayload> payloadType() {

@@ -14,16 +14,16 @@ public class NameSweepRepository {
     public record Progress(long nextIndex, int passes) {}
 
     private final JdbcClient jdbc;
+    private final NameSweepProgressRepository progressRepository;
 
-    public NameSweepRepository(JdbcClient jdbc) {
+    public NameSweepRepository(JdbcClient jdbc, NameSweepProgressRepository progressRepository) {
         this.jdbc = jdbc;
+        this.progressRepository = progressRepository;
     }
 
     public Optional<Progress> findProgress(int length) {
-        return this.jdbc.sql("SELECT next_index, passes FROM name_sweep_progress WHERE length = :length")
-                .param("length", length)
-                .query((rs, row) -> new Progress(rs.getLong("next_index"), rs.getInt("passes")))
-                .optional();
+        return this.progressRepository.findById((short) length)
+                .map(row -> new Progress(row.getNextIndex(), row.getPasses()));
     }
 
     public void saveProgress(int length, long nextIndex, int passes) {
@@ -53,7 +53,7 @@ public class NameSweepRepository {
                         )
                         """)
                 .param("names", names.toArray(String[]::new))
-                .query((rs, row) -> rs.getString("username"))
+                .query((resultSet, row) -> resultSet.getString("username"))
                 .list();
     }
 }

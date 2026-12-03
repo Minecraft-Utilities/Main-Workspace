@@ -1,114 +1,57 @@
 package xyz.mcutils.backend.event;
 
-import com.clickhouse.client.api.Client;
 import io.prometheus.metrics.model.registry.PrometheusRegistry;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.postgresql.ds.PGSimpleDataSource;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.DataSourceTransactionManager;
-import org.springframework.transaction.support.TransactionTemplate;
-import org.testcontainers.containers.GenericContainer;
-import org.testcontainers.containers.wait.strategy.Wait;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.json.JsonMapper;
-import xyz.mcutils.backend.common.clickhouse.ClickHouseMigrator;
 import xyz.mcutils.backend.event.EventReconciler.Check;
 import xyz.mcutils.backend.event.EventReconciler.Mismatch;
 import xyz.mcutils.backend.event.EventReconciler.Report;
 import xyz.mcutils.backend.metric.impl.event.EventReconcileMismatchesMetric;
 
-import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
-import java.util.UUID;
-import java.util.concurrent.ExecutionException;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-@Testcontainers
 class EventReconcilerTest {
-    private static final GenericContainer<?> CLICKHOUSE = new GenericContainer<>("clickhouse/clickhouse-server:26.8")
-            .withEnv("CLICKHOUSE_USER", "mcutils")
-            .withEnv("CLICKHOUSE_PASSWORD", "mcutils")
-            .withEnv("CLICKHOUSE_DB", "mcutils")
-            .withExposedPorts(8123)
-            .waitingFor(Wait.forHttp("/ping").forPort(8123));
-    private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18-alpine");
-    private static final List<String> TABLES = List.of(
-            "events", "skin_owners", "cape_owners", "skin_totals", "cape_totals", "skin_firsts", "cape_firsts",
-            "skin_equips_window", "player_name_changes", "stats_minutely", "stats_totals");
+    private static final EventStoreFixture FIXTURE = EventStoreFixture.get();
     private static final Instant NOW = Instant.parse("2026-01-01T00:00:00Z");
+    private static final long LONG_WAIT_MILLIS = 10_000;
 
-    private static Client client;
-    private static PGSimpleDataSource dataSource;
-    private static JdbcTemplate jdbc;
-    private static TransactionTemplate transaction;
-    private static EventOutboxRepository repository;
-    private static RelayLock lock;
-    private static EventReconciler reconciler;
+    private World world;
 
-    @BeforeAll
-    static void startContainers() throws Exception {
-        CLICKHOUSE.start();
-        POSTGRES.start();
-        client = new Client.Builder()
-                .addEndpoint("http://" + CLICKHOUSE.getHost() + ":" + CLICKHOUSE.getMappedPort(8123))
-                .setUsername("mcutils")
-                .setPassword("mcutils")
-                .setDefaultDatabase("mcutils")
-                .build();
-        dataSource = new PGSimpleDataSource();
-        dataSource.setUrl(POSTGRES.getJdbcUrl());
-        dataSource.setUser(POSTGRES.getUsername());
-        dataSource.setPassword(POSTGRES.getPassword());
-        jdbc = new JdbcTemplate(dataSource);
-        DataSourceTransactionManager transactionManager = new DataSourceTransactionManager(dataSource);
-        transaction = new TransactionTemplate(transactionManager);
-        repository = new EventOutboxRepository(jdbc, transactionManager, JsonMapper.builder().build());
-        lock = new RelayLock(() -> dataSource.getConnection());
-        reconciler = new EventReconciler(jdbc, transactionManager, client, lock);
-
-        try (var migration = EventReconcilerTest.class.getResourceAsStream("/db/migration/V73__event_outbox.sql")) {
-            jdbc.execute(new String(migration.readAllBytes(), StandardCharsets.UTF_8));
-        }
-        // Only the columns the reconciliation reads; the full players table needs the whole Flyway history.
-        jdbc.execute("CREATE TABLE players (id UUID PRIMARY KEY, skin_id BIGINT NOT NULL, cape_id BIGINT)");
-        new ClickHouseMigrator(client, dataSource, "classpath:db/clickhouse/V*.sql").migrate();
-    }
-
-    @AfterAll
-    static void stopContainers() {
-        if (client != null) {
-            client.close();
-        }
-        POSTGRES.stop();
-        CLICKHOUSE.stop();
-    }
+    /**
+     * Three players over three skins and two capes. Player 1 ends on skin B without a cape, player 2
+     * on skin A with cape Y, player 3 on skin A with cape X, and the events say exactly that.
+     */
+    private record World(long skinA, long skinB, long skinC, long capeX, long capeY, long player1, long player2, long player3) {}
 
     @BeforeEach
-    void emptyStores() throws Exception {
-        jdbc.execute("TRUNCATE event_outbox RESTART IDENTITY");
-        jdbc.execute("ALTER SEQUENCE event_relay_batch_seq RESTART");
-        jdbc.execute("TRUNCATE players");
-        for (String table : TABLES) {
-            client.execute("TRUNCATE TABLE " + table).get();
-        }
+    void emptyStoresAndBuildTheWorld() {
+        FIXTURE.reset();
+        long skinA = FIXTURE.insertSkin("01");
+        long skinB = FIXTURE.insertSkin("02");
+        long skinC = FIXTURE.insertSkin("03");
+        long capeX = FIXTURE.insertCape("01");
+        long capeY = FIXTURE.insertCape("02");
+        long player1 = FIXTURE.insertPlayer("one", skinB);
+        long player2 = FIXTURE.insertPlayer("two", skinA);
+        long player3 = FIXTURE.insertPlayer("three", skinA);
+        setCape(player2, capeY);
+        setCape(player3, capeX);
+        this.world = new World(skinA, skinB, skinC, capeX, capeY, player1, player2, player3);
     }
 
     @Test
     void consistentDataReportsNoMismatches() throws Exception {
-        append(baseEvents());
-        relayAll();
-        setPlayers(baseState());
+        publishBaseEvents();
 
         Report report = reconcile();
 
@@ -119,27 +62,25 @@ class EventReconcilerTest {
 
     @Test
     void deliberateMismatchesAreCountedPerCheckWithExamples() throws Exception {
-        append(baseEvents());
-        relayAll();
-        setPlayers(baseState());
-        execute("INSERT INTO skin_totals (id, unique_owners, current_owners) VALUES (10, 0, 1)");
-        execute("INSERT INTO cape_totals (id, unique_owners, current_owners) VALUES (20, 1, 0), (99, 0, 4)");
+        publishBaseEvents();
+        execute("INSERT INTO skin_totals (id, unique_owners, current_owners) VALUES (" + this.world.skinA() + ", 0, 1)");
+        execute("INSERT INTO cape_totals (id, unique_owners, current_owners) VALUES (" + this.world.capeX() + ", 1, 0), (99, 0, 4)");
 
         Report report = reconcile();
 
         assertEquals(Map.of(Check.SKIN_CURRENT_OWNERS, 1L, Check.CAPE_CURRENT_OWNERS, 1L, Check.SKIN_UNIQUE_OWNERS, 0L, Check.CAPE_UNIQUE_OWNERS, 1L), report.counts());
         assertEquals(3, report.total());
-        assertTrue(report.examples().contains(new Mismatch(Check.SKIN_CURRENT_OWNERS, 10, 2, 3)));
+        assertTrue(report.examples().contains(new Mismatch(Check.SKIN_CURRENT_OWNERS, this.world.skinA(), 2, 3)));
         assertTrue(report.examples().contains(new Mismatch(Check.CAPE_CURRENT_OWNERS, 99, 0, 4)));
-        assertTrue(report.examples().contains(new Mismatch(Check.CAPE_UNIQUE_OWNERS, 20, 2, 3)));
+        assertTrue(report.examples().contains(new Mismatch(Check.CAPE_UNIQUE_OWNERS, this.world.capeX(), 2, 3)));
     }
 
     @Test
     void playersTheEventStoreDoesNotKnowAreAMismatch() throws Exception {
-        append(baseEvents());
-        relayAll();
-        setPlayers(baseState());
-        jdbc.update("INSERT INTO players (id, skin_id, cape_id) VALUES (?, 77, 78)", UUID.randomUUID());
+        publishBaseEvents();
+        long unknownSkin = FIXTURE.insertSkin("04");
+        long unknownCape = FIXTURE.insertCape("03");
+        setCape(FIXTURE.insertPlayer("four", unknownSkin), unknownCape);
 
         Report report = reconcile();
 
@@ -148,116 +89,166 @@ class EventReconcilerTest {
 
     @Test
     void examplesAreBoundedButCountsAreExact() throws Exception {
-        for (int id = 1; id <= EventReconciler.MAX_SAMPLE + 5; id++) {
+        for (int id = 100; id < 100 + EventReconciler.MAX_SAMPLE + 5; id++) {
             execute("INSERT INTO skin_totals (id, unique_owners, current_owners) VALUES (" + id + ", 0, 1)");
         }
 
         Report report = reconcile();
 
-        assertEquals(EventReconciler.MAX_SAMPLE + 5, report.counts().get(Check.SKIN_CURRENT_OWNERS));
+        // Plus the two skins the world's players wear, which ClickHouse has never heard of.
+        assertEquals(EventReconciler.MAX_SAMPLE + 5 + 2, report.counts().get(Check.SKIN_CURRENT_OWNERS));
         assertEquals(EventReconciler.MAX_SAMPLE, report.examples().size());
     }
 
     @Test
+    void mismatchesFarApartAreFoundByDrillingDownThroughSeveralChunks() throws Exception {
+        publishBaseEvents();
+        for (long id : new long[] {5, 1234, 2345}) {
+            execute("INSERT INTO skin_totals (id, unique_owners, current_owners) VALUES (" + id + ", 0, 1)");
+        }
+
+        Report report = reconciler(1000, LONG_WAIT_MILLIS).reconcile().orElseThrow();
+
+        assertEquals(3, report.counts().get(Check.SKIN_CURRENT_OWNERS));
+        assertEquals(3, report.total());
+        assertEquals(List.of(
+                new Mismatch(Check.SKIN_CURRENT_OWNERS, 5, 0, 1),
+                new Mismatch(Check.SKIN_CURRENT_OWNERS, 1234, 0, 1),
+                new Mismatch(Check.SKIN_CURRENT_OWNERS, 2345, 0, 1)), report.examples());
+    }
+
+    @Test
+    void errorsThatCancelOutInCountAreStillFoundByTheWeightedSum() throws Exception {
+        long skin4 = FIXTURE.insertSkin("04");
+        long skin5 = FIXTURE.insertSkin("05");
+        FIXTURE.insertPlayer("five", skin4);
+        // Players hold skin 4 but ClickHouse has skin 5: one owner each side of the same bucket.
+        execute("INSERT INTO skin_totals (id, unique_owners, current_owners) VALUES (" + skin5 + ", 0, 1)");
+        publishBaseEvents();
+        execute("TRUNCATE TABLE skin_totals");
+        execute("INSERT INTO skin_totals (id, unique_owners, current_owners) VALUES ("
+                + this.world.skinA() + ", 3, 2), (" + this.world.skinB() + ", 1, 1), (" + skin5 + ", 0, 1)");
+
+        Report report = reconciler(1000, LONG_WAIT_MILLIS).reconcile().orElseThrow();
+
+        assertTrue(report.examples().contains(new Mismatch(Check.SKIN_CURRENT_OWNERS, skin4, 1, 0)));
+        assertTrue(report.examples().contains(new Mismatch(Check.SKIN_CURRENT_OWNERS, skin5, 0, 1)));
+    }
+
+    @Test
     void pendingAndClaimedOutboxRowsAreAccountedFor() throws Exception {
-        append(baseEvents());
-        relayAll();
-        // Written to Postgres and the outbox, not yet relayed: player 4 appears and player 2 moves to skin 12.
-        UUID fourth = UUID.randomUUID();
-        List<PlayerState> state = new ArrayList<>(baseState());
-        state.set(1, new PlayerState(state.get(1).id(), 12L, 21L));
-        state.add(new PlayerState(fourth, 10L, null));
-        setPlayers(state);
-        append(List.of(
-                new OutboxEvent(4, new EventPayload.SkinPayload(10, null), NOW),
-                new OutboxEvent(2, new EventPayload.SkinPayload(12, 10L), NOW)));
+        publishBaseEvents();
+        // Written to Postgres and the outbox, not yet relayed: player 4 appears and player 2 moves to skin C.
+        long fourth = FIXTURE.insertPlayer("four", this.world.skinA());
+        FIXTURE.jdbc().update("UPDATE players SET skin_id = ? WHERE pid = ?", this.world.skinC(), this.world.player2());
+        FIXTURE.append(List.of(
+                new OutboxEvent(fourth, new EventPayload.SkinPayload(this.world.skinA(), null), NOW),
+                new OutboxEvent(this.world.player2(), new EventPayload.SkinPayload(this.world.skinC(), this.world.skinA()), NOW)));
 
         Report unrelayed = reconcile();
-        repository.claimBatch(1);
+        FIXTURE.outbox().claimBatch(1);
         Report claimed = reconcile();
 
         assertEquals(0, unrelayed.total());
         assertEquals(0, claimed.total());
+        assertEquals(0, FIXTURE.jdbc().queryForObject("SELECT count(*) FROM event_outbox WHERE batch IS NOT NULL", Integer.class));
+    }
+
+    @Test
+    void batchInsertedButNotDeletedBeforeACrashIsNeitherMissedNorCountedTwice() throws Exception {
+        AtomicBoolean failDelete = new AtomicBoolean(true);
+        EventOutboxRepository crashing = new EventOutboxRepository(FIXTURE.jdbc(), FIXTURE.transactionManager(), JsonMapper.builder().build()) {
+            @Override
+            public void deleteBatch(long batch) {
+                if (failDelete.getAndSet(false)) {
+                    throw new IllegalStateException("crash before delete");
+                }
+                super.deleteBatch(batch);
+            }
+        };
+        FIXTURE.append(baseEvents());
+        try {
+            FIXTURE.relay(100, crashing, FIXTURE.lock()).relay(() -> true);
+        } catch (IllegalStateException expected) {
+            // The batch is now in ClickHouse and still claimed in the outbox.
+        }
+        assertEquals(8, FIXTURE.jdbc().queryForObject("SELECT count(*) FROM event_outbox WHERE batch IS NOT NULL", Integer.class));
+
+        Report report = reconcile();
+
+        assertEquals(0, report.total());
+        assertEquals(0, FIXTURE.jdbc().queryForObject("SELECT count(*) FROM event_outbox", Integer.class));
     }
 
     @Test
     void relayingThePendingRowsKeepsTheReportAtZero() throws Exception {
-        append(baseEvents());
-        relayAll();
-        List<PlayerState> state = new ArrayList<>(baseState());
-        state.set(2, new PlayerState(state.get(2).id(), 10L, null));
-        setPlayers(state);
-        append(List.of(new OutboxEvent(3, new EventPayload.CapePayload(null, 20L), NOW)));
+        publishBaseEvents();
+        setCape(this.world.player3(), null);
+        FIXTURE.append(List.of(new OutboxEvent(this.world.player3(), new EventPayload.CapePayload(null, this.world.capeX()), NOW)));
         assertEquals(0, reconcile().total());
 
-        relayAll();
+        FIXTURE.relay(100).relay(() -> true);
 
         assertEquals(0, reconcile().total());
     }
 
     @Test
-    void skipsWhileAnotherRunHoldsTheLock() throws Exception {
-        Optional<Optional<Report>> inner = lock.runLocked((connection) -> reconciler.reconcile()).map((report) -> report);
+    void givesUpWhileAnotherRunHoldsTheLock() throws Exception {
+        EventReconciler impatient = reconciler(100_000, 200);
 
-        assertTrue(inner.isPresent());
-        assertEquals(Optional.empty(), inner.get());
+        Optional<Optional<Report>> outcome = FIXTURE.lock().runLocked((connection) -> impatient.reconcile());
+
+        assertTrue(outcome.isPresent());
+        assertEquals(Optional.empty(), outcome.get());
     }
 
     @Test
-    void metricExposesTheCountOfEachCheck() {
-        PrometheusRegistry registry = new PrometheusRegistry();
-        EventReconcileMismatchesMetric metric = new EventReconcileMismatchesMetric(registry);
+    void metricExposesTheCountOfEachCheckUnderAnyLocale() {
+        Locale previous = Locale.getDefault();
+        try {
+            Locale.setDefault(Locale.forLanguageTag("tr-TR"));
+            EventReconcileMismatchesMetric metric = new EventReconcileMismatchesMetric(new PrometheusRegistry());
 
-        metric.record(new Report(Map.of(Check.SKIN_UNIQUE_OWNERS, 3L), List.of()));
+            metric.record(new Report(Map.of(Check.SKIN_UNIQUE_OWNERS, 3L), List.of()));
 
-        assertEquals(3.0, metric.getValue().labelValues("skin_unique_owners").get());
-        assertEquals(0.0, metric.getValue().labelValues("cape_unique_owners").get());
-    }
-
-    /**
-     * Three players over two skins and two capes, ending with: player 1 on skin 11 without a cape,
-     * player 2 on skin 10 with cape 21, player 3 on skin 10 with cape 20.
-     */
-    private static List<OutboxEvent> baseEvents() {
-        return List.of(
-                new OutboxEvent(1, new EventPayload.SkinPayload(10, null), NOW.plusSeconds(1)),
-                new OutboxEvent(1, new EventPayload.CapePayload(20L, null), NOW.plusSeconds(2)),
-                new OutboxEvent(2, new EventPayload.SkinPayload(10, null), NOW.plusSeconds(3)),
-                new OutboxEvent(1, new EventPayload.SkinPayload(11, 10L), NOW.plusSeconds(4)),
-                new OutboxEvent(1, new EventPayload.CapePayload(null, 20L), NOW.plusSeconds(5)),
-                new OutboxEvent(2, new EventPayload.CapePayload(21L, null), NOW.plusSeconds(6)),
-                new OutboxEvent(3, new EventPayload.SkinPayload(10, null), NOW.plusSeconds(7)),
-                new OutboxEvent(3, new EventPayload.CapePayload(20L, null), NOW.plusSeconds(8)));
-    }
-
-    private static List<PlayerState> baseState() {
-        return List.of(
-                new PlayerState(UUID.randomUUID(), 11L, null),
-                new PlayerState(UUID.randomUUID(), 10L, 21L),
-                new PlayerState(UUID.randomUUID(), 10L, 20L));
-    }
-
-    private record PlayerState(UUID id, long skinId, Long capeId) {}
-
-    private static void setPlayers(List<PlayerState> players) {
-        for (PlayerState player : players) {
-            jdbc.update("INSERT INTO players (id, skin_id, cape_id) VALUES (?, ?, ?)", player.id(), player.skinId(), player.capeId());
+            assertEquals(3.0, metric.getValue().labelValues("skin_unique_owners").get());
+            assertEquals(0.0, metric.getValue().labelValues("cape_unique_owners").get());
+        } finally {
+            Locale.setDefault(previous);
         }
     }
 
-    private static void append(List<OutboxEvent> events) {
-        transaction.executeWithoutResult((status) -> repository.append(events));
+    private List<OutboxEvent> baseEvents() {
+        World w = this.world;
+        return List.of(
+                new OutboxEvent(w.player1(), new EventPayload.SkinPayload(w.skinA(), null), NOW.plusSeconds(1)),
+                new OutboxEvent(w.player1(), new EventPayload.CapePayload(w.capeX(), null), NOW.plusSeconds(2)),
+                new OutboxEvent(w.player2(), new EventPayload.SkinPayload(w.skinA(), null), NOW.plusSeconds(3)),
+                new OutboxEvent(w.player1(), new EventPayload.SkinPayload(w.skinB(), w.skinA()), NOW.plusSeconds(4)),
+                new OutboxEvent(w.player1(), new EventPayload.CapePayload(null, w.capeX()), NOW.plusSeconds(5)),
+                new OutboxEvent(w.player2(), new EventPayload.CapePayload(w.capeY(), null), NOW.plusSeconds(6)),
+                new OutboxEvent(w.player3(), new EventPayload.SkinPayload(w.skinA(), null), NOW.plusSeconds(7)),
+                new OutboxEvent(w.player3(), new EventPayload.CapePayload(w.capeX(), null), NOW.plusSeconds(8)));
     }
 
-    private static void relayAll() throws SQLException {
-        new EventRelay(repository, client, 100, lock).relay(() -> true);
+    private void publishBaseEvents() {
+        FIXTURE.publish(baseEvents());
+    }
+
+    private static void setCape(long pid, Long capeId) {
+        FIXTURE.jdbc().update("UPDATE players SET cape_id = ? WHERE pid = ?", capeId, pid);
+    }
+
+    private static EventReconciler reconciler(long chunkSize, long lockWaitMillis) {
+        return new EventReconciler(FIXTURE.jdbc(), FIXTURE.transactionManager(), FIXTURE.reconciliation(), FIXTURE.relay(100),
+                FIXTURE.lock(), chunkSize, lockWaitMillis);
     }
 
     private static Report reconcile() throws SQLException {
-        return reconciler.reconcile().orElseThrow();
+        return reconciler(100_000, LONG_WAIT_MILLIS).reconcile().orElseThrow();
     }
 
-    private static void execute(String sql) throws ExecutionException, InterruptedException {
-        client.execute(sql).get();
+    private static void execute(String sql) throws Exception {
+        FIXTURE.client().execute(sql).get();
     }
 }
