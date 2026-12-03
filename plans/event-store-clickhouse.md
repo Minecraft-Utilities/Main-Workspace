@@ -309,7 +309,7 @@ Runs every second; loops without sleeping while batches come back full.
    rows, up to 50,000. The batch's contents are now fixed, so a retry sends exactly the same rows.
 2. **Read** the batch ordered by `id` and decode the payloads.
 3. **Look up** in ClickHouse, for the batch's skins and capes: which pairs already exist (`by_pair`, only rows with
-   `batch < :batch`) and each one's current `unique_owners`. Keys go inline as arrays with
+   `batch < :batch`) and each one's highest ordinal (same filter). Keys go inline as arrays with
    `max_query_size = 16777216`.
 4. **Compute** every row for every table (`RelayBatchBuilder`, a pure function):
    - A pair is new if it isn't in ClickHouse and this is its lowest event id in the batch. New pairs get the next
@@ -325,11 +325,9 @@ Runs every second; loops without sleeping while batches come back full.
 ### Why a retry is exact
 
 - Each insert is one block, so a batch is either fully in a table or not at all.
-- The pair check ignores this batch's own rows (`batch < :batch`), so a partly written earlier attempt doesn't change
-  the result.
-- The totals are the only state read that isn't filtered by batch, so they're written last. If they already contain
-  this batch, everything else does too, and the token drops every insert. If they don't, the recomputation is
-  identical to the first attempt. Skins and capes are independent, so this holds per family.
+- Everything the relay reads is filtered to `batch < :batch`, so a partly written earlier attempt doesn't change the
+  result: the retry computes identical rows, the token drops the tables that already have them, and the rest are
+  written. The relay never reads the totals.
 
 ### One relay at a time
 

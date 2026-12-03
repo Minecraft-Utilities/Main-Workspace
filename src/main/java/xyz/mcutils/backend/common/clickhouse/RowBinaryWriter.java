@@ -17,6 +17,17 @@ public final class RowBinaryWriter {
         return this;
     }
 
+    public RowBinaryWriter writeInt32(int value) {
+        for (int shift = 0; shift < 32; shift += 8) {
+            this.bytes.write(value >>> shift);
+        }
+        return this;
+    }
+
+    /**
+     * Also writes {@code UInt64} and {@code DateTime64}: the bytes of an unsigned column are those
+     * of the signed value of the same width.
+     */
     public RowBinaryWriter writeInt64(long value) {
         for (int shift = 0; shift < 64; shift += 8) {
             this.bytes.write((int) (value >>> shift));
