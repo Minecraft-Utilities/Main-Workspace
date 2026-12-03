@@ -32,6 +32,31 @@ services:
       timeout: 5s
       retries: 5
 
+  clickhouse:
+    image: clickhouse/clickhouse-server:26.8
+    container_name: mcutils-clickhouse
+    restart: unless-stopped
+    environment:
+      CLICKHOUSE_DB: mcutils
+      CLICKHOUSE_USER: mcutils
+      CLICKHOUSE_PASSWORD: mcutils
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+    ports:
+      - "8123:8123"
+      - "9000:9000"
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+    volumes:
+      - clickhouse-data:/var/lib/clickhouse
+      - ./docker/clickhouse/disable-logs.xml:/etc/clickhouse-server/config.d/disable-logs.xml:ro
+    healthcheck:
+      test: ["CMD", "clickhouse-client", "--user", "mcutils", "--password", "mcutils", "--query", "SELECT 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   maxio-postgres:
     image: postgres:18-alpine
     container_name: mcutils-maxio-postgres
@@ -71,3 +96,4 @@ volumes:
   redis-data:
   maxio-postgres-data:
   maxio-data:
+  clickhouse-data:
