@@ -32,6 +32,7 @@ target/
 data/
 /Minecraft-Utilities.iml
 dashboard.yml
-scripts/
+scripts/*
+!scripts/migrate-event-store/
 # Local benchmarks
 benchmark/
