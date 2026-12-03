@@ -56,6 +56,10 @@ spring:
     # so the server's idle-in-transaction timeout would kill it mid-migration.
     init-sqls:
       - SET idle_in_transaction_session_timeout = 0
+    postgresql:
+      # The default transaction-scoped lock keeps a transaction open for the whole run, and
+      # CREATE INDEX CONCURRENTLY waits for every older open transaction, so it would never finish.
+      transactional-lock: false
 
 logging:
   pattern:

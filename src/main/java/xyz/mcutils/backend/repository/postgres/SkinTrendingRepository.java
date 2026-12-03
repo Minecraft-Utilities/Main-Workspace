@@ -22,7 +22,10 @@ public interface SkinTrendingRepository extends JpaRepository<SkinTrendingRow, L
             SELECT skin_id, COUNT(*)::int AS heat
             FROM player_skin_adoptions
             WHERE last_equipped_at >= NOW() - INTERVAL '7 days'
-              AND skin_id NOT IN (SELECT id FROM skins WHERE texture_id IN (:vanillaTextureIds))
+              AND skin_id NOT IN (
+                  SELECT id FROM skins
+                  WHERE texture_id IN (SELECT decode(lpad(vanilla, 64, '0'), 'hex') FROM unnest(ARRAY[:vanillaTextureIds]) AS vanilla)
+              )
             GROUP BY skin_id
         ),
         upserted AS (

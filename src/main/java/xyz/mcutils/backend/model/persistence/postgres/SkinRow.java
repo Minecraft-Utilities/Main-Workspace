@@ -21,7 +21,8 @@ public class SkinRow {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private long id;
 
-    @Column(nullable = false, unique = true, length = 64)
+    @Convert(converter = TextureIdConverter.class)
+    @Column(nullable = false, unique = true, columnDefinition = "bytea")
     private String textureId;
 
     @Column(nullable = false)

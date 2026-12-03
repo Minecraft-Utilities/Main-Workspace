@@ -2,6 +2,7 @@ package xyz.mcutils.backend.repository.postgres;
 
 import org.jetbrains.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import xyz.mcutils.backend.common.TextureIds;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -102,8 +103,8 @@ public class PlayerRefreshRepository {
                         rs.getObject("player_id", UUID.class),
                         rs.getString("username"),
                         rs.getBoolean("legacy_account"),
-                        rs.getString("skin_texture_id"),
-                        rs.getString("cape_texture_id"),
+                        TextureIds.fromBytes(rs.getBytes("skin_texture_id")),
+                        TextureIds.fromBytes(rs.getBytes("cape_texture_id")),
                         rs.getDouble("change_count"),
                         rs.getDouble("observed_days"),
                         rs.getObject("last_updated", OffsetDateTime.class).toInstant(),
