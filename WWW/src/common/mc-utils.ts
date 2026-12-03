@@ -25,6 +25,14 @@ export const mcUtilsCachedApi = new McUtils({
   fetchOptions: CACHED_FETCH_OPTIONS,
 });
 
+/**
+ * API client that bypasses the Next.js fetch cache, for pages that must always show live data.
+ */
+export const mcUtilsLiveApi = new McUtils({
+  endpoint: env.NEXT_PUBLIC_API_URL,
+  fetchOptions: { cache: "no-store" } satisfies RequestInit,
+});
+
 const CAPE_PREVIEW_SKIN_ID = "1a4af718455d4aab528e7a61f86fa25e6a369d1768dcb13f7df319a713eb810b";
 
 /**

@@ -1,4 +1,4 @@
-import { mcUtilsApi } from "@/common/mc-utils";
+import { mcUtilsLiveApi } from "@/common/mc-utils";
 import { buildMetadata } from "@/common/seo";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorCard } from "@/components/error-card";
@@ -6,7 +6,7 @@ import NameChanges from "@/components/names/name-changes";
 import { PageShell, PageTitle } from "@/components/page-shell";
 import type { Metadata } from "next";
 
-export const revalidate = 300;
+export const dynamic = "force-dynamic";
 
 const DESCRIPTION = "Recent Minecraft username changes across all players tracked by MC Utils.";
 
@@ -17,7 +17,7 @@ export const metadata: Metadata = buildMetadata({
 });
 
 export default async function NamesPage() {
-  const { data: nameChanges, error } = await mcUtilsApi.player().nameChanges();
+  const { data: nameChanges, error } = await mcUtilsLiveApi.player().nameChanges();
 
   return (
     <PageShell>
