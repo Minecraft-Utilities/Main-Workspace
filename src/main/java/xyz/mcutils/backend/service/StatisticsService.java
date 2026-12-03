@@ -10,7 +10,6 @@ import xyz.mcutils.backend.model.dto.response.StatisticsResponse;
 import xyz.mcutils.backend.repository.postgres.CapeRepository;
 import xyz.mcutils.backend.repository.postgres.PlayerRepository;
 import xyz.mcutils.backend.repository.postgres.SkinRepository;
-import xyz.mcutils.backend.repository.postgres.SkinTrendingRepository;
 import xyz.mcutils.backend.repository.postgres.UsernameChangeEventRepository;
 
 import java.util.ArrayDeque;
@@ -27,14 +26,12 @@ public class StatisticsService {
 
     private final PlayerRepository playerRepository;
     private final SkinRepository skinRepository;
-    private final SkinTrendingRepository skinTrendingRepository;
     private final CapeRepository capeRepository;
     private final UsernameChangeEventRepository usernameChangeEventRepository;
 
     private final AtomicLong trackedPlayerCount = new AtomicLong();
     private final AtomicLong trackedSkinCount = new AtomicLong();
     private final AtomicLong trackedCapeCount = new AtomicLong();
-    private final AtomicLong trendingSkinCount = new AtomicLong();
     private final AtomicLong nameChangesCount = new AtomicLong();
 
     private static final long SAMPLE_INTERVAL_MS = 60_000;
@@ -61,18 +58,13 @@ public class StatisticsService {
         return this.trackedCapeCount.get();
     }
 
-    public long getTrendingSkinCount() {
-        return this.trendingSkinCount.get();
-    }
-
     public long getNameChangesCount() {
         return this.nameChangesCount.get();
     }
 
-    public StatisticsService(PlayerRepository playerRepository, SkinRepository skinRepository, SkinTrendingRepository skinTrendingRepository, CapeRepository capeRepository, UsernameChangeEventRepository usernameChangeEventRepository) {
+    public StatisticsService(PlayerRepository playerRepository, SkinRepository skinRepository, CapeRepository capeRepository, UsernameChangeEventRepository usernameChangeEventRepository) {
         this.playerRepository = playerRepository;
         this.skinRepository = skinRepository;
-        this.skinTrendingRepository = skinTrendingRepository;
         this.capeRepository = capeRepository;
         this.usernameChangeEventRepository = usernameChangeEventRepository;
         INSTANCE = this;
@@ -146,18 +138,8 @@ public class StatisticsService {
                     this.trackedCapeCount.set(count);
                     this.trackedCapeCountLoaded = true;
                 });
-        CompletableFuture.supplyAsync(this.skinTrendingRepository::count, Main.EXECUTOR)
-                .thenAccept(this.trendingSkinCount::set);
         CompletableFuture.supplyAsync(this.usernameChangeEventRepository::countNameChanges, Main.EXECUTOR)
                 .thenAccept(this.nameChangesCount::set);
-    }
-
-    /**
-     * Refreshes the cached count of trending skins.
-     * Called after the hourly trending-heat rebuild; avoids a per-request COUNT over ~90k+ rows.
-     */
-    public void refreshTrendingSkinCount() {
-        this.trendingSkinCount.set(this.skinTrendingRepository.count());
     }
 
     /**

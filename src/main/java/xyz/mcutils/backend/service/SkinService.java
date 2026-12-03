@@ -22,7 +22,6 @@ import xyz.mcutils.backend.leaderboard.Leaderboard;
 import xyz.mcutils.backend.metric.impl.skin.SkinRenderMetric;
 import xyz.mcutils.backend.model.domain.skin.Skin;
 import xyz.mcutils.backend.model.domain.skin.SkinOwnerEntry;
-import xyz.mcutils.backend.model.domain.skin.VanillaSkinTextureIds;
 import xyz.mcutils.backend.model.persistence.postgres.PlayerRow;
 import xyz.mcutils.backend.model.persistence.postgres.SkinCurrentOwnersRow;
 import xyz.mcutils.backend.model.persistence.postgres.SkinRow;
@@ -31,7 +30,6 @@ import xyz.mcutils.backend.repository.postgres.PlayerRepository;
 import xyz.mcutils.backend.repository.postgres.PlayerSkinAdoptionRepository;
 import xyz.mcutils.backend.repository.postgres.SkinCurrentOwnersRepository;
 import xyz.mcutils.backend.repository.postgres.SkinRepository;
-import xyz.mcutils.backend.repository.postgres.SkinTrendingRepository;
 
 import java.awt.image.BufferedImage;
 import java.time.Instant;
@@ -54,11 +52,9 @@ public class SkinService {
 
     private final SkinRepository skinRepository;
     private final SkinCurrentOwnersRepository skinCurrentOwnersRepository;
-    private final SkinTrendingRepository skinTrendingRepository;
     private final PlayerRepository playerRepository;
     private final PlayerSkinAdoptionRepository playerSkinAdoptionRepository;
     private final StorageService storageService;
-    private final StatisticsService statisticsService;
     private final WebRequest webRequest;
     /**
      * Rendered part cache. Weight-bounded (256MB) instead of entry-count-bounded so a few
@@ -95,18 +91,16 @@ public class SkinService {
     @Value("${mc-utils.renderer.skin.limits.max_size}")
     private int maxPartSize;
 
-    public SkinService(SkinRepository skinRepository, SkinCurrentOwnersRepository skinCurrentOwnersRepository, SkinTrendingRepository skinTrendingRepository, PlayerRepository playerRepository, PlayerSkinAdoptionRepository playerSkinAdoptionRepository,
-                       StorageService storageService, WebRequest webRequest, StatisticsService statisticsService,
+    public SkinService(SkinRepository skinRepository, SkinCurrentOwnersRepository skinCurrentOwnersRepository, PlayerRepository playerRepository, PlayerSkinAdoptionRepository playerSkinAdoptionRepository,
+                       StorageService storageService, WebRequest webRequest,
                        PlatformTransactionManager transactionManager,
                        @Lazy LegacySkinCheckService legacySkinCheckService) {
         this.skinRepository = skinRepository;
         this.skinCurrentOwnersRepository = skinCurrentOwnersRepository;
-        this.skinTrendingRepository = skinTrendingRepository;
         this.playerRepository = playerRepository;
         this.playerSkinAdoptionRepository = playerSkinAdoptionRepository;
         this.storageService = storageService;
         this.webRequest = webRequest;
-        this.statisticsService = statisticsService;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
         this.legacySkinCheckService = legacySkinCheckService;
     }
@@ -114,13 +108,6 @@ public class SkinService {
     @PostConstruct
     public void init() {
         INSTANCE = this;
-    }
-
-    public void updateTrendingHeat() {
-        long before = System.currentTimeMillis();
-        this.skinTrendingRepository.rebuild(VanillaSkinTextureIds.ALL);
-        this.statisticsService.refreshTrendingSkinCount();
-        log.info("Updated trending heat for skins in {}ms ({} trending)", System.currentTimeMillis() - before, this.statisticsService.getTrendingSkinCount());
     }
 
     public Skin getSkin(String query) {

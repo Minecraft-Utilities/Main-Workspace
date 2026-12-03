@@ -57,7 +57,7 @@ class PlayerNameChangeBroadcastTest {
                 mock(PreviousUsernameCheckRepository.class)
         );
         // ... and bumps the name-change counter on the statistics singleton.
-        new StatisticsService(null, null, null, null, null);
+        new StatisticsService(null, null, null, null);
     }
 
     @BeforeEach

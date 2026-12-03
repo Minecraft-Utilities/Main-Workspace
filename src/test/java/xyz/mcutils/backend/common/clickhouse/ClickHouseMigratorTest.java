@@ -71,7 +71,7 @@ class ClickHouseMigratorTest {
         migrator(MAIN_MIGRATIONS).migrate();
 
         List<GenericRecord> applied = client.queryAll("SELECT version, description FROM schema_migrations ORDER BY version");
-        assertEquals(2, applied.size());
+        assertEquals(3, applied.size());
         assertEquals(1, applied.getFirst().getLong("version"));
         assertEquals("events", applied.getFirst().getString("description"));
         assertEquals(1, client.queryAll("SELECT name FROM system.tables WHERE database = 'mcutils' AND name = 'events'").size());
@@ -82,7 +82,7 @@ class ClickHouseMigratorTest {
         migrator(MAIN_MIGRATIONS).migrate();
         migrator(MAIN_MIGRATIONS).migrate();
 
-        assertEquals(2, client.queryAll("SELECT version FROM schema_migrations").size());
+        assertEquals(3, client.queryAll("SELECT version FROM schema_migrations").size());
     }
 
     @Test

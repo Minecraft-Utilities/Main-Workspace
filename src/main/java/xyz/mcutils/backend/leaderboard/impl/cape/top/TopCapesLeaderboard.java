@@ -1,21 +1,19 @@
 package xyz.mcutils.backend.leaderboard.impl.cape.top;
 
-import org.springframework.jdbc.core.simple.JdbcClient;
+import com.clickhouse.client.api.Client;
 import org.springframework.stereotype.Component;
-import xyz.mcutils.backend.leaderboard.TableLeaderboard;
+import xyz.mcutils.backend.leaderboard.ClickHouseLeaderboard;
 import xyz.mcutils.backend.leaderboard.impl.cape.CapeLeaderboard;
 
 /**
- * Ranks capes by how many distinct players currently own them.
- *
- * <p>Every cape row is ranked, so the inherited count is a single indexed count over the table.
+ * Ranks capes by how many distinct players have ever owned them.
  */
 @Component
-public class TopCapesLeaderboard extends TableLeaderboard<Long>
+public class TopCapesLeaderboard extends ClickHouseLeaderboard
         implements CapeLeaderboard {
     public static final String KEY = "TOP";
 
-    public TopCapesLeaderboard(JdbcClient jdbc) {
-        super(jdbc, KEY, "capes", "id", "unique_owners", null, null, Long.class);
+    public TopCapesLeaderboard(Client client) {
+        super(client, KEY, "cape_ranking");
     }
 }
