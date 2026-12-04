@@ -90,9 +90,9 @@ public class NameModelSweepJob implements JobProvider {
     }
 
     /**
-     * Sweeps every configured length concurrently, one batch per length each cycle. Running them
-     * together keeps enough requests in flight to saturate the shared rate limiter; a serial loop
-     * is bound by the latency of each batch instead.
+     * Sweeps every configured length concurrently, each in its own free-running loop. Lengths are
+     * never synchronised with one another, so the shared rate limiter stays fed while any length
+     * is between batches.
      */
     private class ModelSweep implements Job {
         private final List<LengthSweep> sweeps = lengths.stream().map(LengthSweep::new).toList();
@@ -114,27 +114,21 @@ public class NameModelSweepJob implements JobProvider {
 
         @Override
         public JobResult run(JobContext context) {
-            List<Future<?>> batches = this.sweeps.stream()
-                    .map((sweep) -> Main.EXECUTOR.submit(() -> sweep.runBatch(context)))
+            List<Future<?>> loops = this.sweeps.stream()
+                    .map((sweep) -> Main.EXECUTOR.submit(() -> sweep.runUntilStopped(context)))
                     .collect(Collectors.toList());
-            RuntimeException failure = null;
-            for (Future<?> batch : batches) {
+            for (Future<?> loop : loops) {
                 try {
-                    batch.get();
+                    loop.get();
                 } catch (InterruptedException exception) {
                     Thread.currentThread().interrupt();
-                    batches.forEach((pending) -> pending.cancel(true));
+                    loops.forEach((pending) -> pending.cancel(true));
                     return JobResult.IDLE;
                 } catch (ExecutionException exception) {
-                    if (failure == null) {
-                        failure = new IllegalStateException("Name model sweep batch failed", exception.getCause());
-                    }
+                    log.error("Name model sweep loop ended unexpectedly", exception.getCause());
                 }
             }
-            if (failure != null) {
-                throw failure;
-            }
-            return context.isRunning() ? JobResult.WORKED : JobResult.IDLE;
+            return JobResult.IDLE;
         }
     }
 
@@ -152,7 +146,22 @@ public class NameModelSweepJob implements JobProvider {
             this.length = length;
         }
 
-        void runBatch(JobContext context) {
+        /**
+         * Runs batches back to back until the job stops, so a slow or failing length never holds up
+         * the others. A failed batch is retried after a backoff from the persisted cursor.
+         */
+        void runUntilStopped(JobContext context) {
+            while (context.isRunning()) {
+                try {
+                    runBatch(context);
+                } catch (RuntimeException exception) {
+                    log.error("Name model sweep for length {} failed, retrying in {}", this.length, FAILURE_BACKOFF, exception);
+                    context.sleep(FAILURE_BACKOFF);
+                }
+            }
+        }
+
+        private void runBatch(JobContext context) {
             if (this.ranking == null) {
                 load();
             }
