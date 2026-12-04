@@ -38,11 +38,12 @@ public final class RedisQueue {
     private static final String PAYLOAD_FIELD = "payload";
     private static final String DEDUPE_FIELD = "key";
 
+    // Servers that enforce key declaration reject keys built inside a script, so every dedupe key travels in KEYS.
     // SET NX decides per item, so two concurrent enqueues of one key cannot both add it.
     private static final RedisScript<Long> ENQUEUE_SCRIPT = new DefaultRedisScript<>("""
             local added = 0
-            for i = 3, #ARGV, 2 do
-                if redis.call('SET', ARGV[2] .. ARGV[i + 1], '1', 'NX', 'EX', ARGV[1]) then
+            for i = 2, #ARGV, 2 do
+                if redis.call('SET', KEYS[i / 2 + 1], '1', 'NX', 'EX', ARGV[1]) then
                     redis.call('XADD', KEYS[1], '*', 'payload', ARGV[i], 'key', ARGV[i + 1])
                     added = added + 1
                 end
@@ -52,10 +53,10 @@ public final class RedisQueue {
 
     // Acking, deleting and releasing the dedupe key together keeps a crash from leaving a key with no entry.
     private static final RedisScript<Long> ACK_SCRIPT = new DefaultRedisScript<>("""
-            for i = 3, #ARGV, 2 do
+            for i = 2, #ARGV, 2 do
                 redis.call('XACK', KEYS[1], ARGV[1], ARGV[i])
                 redis.call('XDEL', KEYS[1], ARGV[i])
-                redis.call('DEL', ARGV[2] .. ARGV[i + 1])
+                redis.call('DEL', KEYS[i / 2 + 1])
             end
             return 1
             """, Long.class);
@@ -100,14 +101,16 @@ public final class RedisQueue {
         if (items == null || items.isEmpty()) {
             return EnqueueResult.EMPTY;
         }
-        String[] args = new String[2 + items.size() * 2];
+        String[] args = new String[1 + items.size() * 2];
         args[0] = String.valueOf(DEDUPE_TTL.toSeconds());
-        args[1] = dedupePrefix;
+        List<String> keys = new ArrayList<>(1 + items.size());
+        keys.add(streamKey);
         for (int i = 0; i < items.size(); i++) {
-            args[2 + i * 2] = items.get(i).payload();
-            args[3 + i * 2] = items.get(i).dedupeKey();
+            args[1 + i * 2] = items.get(i).payload();
+            args[2 + i * 2] = items.get(i).dedupeKey();
+            keys.add(dedupePrefix + items.get(i).dedupeKey());
         }
-        Long added = producer.execute(ENQUEUE_SCRIPT, List.of(streamKey), (Object[]) args);
+        Long added = producer.execute(ENQUEUE_SCRIPT, keys, (Object[]) args);
         int enqueued = added == null ? 0 : added.intValue();
         return new EnqueueResult(enqueued, items.size() - enqueued);
     }
@@ -150,15 +153,17 @@ public final class RedisQueue {
         if (deliveries == null || deliveries.isEmpty()) {
             return;
         }
-        String[] args = new String[2 + deliveries.size() * 2];
+        String[] args = new String[1 + deliveries.size() * 2];
         args[0] = GROUP;
-        args[1] = dedupePrefix;
-        int index = 2;
+        List<String> keys = new ArrayList<>(1 + deliveries.size());
+        keys.add(streamKey);
+        int index = 1;
         for (Delivery delivery : deliveries) {
             args[index++] = delivery.id();
             args[index++] = delivery.dedupeKey();
+            keys.add(dedupePrefix + delivery.dedupeKey());
         }
-        producer.execute(ACK_SCRIPT, List.of(streamKey), (Object[]) args);
+        producer.execute(ACK_SCRIPT, keys, (Object[]) args);
     }
 
     /**
