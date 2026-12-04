@@ -8,11 +8,9 @@ import org.kohsuke.github.GHCommit;
 import org.kohsuke.github.GitHub;
 import org.springframework.stereotype.Service;
 import xyz.mcutils.backend.Constants;
-import org.springframework.beans.factory.annotation.Value;
 import xyz.mcutils.backend.common.DomainUtils;
 import xyz.mcutils.backend.common.EnumUtils;
 import xyz.mcutils.backend.common.FuzzySearch;
-import xyz.mcutils.backend.common.AdaptiveRateLimiter;
 import xyz.mcutils.backend.common.WebRequest;
 import xyz.mcutils.backend.model.domain.server.Platform;
 import xyz.mcutils.backend.model.domain.serverregistry.ServerRegistryEntry;
@@ -38,14 +36,12 @@ public class ServerRegistryService {
 
     private final GitHub githubClient;
     private final WebRequest webRequest;
-    private final AdaptiveRateLimiter rateLimiter;
     private volatile List<ServerRegistryEntry> entries = List.of();
     private String lastSeenHash = null;
 
     @SneakyThrows
-    public ServerRegistryService(WebRequest webRequest, @Value("${mc-utils.request-limits.server-registry:20}") double requestsPerSecond) {
+    public ServerRegistryService(WebRequest webRequest) {
         this.webRequest = webRequest;
-        this.rateLimiter = new AdaptiveRateLimiter("server-registry", requestsPerSecond);
         this.githubClient = GitHub.connectAnonymously();
     }
 
@@ -86,7 +82,7 @@ public class ServerRegistryService {
      * @return the bytes of the zipped repo
      */
     private byte[] downloadZip() {
-        byte[] bytes = webRequest.request(REGISTRY_REPOSITORY, this.rateLimiter).asBytes();
+        byte[] bytes = webRequest.request(REGISTRY_REPOSITORY).asBytes();
         if (bytes == null) {
             log.error("Server registry download failed.");
             return null;

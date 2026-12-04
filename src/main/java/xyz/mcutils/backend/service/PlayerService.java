@@ -46,6 +46,7 @@ import xyz.mcutils.backend.repository.postgres.PlayerRefreshRepository.DuePlayer
 import xyz.mcutils.backend.repository.postgres.RefreshHotRepository;
 import xyz.mcutils.backend.repository.postgres.RefreshHotRepository.HotState;
 import xyz.mcutils.backend.repository.postgres.RefreshHotRepository.ScheduleUpdate;
+import xyz.mcutils.backend.common.AdaptiveRateLimiter;
 import xyz.mcutils.backend.common.Pagination;
 import xyz.mcutils.backend.exception.impl.BadRequestException;
 import xyz.mcutils.backend.leaderboard.Leaderboard;
@@ -104,6 +105,8 @@ public class PlayerService {
     private final RefreshPrior refreshPrior;
     private final RefreshCheckLog refreshCheckLog;
     private final PlayerService self;
+    private final AdaptiveRateLimiter lookupRateLimiter;
+    private final AdaptiveRateLimiter onDemandRefreshRateLimiter;
 
     // A stale player stays stale until its refresh lands; without this every view in that window starts another Mojang call.
     private final Set<UUID> refreshesInFlight = ConcurrentHashMap.newKeySet();
@@ -122,7 +125,9 @@ public class PlayerService {
                          RecentNameChangeRepository recentNameChangeRepository,
                          RefreshPrior refreshPrior, RefreshCheckLog refreshCheckLog,
                          @Lazy PlayerService self,
-                         @Value("${mc-utils.player-refresh.concurrent-persists:64}") int concurrentPersists) {
+                         @Value("${mc-utils.player-refresh.concurrent-persists:64}") int concurrentPersists,
+                         @Value("${mc-utils.player-lookup.requests-per-second:240}") double lookupRequestsPerSecond,
+                         @Value("${mc-utils.player-on-demand-refresh.requests-per-second:240}") double onDemandRefreshRequestsPerSecond) {
         this.mojangService = mojangService;
         this.skinService = skinService;
         this.capeService = capeService;
@@ -142,6 +147,8 @@ public class PlayerService {
         this.refreshCheckLog = refreshCheckLog;
         this.self = self;
         this.persistSemaphore = new Semaphore(concurrentPersists);
+        this.lookupRateLimiter = new AdaptiveRateLimiter("player-lookup", lookupRequestsPerSecond);
+        this.onDemandRefreshRateLimiter = new AdaptiveRateLimiter("player-on-demand-refresh", onDemandRefreshRequestsPerSecond);
     }
 
     @PostConstruct
@@ -157,7 +164,7 @@ public class PlayerService {
             if (optionalPlayerRow.isEmpty()) {
                 UUID uuid = parsedUuid;
                 if (isUsername) {
-                    MojangUsernameToUuidToken mojangUsernameToUuid = this.mojangService.getUuidFromUsername(query);
+                    MojangUsernameToUuidToken mojangUsernameToUuid = this.mojangService.getUuidFromUsername(query, this.lookupRateLimiter);
                     if (mojangUsernameToUuid == null) {
                         throw new NotFoundException("Player with username '%s' was not found".formatted(query));
                     }
@@ -165,7 +172,7 @@ public class PlayerService {
                 }
                 assert uuid != null;
 
-                MojangProfileToken token = this.mojangService.getProfile(uuid.toString());
+                MojangProfileToken token = this.mojangService.getProfile(uuid.toString(), this.lookupRateLimiter);
                 if (token == null) {
                     throw new NotFoundException("Player '%s' was not found".formatted(query));
                 }
@@ -178,7 +185,7 @@ public class PlayerService {
             if (refreshState != null && this.refreshesInFlight.add(playerRow.getUuid())) {
                 Main.EXECUTOR.execute(() -> {
                     try {
-                        MojangProfileToken token = this.mojangService.getProfile(playerRow.getUuid().toString());
+                        MojangProfileToken token = this.mojangService.getProfile(playerRow.getUuid().toString(), this.onDemandRefreshRateLimiter);
                         if (token == null) {
                             this.bumpRefreshFailure(playerRow.getPid());
                             return;

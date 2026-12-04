@@ -94,17 +94,6 @@ mc-utils:
     socket-timeout-ms: 10000
     connection-time-to-live-seconds: 60
 
-  # Ceiling in requests per second of each caller's adaptive limiter. A limiter starts at its
-  # ceiling and backs off on 429, 5xx and IO errors, so these only cap the best case.
-  request-limits:
-    skin-texture: 200
-    cape-texture: 200
-    turnstile: 20
-    server-registry: 20
-    geyser: 10
-    mojang-profile: 240
-    mojang-username: 120
-
   # Dedicated pool for Mojang profile/username lookups (refresh + submit queues).
   mojang-profile:
     http-client:
@@ -195,6 +184,16 @@ mc-utils:
 
   # Player monthly views
   turnstile-key: set_me
+  turnstile:
+    requests-per-second: 20
+
+  # Profile lookups made while serving player requests.
+  player-lookup:
+    requests-per-second: 240
+  player-on-demand-refresh:
+    requests-per-second: 240
+  player-submit:
+    requests-per-second: 240
   player-views:
     # Secret key of the HMAC that hashes viewer IPs. The application refuses to start while it is unset or set_me.
     ip-salt: set_me
@@ -226,10 +225,12 @@ mc-utils:
   # Geyser API, used for Bedrock player lookups
   geyser:
     api-url: https://api.geysermc.org
+    requests-per-second: 10
 
   # Background player refresh (Mojang session server profile lookups).
   player-refresh:
     chunk-size: 1000
+    requests-per-second: 240
     concurrent-fetches: 80
     concurrent-persists: 100
     # Share of each claimed chunk reserved for the cold sweep; hot players take the rest.

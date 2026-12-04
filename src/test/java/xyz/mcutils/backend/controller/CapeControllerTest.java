@@ -43,7 +43,7 @@ class CapeControllerTest {
         when(playerService.getPlayer(PLAYER)).thenReturn(capeless);
         CapeService capeService = new CapeService(mock(StorageService.class), playerService, mock(CapeRepository.class),
                 mock(PlayerRepository.class), mock(OwnerRepository.class), mock(PlayerIdRepository.class), mock(OwnerPages.class),
-                mock(TopCapesLeaderboard.class), null, mock(PlatformTransactionManager.class), new CacheProperties(false), false, 200);
+                mock(TopCapesLeaderboard.class), null, mock(PlatformTransactionManager.class), new CacheProperties(false), false);
         this.mockMvc = MockMvcBuilders.standaloneSetup(new CapeController(capeService))
                 .setControllerAdvice(new ExceptionControllerAdvice())
                 .build();

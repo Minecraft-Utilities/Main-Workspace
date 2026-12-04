@@ -46,19 +46,13 @@ public class MojangService {
     private final Set<String> blockedServerHashes = ConcurrentHashMap.newKeySet();
 
     private final WebRequest webRequest;
-    private final AdaptiveRateLimiter profileRateLimiter;
-    private final AdaptiveRateLimiter usernameRateLimiter;
 
     public MojangService(
             WebRequest webRequest,
             @Value("${mc-utils.mojang.session-server-url:https://sessionserver.mojang.com}") String sessionServerEndpoint,
-            @Value("${mc-utils.mojang.api-url:https://api.mojang.com}") String apiEndpoint,
-            @Value("${mc-utils.request-limits.mojang-profile:240}") double profileRequestsPerSecond,
-            @Value("${mc-utils.request-limits.mojang-username:120}") double usernameRequestsPerSecond
+            @Value("${mc-utils.mojang.api-url:https://api.mojang.com}") String apiEndpoint
     ) {
         this.webRequest = webRequest;
-        this.profileRateLimiter = new AdaptiveRateLimiter("mojang-profile", profileRequestsPerSecond);
-        this.usernameRateLimiter = new AdaptiveRateLimiter("mojang-username", usernameRequestsPerSecond);
         this.sessionServerEndpoint = sessionServerEndpoint;
         this.apiEndpoint = apiEndpoint;
         updateBlockedServers();
@@ -69,13 +63,14 @@ public class MojangService {
      * player with the given UUID.
      *
      * @param id the uuid or name of the player
+     * @param rateLimiter the calling consumer's limiter, so each consumer paces and backs off on its own
      * @return the profile
      */
-    public MojangProfileToken getProfile(String id) {
+    public MojangProfileToken getProfile(String id, AdaptiveRateLimiter rateLimiter) {
         long start = System.currentTimeMillis();
         boolean success = false;
         try {
-            MojangProfileToken result = webRequest.mojangProfileRequest(sessionServerEndpoint + "/session/minecraft/profile/" + id, this.profileRateLimiter).useProxy().as(MojangProfileToken.class);
+            MojangProfileToken result = webRequest.mojangProfileRequest(sessionServerEndpoint + "/session/minecraft/profile/" + id, rateLimiter).useProxy().as(MojangProfileToken.class);
             success = result != null;
             return result;
         } finally {
@@ -88,13 +83,14 @@ public class MojangService {
      * the name of the player.
      *
      * @param id the name of the player
+     * @param rateLimiter the calling consumer's limiter, so each consumer paces and backs off on its own
      * @return the profile
      */
-    public MojangUsernameToUuidToken getUuidFromUsername(String id) {
+    public MojangUsernameToUuidToken getUuidFromUsername(String id, AdaptiveRateLimiter rateLimiter) {
         long start = System.currentTimeMillis();
         boolean success = false;
         try {
-            MojangUsernameToUuidToken result = webRequest.mojangProfileRequest(apiEndpoint + "/users/profiles/minecraft/" + id, this.usernameRateLimiter).useProxy().as(MojangUsernameToUuidToken.class);
+            MojangUsernameToUuidToken result = webRequest.mojangProfileRequest(apiEndpoint + "/users/profiles/minecraft/" + id, rateLimiter).useProxy().as(MojangUsernameToUuidToken.class);
             success = result != null;
             return result;
         } finally {
@@ -107,7 +103,7 @@ public class MojangService {
      * unclaimed) are absent from the result rather than mapped to a placeholder.
      *
      * @param names the usernames to look up, at most 10
-     * @param rateLimiter the calling job's limiter, so each job paces and backs off on its own
+     * @param rateLimiter the calling consumer's limiter, so each consumer paces and backs off on its own
      * @return the profiles Mojang returned, possibly empty
      */
     public List<MojangUsernameToUuidToken> getUuidsFromUsernames(List<String> names, AdaptiveRateLimiter rateLimiter) {
@@ -194,7 +190,7 @@ public class MojangService {
      */
     public void updateBlockedServers() {
         log.info("Fetching blocked servers from Mojang");
-        byte[] bytes = webRequest.request(sessionServerEndpoint + "/blockedservers", this.profileRateLimiter).asBytes();
+        byte[] bytes = webRequest.request(sessionServerEndpoint + "/blockedservers").asBytes();
         if (bytes == null) {
             log.error("Failed to fetch blocked servers from Mojang");
             return;

@@ -30,7 +30,7 @@ public class GeyserService {
     public GeyserService(
             WebRequest webRequest,
             @Value("${mc-utils.geyser.api-url:https://api.geysermc.org}") String apiUrl,
-            @Value("${mc-utils.request-limits.geyser:10}") double requestsPerSecond
+            @Value("${mc-utils.geyser.requests-per-second:10}") double requestsPerSecond
     ) {
         this.rateLimiter = new AdaptiveRateLimiter("geyser", requestsPerSecond);
         this.webRequest = webRequest;

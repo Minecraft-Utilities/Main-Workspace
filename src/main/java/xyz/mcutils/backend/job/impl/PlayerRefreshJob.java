@@ -3,6 +3,7 @@ package xyz.mcutils.backend.job.impl;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import xyz.mcutils.backend.common.AdaptiveRateLimiter;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.ResourceAccessException;
 import xyz.mcutils.backend.exception.impl.RateLimitException;
@@ -48,14 +49,17 @@ public class PlayerRefreshJob implements Job {
     private final PlayerService playerService;
     private final PlayerRefreshRepository playerRefreshRepository;
     private final ExecutorService refreshExecutor;
+    private final AdaptiveRateLimiter rateLimiter;
 
     public PlayerRefreshJob(
             MojangService mojangService,
             PlayerService playerService,
             PlayerRefreshRepository playerRefreshRepository,
             @Value("${mc-utils.player-refresh.chunk-size:2500}") int refreshChunkSize,
-            @Value("${mc-utils.player-refresh.concurrent-fetches:200}") int concurrentFetches
+            @Value("${mc-utils.player-refresh.concurrent-fetches:200}") int concurrentFetches,
+            @Value("${mc-utils.player-refresh.requests-per-second:240}") double requestsPerSecond
     ) {
+        this.rateLimiter = new AdaptiveRateLimiter("player-refresh", requestsPerSecond);
         this.refreshChunkSize = refreshChunkSize;
         this.concurrentFetches = concurrentFetches;
         this.mojangService = mojangService;
@@ -236,7 +240,7 @@ public class PlayerRefreshJob implements Job {
         }
         MetricService.getMetric(PlayerRefreshMetric.class).recordMojangLookup();
         try {
-            MojangProfileToken token = this.mojangService.getProfile(playerRow.uuid().toString());
+            MojangProfileToken token = this.mojangService.getProfile(playerRow.uuid().toString(), this.rateLimiter);
             if (token == null) {
                 failedIds.add(playerRow.pid());
                 recordFailure(failureReasons, "null_profile");

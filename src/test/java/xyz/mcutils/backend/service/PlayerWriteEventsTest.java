@@ -269,7 +269,7 @@ class PlayerWriteEventsTest {
         when(refreshPrior.multiplier(anyLong(), anyBoolean())).thenReturn(1.0);
         return new PlayerService(null, this.skinService, this.capeService, this.playerRepository, null, null, null,
                 refreshHotRepository, null, playerCreateRepository, eventOutboxRepository, null, null,
-                this.previousUsernameCheckRepository, mock(RecentNameChangeRepository.class), refreshPrior, mock(RefreshCheckLog.class), self, 64);
+                this.previousUsernameCheckRepository, mock(RecentNameChangeRepository.class), refreshPrior, mock(RefreshCheckLog.class), self, 64, 240, 240);
     }
 
     private void stubTextures(long skinId, long capeId) {

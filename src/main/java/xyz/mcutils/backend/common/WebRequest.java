@@ -112,6 +112,13 @@ public class WebRequest {
     }
 
     /**
+     * Starts an unpaced request on the shared connection pool.
+     */
+    public RequestBuilder request(String url) {
+        return new RequestBuilder(url, client, null);
+    }
+
+    /**
      * Starts a request on the shared connection pool.
      *
      * @param rateLimiter the caller's limiter; it paces this request and learns from its outcome
@@ -154,6 +161,9 @@ public class WebRequest {
          * and friends) say nothing about the upstream's load.
          */
         private <R> R paced(Supplier<R> call) {
+            if (this.rateLimiter == null) {
+                return call.get();
+            }
             this.rateLimiter.acquire();
             try {
                 return call.get();
@@ -166,6 +176,9 @@ public class WebRequest {
         }
 
         private void report(HttpStatusCode status) {
+            if (this.rateLimiter == null) {
+                return;
+            }
             if (status.is2xxSuccessful()) {
                 this.rateLimiter.speedUp();
             } else if (status.isSameCodeAs(HttpStatus.TOO_MANY_REQUESTS) || status.is5xxServerError()) {

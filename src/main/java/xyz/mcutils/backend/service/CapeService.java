@@ -61,7 +61,6 @@ public class CapeService {
     private final OwnerPages ownerPages;
     private final TopCapesLeaderboard topCapesLeaderboard;
     private final WebRequest webRequest;
-    private final AdaptiveRateLimiter textureRateLimiter;
     private final CoalescingLoader<String, byte[]> textureLoader = new CoalescingLoader<>(Main.EXECUTOR);
     private final CoalescingLoader<String, CapeRow> capeCreationLoader = new CoalescingLoader<>(Runnable::run);
     private final Cache<String, byte[]> renderedCapeCache;
@@ -85,9 +84,7 @@ public class CapeService {
                        OwnerRepository ownerRepository, PlayerIdRepository playerIdRepository, OwnerPages ownerPages,
                        TopCapesLeaderboard topCapesLeaderboard, WebRequest webRequest,
                        PlatformTransactionManager transactionManager, CacheProperties cacheProperties,
-                       @Value("${mc-utils.renderer.cape.cache}") boolean renderCacheFlag,
-                       @Value("${mc-utils.request-limits.cape-texture:200}") double textureRequestsPerSecond) {
-        this.textureRateLimiter = new AdaptiveRateLimiter("cape-texture", textureRequestsPerSecond);
+                       @Value("${mc-utils.renderer.cape.cache}") boolean renderCacheFlag) {
         this.cacheEnabled = cacheProperties.allows(renderCacheFlag);
         long renderedCapeLimit = cacheProperties.limit(128L * 1024 * 1024);
         // Caffeine treats a zero maximum weight as unbounded, so the off state needs a zero maximum size.
@@ -275,7 +272,7 @@ public class CapeService {
                 return stored;
             }
             log.debug("Downloading cape image for cape {}", cape.getTextureId());
-            byte[] bytes = webRequest.request(cape.getRawTextureUrl(), this.textureRateLimiter).asBytes();
+            byte[] bytes = webRequest.request(cape.getRawTextureUrl()).asBytes();
             if (bytes == null) {
                 throw new IllegalStateException("Cape image for cape '%s' was not found".formatted(cape.getTextureId()));
             }

@@ -1,10 +1,12 @@
 package xyz.mcutils.backend.job.impl;
 
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.ResourceAccessException;
 import xyz.mcutils.backend.Main;
+import xyz.mcutils.backend.common.AdaptiveRateLimiter;
 import xyz.mcutils.backend.common.FutureUtils;
 import xyz.mcutils.backend.common.redis.RedisQueue;
 import xyz.mcutils.backend.common.redis.RedisQueueFactory;
@@ -49,8 +51,11 @@ public class PlayerSubmitJob implements Job {
     private final RedisQueue submitQueue;
     private final PlayerService playerService;
     private final MojangService mojangService;
+    private final AdaptiveRateLimiter rateLimiter;
 
-    public PlayerSubmitJob(RedisQueueFactory queueFactory, @Lazy PlayerService playerService, @Lazy MojangService mojangService) {
+    public PlayerSubmitJob(RedisQueueFactory queueFactory, @Lazy PlayerService playerService, @Lazy MojangService mojangService,
+                           @Value("${mc-utils.player-submit.requests-per-second:240}") double requestsPerSecond) {
+        this.rateLimiter = new AdaptiveRateLimiter("player-submit", requestsPerSecond);
         this.submitQueue = queueFactory.getQueue(PlayerSubmitService.QUEUE_NAME);
         this.playerService = playerService;
         this.mojangService = mojangService;
@@ -172,7 +177,7 @@ public class PlayerSubmitJob implements Job {
         QueueEntry entry = submission.entry();
         long processStart = System.currentTimeMillis();
         try {
-            MojangProfileToken token = mojangService.getProfile(entry.playerId().toString());
+            MojangProfileToken token = mojangService.getProfile(entry.playerId().toString(), this.rateLimiter);
             if (token == null) {
                 log.warn("Player with uuid '{}' was not found", entry.playerId());
                 recordOutcome(PlayerSubmitProcessingMetric.Outcome.NOT_FOUND, processStart);

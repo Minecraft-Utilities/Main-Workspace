@@ -57,7 +57,6 @@ public class SkinService {
     private final OwnerPages ownerPages;
     private final StorageService storageService;
     private final WebRequest webRequest;
-    private final AdaptiveRateLimiter textureRateLimiter;
     /**
      * Rendered part cache. Weight-bounded (256MB) instead of entry-count-bounded so a few
      * 768px PNGs cannot pin the whole heap; per-size variants are cached under {@code key-size}.
@@ -88,9 +87,7 @@ public class SkinService {
                        OwnerPages ownerPages, StorageService storageService, WebRequest webRequest,
                        PlatformTransactionManager transactionManager,
                        @Lazy LegacySkinCheckService legacySkinCheckService, CacheProperties cacheProperties,
-                       @Value("${mc-utils.renderer.skin.cache}") boolean renderCacheFlag,
-                       @Value("${mc-utils.request-limits.skin-texture:200}") double textureRequestsPerSecond) {
-        this.textureRateLimiter = new AdaptiveRateLimiter("skin-texture", textureRequestsPerSecond);
+                       @Value("${mc-utils.renderer.skin.cache}") boolean renderCacheFlag) {
         this.cacheEnabled = cacheProperties.allows(renderCacheFlag);
         this.renderedSkinCache = buildCache(cacheProperties.limit(256L * 1024 * 1024), 6, TimeUnit.HOURS);
         this.processedTextureCache = buildCache(cacheProperties.limit(64L * 1024 * 1024), 24, TimeUnit.HOURS);
@@ -322,10 +319,10 @@ public class SkinService {
             byte[] skinBytes = this.storageService.get(StorageService.Bucket.SKINS, textureId + ".png");
             if (skinBytes == null) {
                 log.debug("Downloading skin image for skin {}", textureId);
-                byte[] bytes = webRequest.request(textureUrl, this.textureRateLimiter).asBytes();
+                byte[] bytes = webRequest.request(textureUrl).asBytes();
                 boolean fallback = bytes == null;
                 if (fallback) {
-                    bytes = webRequest.request("https://textures.minecraft.net/texture/%s".formatted(DEFAULT_SKIN), this.textureRateLimiter).asBytes();
+                    bytes = webRequest.request("https://textures.minecraft.net/texture/%s".formatted(DEFAULT_SKIN)).asBytes();
                     log.info("Skin not found for the texture {}, using fallback skin", textureId);
                     if (bytes == null) {
                         throw new IllegalStateException("Skin image for skin '%s' was not found".formatted(textureId));

@@ -19,7 +19,7 @@ public class TurnstileService {
     @Value("${mc-utils.turnstile-key}")
     private String secretKey;
 
-    public TurnstileService(WebRequest webRequest, @Value("${mc-utils.request-limits.turnstile:20}") double requestsPerSecond) {
+    public TurnstileService(WebRequest webRequest, @Value("${mc-utils.turnstile.requests-per-second:20}") double requestsPerSecond) {
         this.webRequest = webRequest;
         this.rateLimiter = new AdaptiveRateLimiter("turnstile", requestsPerSecond);
     }
