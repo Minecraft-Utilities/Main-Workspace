@@ -1,6 +1,6 @@
 import { isNotFoundError, mcUtilsCachedApi } from "@/common/mc-utils";
 import { absoluteUrl, breadcrumbJsonLd, buildMetadata } from "@/common/seo";
-import { isProduction } from "@/common/utils";
+import { formatNumberWithCommas, isProduction } from "@/common/utils";
 import { JsonLd } from "@/components/json-ld";
 import { PageShell } from "@/components/page-shell";
 import PlayerCapes from "@/components/player/player-capes";
@@ -15,6 +15,7 @@ import PlayerSkins from "@/components/player/skin/player-skins";
 import { SelectedCapeProvider } from "@/components/provider/selected-cape-provider";
 import { SelectedSkinProvider } from "@/components/provider/selected-skin-provider";
 import { Button } from "@/components/ui/button";
+import { IdChip } from "@/components/ui/id-chip";
 import { StateBlock } from "@/components/ui/state-block";
 import { Metadata } from "next";
 import Link from "next/link";
@@ -114,7 +115,15 @@ export default async function PlayerPage({ params }: PageProps<"/player/[query]"
       {isProduction() && <PlayerViewsCounter playerQuery={player.uniqueId} />}
       <SelectedCapeProvider initialCape={player.cape ?? null}>
         <SelectedSkinProvider key={player.skin.textureId} initialSkin={player.skin}>
-          <PlayerHeader player={player} />
+          <PlayerHeader
+            username={player.username}
+            breadcrumbs={[{ label: "Home", href: "/" }, { label: "Players", href: "/players" }, { label: player.username }]}
+            showArt
+            fields={[
+              { label: "Views", value: `${formatNumberWithCommas(player.monthlyViews)} / month` },
+              { label: "UUID", value: <IdChip label="UUID" value={player.uniqueId} shortenOnMobile /> },
+            ]}
+          />
 
           <div className="flex w-full min-w-0 flex-col gap-4 pb-10 lg:flex-row lg:items-start lg:gap-6">
             <aside className="flex w-full flex-col gap-4 lg:w-80 lg:shrink-0">

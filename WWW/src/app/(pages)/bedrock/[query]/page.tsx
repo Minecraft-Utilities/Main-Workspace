@@ -2,14 +2,16 @@ import { isNotFoundError, mcUtilsCachedApi } from "@/common/mc-utils";
 import { absoluteUrl, breadcrumbJsonLd, buildMetadata } from "@/common/seo";
 import { JsonLd } from "@/components/json-ld";
 import { PageShell } from "@/components/page-shell";
-import BedrockPlayerHeader from "@/components/player/bedrock-player-header";
+import PlayerHeader from "@/components/player/player-header";
 import PlayerSkin from "@/components/player/skin/player-skin";
 import { SelectedCapeProvider } from "@/components/provider/selected-cape-provider";
 import { SelectedSkinProvider } from "@/components/provider/selected-skin-provider";
 import { Button } from "@/components/ui/button";
 import Card, { CardContent, CardHeader } from "@/components/ui/card";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
+import { IdChip } from "@/components/ui/id-chip";
 import { StateBlock } from "@/components/ui/state-block";
+import TimeAgo from "@/components/time-ago";
 import { UserRound } from "lucide-react";
 import { Metadata } from "next";
 import Link from "next/link";
@@ -111,57 +113,89 @@ export default async function BedrockPlayerPage({ params }: PageProps<"/bedrock/
     ]),
   ];
 
+  const header = (
+    <PlayerHeader
+      username={player.username}
+      breadcrumbs={[{ label: "Home", href: "/" }, { label: player.username }]}
+      showArt={player.skin != null}
+      badge={
+        <span className="bg-control border-border text-muted-foreground rounded-sm border px-1.5 py-0.5 font-mono text-xs font-medium">
+          Bedrock
+        </span>
+      }
+      fields={[
+        { label: "Floodgate UUID", value: <IdChip label="Floodgate UUID" value={player.uniqueId} shortenOnMobile /> },
+        { label: "XUID", value: <IdChip label="XUID" value={player.xuid} shortenOnMobile /> },
+        ...(player.skin ? [{ label: "Skin model", value: player.skin.model === "SLIM" ? "Slim" : "Classic" }] : []),
+        ...(player.skinUpdatedAt
+          ? [
+              {
+                label: "Skin updated",
+                value: <TimeAgo date={new Date(player.skinUpdatedAt)} short />,
+              },
+            ]
+          : []),
+      ]}
+    />
+  );
+
+  const body = (
+    <div className="flex w-full min-w-0 flex-col gap-4 pb-10 lg:flex-row lg:items-start lg:gap-6">
+      <aside className="flex w-full flex-col gap-4 lg:w-80 lg:shrink-0">
+        {player.skin ? (
+          <PlayerSkin player={player} />
+        ) : (
+          <Card className="overflow-hidden p-0">
+            <CardHeader>Skin</CardHeader>
+            <CardContent className="flex h-full items-center justify-center">
+              <Empty>
+                <EmptyHeader>
+                  <EmptyMedia variant="icon">
+                    <UserRound aria-hidden />
+                  </EmptyMedia>
+                  <EmptyTitle>No skin on record</EmptyTitle>
+                  <EmptyDescription>
+                    We only see skins of players who have joined a server that uses Geyser. This player
+                    hasn&apos;t yet.
+                  </EmptyDescription>
+                </EmptyHeader>
+              </Empty>
+            </CardContent>
+          </Card>
+        )}
+      </aside>
+
+      <div className="flex min-w-0 flex-1 flex-col gap-4">
+        <Card className="overflow-hidden p-0">
+          <CardHeader>About this profile</CardHeader>
+          <CardContent>
+            <p className="text-text-secondary max-w-[65ch] text-sm leading-6">
+              Bedrock profiles show the skin the player is wearing now. Skins come from Geyser, so the one
+              shown here can be older than the player&apos;s real skin. Bedrock has no name or skin history
+              and no capes.
+            </p>
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+
   return (
     <>
       <JsonLd id="bedrock-player-jsonld" data={jsonLd} />
-      <PageShell breadcrumbs={[{ label: "Home", href: "/" }, { label: player.username }]}>
-        <div className="flex w-full min-w-0 flex-col gap-10">
-          <BedrockPlayerHeader player={player} />
-
-          <div className="flex w-full min-w-0 flex-col gap-4 lg:flex-row lg:items-start lg:gap-6">
-            <aside className="flex w-full flex-col gap-4 lg:w-96 lg:shrink-0">
-              {player.skin ? (
-                <SelectedCapeProvider initialCape={null}>
-                  <SelectedSkinProvider key={player.skin.textureId} initialSkin={player.skin}>
-                    <PlayerSkin player={player} />
-                  </SelectedSkinProvider>
-                </SelectedCapeProvider>
-              ) : (
-                <Card className="overflow-hidden p-0">
-                  <CardHeader>Skin</CardHeader>
-                  <CardContent className="flex h-full items-center justify-center">
-                    <Empty>
-                      <EmptyHeader>
-                        <EmptyMedia variant="icon">
-                          <UserRound aria-hidden />
-                        </EmptyMedia>
-                        <EmptyTitle>No skin on record</EmptyTitle>
-                        <EmptyDescription>
-                          We only see skins of players who have joined a server that uses Geyser. This player
-                          hasn&apos;t yet.
-                        </EmptyDescription>
-                      </EmptyHeader>
-                    </Empty>
-                  </CardContent>
-                </Card>
-              )}
-            </aside>
-
-            <div className="flex min-w-0 flex-1 flex-col gap-4">
-              <Card className="overflow-hidden p-0">
-                <CardHeader>About this profile</CardHeader>
-                <CardContent>
-                  <p className="text-text-secondary max-w-[65ch] text-sm leading-6">
-                    Bedrock profiles show the skin the player is wearing now. Skins come from Geyser, so the
-                    one shown here can be older than the player&apos;s real skin. Bedrock has no name or skin
-                    history and no capes.
-                  </p>
-                </CardContent>
-              </Card>
-            </div>
-          </div>
-        </div>
-      </PageShell>
+      {player.skin ? (
+        <SelectedCapeProvider initialCape={null}>
+          <SelectedSkinProvider key={player.skin.textureId} initialSkin={player.skin}>
+            {header}
+            {body}
+          </SelectedSkinProvider>
+        </SelectedCapeProvider>
+      ) : (
+        <>
+          {header}
+          {body}
+        </>
+      )}
     </>
   );
 }
