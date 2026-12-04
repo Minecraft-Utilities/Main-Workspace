@@ -48,7 +48,7 @@ export default function Footer() {
       </div>
 
       <div className="border-border text-muted-foreground mt-8 border-t pt-4 text-xs">
-        Free and open source. Not affiliated with Mojang or Microsoft.
+        Not affiliated with Mojang or Microsoft.
       </div>
     </footer>
   );
