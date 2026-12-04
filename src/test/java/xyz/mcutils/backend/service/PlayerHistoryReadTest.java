@@ -130,7 +130,7 @@ class PlayerHistoryReadTest {
         this.refreshRepository = refreshRepository;
         this.playerService = new PlayerService(null, this.skinService, this.capeService, null,
                 new PlayerHistoryRepository(fixture.client()), this.ownerRepository, refreshRepository, null, null, null, null,
-                null, this.submissionRepository, null, null, null, null, 64);
+                null, this.submissionRepository, null, null, null, null, null, 64);
     }
 
     @Test

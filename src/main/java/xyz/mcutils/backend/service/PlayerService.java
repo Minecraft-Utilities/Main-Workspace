@@ -54,6 +54,7 @@ import xyz.mcutils.backend.leaderboard.impl.player.submitteduuids.SubmittedUuids
 import xyz.mcutils.backend.repository.postgres.PlayerRepository;
 import xyz.mcutils.backend.repository.postgres.PlayerSubmissionRepository;
 import xyz.mcutils.backend.repository.postgres.PreviousUsernameCheckRepository;
+import xyz.mcutils.backend.repository.redis.RecentNameChangeRepository;
 import xyz.mcutils.backend.websocket.WebSocketManager;
 import xyz.mcutils.backend.websocket.impl.NameChangeWebSocket;
 
@@ -99,6 +100,7 @@ public class PlayerService {
     private final PlayerIdRepository playerIdRepository;
     private final PlayerSubmissionRepository playerSubmissionRepository;
     private final PreviousUsernameCheckRepository previousUsernameCheckRepository;
+    private final RecentNameChangeRepository recentNameChangeRepository;
     private final RefreshPrior refreshPrior;
     private final RefreshCheckLog refreshCheckLog;
     private final PlayerService self;
@@ -117,6 +119,7 @@ public class PlayerService {
                          PlayerIdRepository playerIdRepository,
                          PlayerSubmissionRepository playerSubmissionRepository,
                          PreviousUsernameCheckRepository previousUsernameCheckRepository,
+                         RecentNameChangeRepository recentNameChangeRepository,
                          RefreshPrior refreshPrior, RefreshCheckLog refreshCheckLog,
                          @Lazy PlayerService self,
                          @Value("${mc-utils.player-refresh.concurrent-persists:64}") int concurrentPersists) {
@@ -134,6 +137,7 @@ public class PlayerService {
         this.playerIdRepository = playerIdRepository;
         this.playerSubmissionRepository = playerSubmissionRepository;
         this.previousUsernameCheckRepository = previousUsernameCheckRepository;
+        this.recentNameChangeRepository = recentNameChangeRepository;
         this.refreshPrior = refreshPrior;
         this.refreshCheckLog = refreshCheckLog;
         this.self = self;
@@ -367,7 +371,15 @@ public class PlayerService {
     }
 
     /**
-     * Pushes one committed username change to every client on the name-change WebSocket.
+     * The most recent username changes, newest first.
+     */
+    public List<RecentUsernameChange> getRecentNameChanges() {
+        return this.recentNameChangeRepository.getRecent();
+    }
+
+    /**
+     * Records one committed username change for the prefill list and pushes it to every client on the
+     * name-change WebSocket.
      *
      * @param usernameChange the change to push, or null when the refresh found no change
      */
@@ -375,6 +387,7 @@ public class PlayerService {
         if (usernameChange == null) {
             return;
         }
+        this.recentNameChangeRepository.push(usernameChange);
         WebSocketManager.getWebsocket(NameChangeWebSocket.class).sendMessageToAll(usernameChange);
     }
 

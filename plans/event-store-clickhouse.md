@@ -418,13 +418,13 @@ No cache hides a slow path:
 - `PlayerViewService`: counts views as described above.
 - `PlayerSubmitService`, `SubmittedUuidsLeaderboard`, `TopSubmittedPlayersMetric`: `player_submissions`.
 - `MonthlyViewsLeaderboard`: `TableLeaderboard` over `player_monthly_views`.
-- The name-changes page is live only: `/ws/name-changes` keeps broadcasting, and the 50-row prefill endpoint goes.
+- The name-changes page prefills from `GET /players/name-changes`, which reads the capped Redis list `recent:name-changes` (newest 50, pushed wherever `/ws/name-changes` broadcasts).
 
 ### Deleted
 
 The adoption, username event, current owners, trending, view event and refresh state rows and repositories;
 `OwnerCountRepository`, `OwnerCountFoldJob`, `SkinTrendingRebuildJob`, `MonthlyViewsRebuildJob`;
-`PlayerService.getRecentNameChanges` and `GET /players/name-changes`.
+the Postgres-backed `PlayerService.getRecentNameChanges`.
 
 ### Configuration
 
