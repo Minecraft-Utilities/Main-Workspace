@@ -306,16 +306,36 @@ export default function QuerySearch({
         return;
       }
 
-      if (isIpOrDomain(trimmed)) {
-        setPendingServer(trimmed);
-        setServerDialogOpen(true);
-        setServerPopoverOpen(false);
-        return;
-      }
-
       setLookupError(undefined);
       setQueryError?.(undefined);
       setIsLookupLoading(true);
+
+      if (isIpOrDomain(trimmed)) {
+        try {
+          const [java, bedrock] = await Promise.all([
+            mcUtilsApi.server().fetchJava(trimmed),
+            mcUtilsApi.server().fetchBedrock(trimmed),
+          ]);
+          const javaOnline = !java.error;
+          const bedrockOnline = !bedrock.error;
+          setServerPopoverOpen(false);
+
+          if (javaOnline !== bedrockOnline) {
+            const edition = javaOnline ? "java" : "bedrock";
+            const path = `/server/${edition}/${encodeURIComponent(trimmed)}`;
+            addEntry({ query: trimmed, path });
+            router.push(path);
+            form.reset();
+            return;
+          }
+
+          setPendingServer(trimmed);
+          setServerDialogOpen(true);
+        } finally {
+          setIsLookupLoading(false);
+        }
+        return;
+      }
 
       const submitBedrock = async (query: string) => {
         const bedrock = await mcUtilsApi.bedrock().player(query);
