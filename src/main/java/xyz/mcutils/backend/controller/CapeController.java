@@ -55,7 +55,7 @@ public class CapeController {
     public ResponseEntity<byte[]> getCapeTexture(@Parameter(description = "The UUID or Username of the player or the capes's texture id", example = "dbc21e222528e30dc88445314f7be6ff12d3aeebc3c192054fba7e3b3f8c77b1") @PathVariable String query, WebRequest webRequest) {
         Cape<?> cape = this.capeService.getCapeForRender(query);
         String etag = ETags.of(cape.getTextureId());
-        CacheControl cacheControl = CacheControl.maxAge(365, TimeUnit.DAYS).cachePublic();
+        CacheControl cacheControl = ConditionalResponses.IMMUTABLE;
         ResponseEntity<byte[]> notModified = ConditionalResponses.notModified(webRequest, etag, cacheControl);
         if (notModified != null) {
             return notModified;
@@ -69,7 +69,7 @@ public class CapeController {
         Cape<?> cape = this.capeService.getCapeForRender(query);
         this.capeService.validateRenderRequest(cape, part, size);
         String etag = ETags.of(cape.getTextureId(), part, size);
-        CacheControl cacheControl = CacheControl.maxAge(365, TimeUnit.DAYS).cachePublic();
+        CacheControl cacheControl = ConditionalResponses.IMMUTABLE;
         ResponseEntity<byte[]> notModified = ConditionalResponses.notModified(webRequest, etag, cacheControl);
         if (notModified != null) {
             return notModified;

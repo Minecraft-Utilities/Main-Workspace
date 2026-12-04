@@ -72,7 +72,7 @@ public class SkinController {
     public ResponseEntity<byte[]> getPlayerSkinTexture(@Parameter(description = "The UUID or Username of the player or the skin's texture id", example = "ImFascinated") @PathVariable String query, @Parameter(description = "Whether to upgrade the skin to the modern format", example = "true") @RequestParam(required = false, defaultValue = "true") boolean upgrade, WebRequest webRequest) {
         Skin skin = this.skinService.getSkinForRender(query);
         String etag = ETags.of(skin.getTextureId(), upgrade);
-        CacheControl cacheControl = CacheControl.maxAge(365, TimeUnit.DAYS).cachePublic();
+        CacheControl cacheControl = ConditionalResponses.IMMUTABLE;
         ResponseEntity<byte[]> notModified = ConditionalResponses.notModified(webRequest, etag, cacheControl);
         if (notModified != null) {
             return notModified;
@@ -87,7 +87,7 @@ public class SkinController {
         VanillaCape cape = (capeId != null && !capeId.trim().isEmpty()) ? this.capeService.getCapeForRender(capeId) : null;
         this.skinService.validateRenderRequest(skin, type, size);
         String etag = ETags.of(skin.getTextureId(), skin.getModel(), type, overlays, size, cape == null ? null : cape.getTextureId());
-        CacheControl cacheControl = CacheControl.maxAge(365, TimeUnit.DAYS).cachePublic();
+        CacheControl cacheControl = ConditionalResponses.IMMUTABLE;
         ResponseEntity<byte[]> notModified = ConditionalResponses.notModified(webRequest, etag, cacheControl);
         if (notModified != null) {
             return notModified;

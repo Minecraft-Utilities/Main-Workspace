@@ -7,11 +7,19 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.context.request.WebRequest;
 
+import java.util.concurrent.TimeUnit;
+
 /**
  * Builds the 304 responses for handlers that serve images keyed by a strong ETag.
  */
 @UtilityClass
 public class ConditionalResponses {
+    /**
+     * The policy for representations addressed by content, whose bytes never change for a given ETag,
+     * so clients may keep them for a year without revalidating.
+     */
+    public static final CacheControl IMMUTABLE = CacheControl.maxAge(365, TimeUnit.DAYS).cachePublic().immutable();
+
     /**
      * Checks the request against the ETag of the representation the caller would return.
      *

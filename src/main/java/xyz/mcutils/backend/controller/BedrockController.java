@@ -71,7 +71,7 @@ public class BedrockController {
             WebRequest webRequest) {
         Skin skin = this.bedrockPlayerService.getSkin(query);
         String etag = ETags.of(skin.getTextureId());
-        CacheControl cacheControl = CacheControl.maxAge(365, TimeUnit.DAYS).cachePublic();
+        CacheControl cacheControl = ConditionalResponses.IMMUTABLE;
         ResponseEntity<byte[]> notModified = ConditionalResponses.notModified(webRequest, etag, cacheControl);
         if (notModified != null) {
             return notModified;
