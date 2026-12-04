@@ -70,7 +70,7 @@ export default async function HomePage() {
     <>
       <JsonLd id="homepage-jsonld" data={jsonLd} />
       <PageShell>
-        <header className="flex w-full flex-col items-center gap-6 text-center">
+        <header className="flex w-full flex-col items-center gap-6 pt-6 text-center">
           <div className="flex flex-col items-center gap-3">
             <h1 className="text-foreground max-w-[20ch] text-[28px] leading-[34px] font-[650] tracking-[-0.03em] sm:text-[32px] sm:leading-[38px] md:text-[42px] md:leading-[48px]">
               Minecraft Utilities
