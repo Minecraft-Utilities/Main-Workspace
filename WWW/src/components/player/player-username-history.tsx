@@ -1,8 +1,8 @@
 import { formatDate } from "@/common/time-utils";
 import { CopyButton } from "@/components/copy-button";
 import TimeAgo from "@/components/time-ago";
+import { Panel } from "@/components/ui/panel";
 import type { FullPlayer } from "mcutils-js-api";
-import PlayerSection from "./player-section";
 
 export interface PlayerUsernameHistoryProps {
   player: FullPlayer;
@@ -14,7 +14,7 @@ export default function PlayerUsernameHistory({ player }: PlayerUsernameHistoryP
   );
 
   return (
-    <PlayerSection title="Name history" count={sorted.length}>
+    <Panel title="Name history" count={sorted.length}>
       {sorted.length === 0 ? (
         <p className="text-muted-foreground text-sm">
           We haven&apos;t recorded a username change for this player.
@@ -58,6 +58,6 @@ export default function PlayerUsernameHistory({ player }: PlayerUsernameHistoryP
           })}
         </ol>
       )}
-    </PlayerSection>
+    </Panel>
   );
 }

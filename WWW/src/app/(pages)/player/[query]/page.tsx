@@ -1,12 +1,12 @@
 import { isNotFoundError, mcUtilsCachedApi } from "@/common/mc-utils";
 import { absoluteUrl, breadcrumbJsonLd, buildMetadata } from "@/common/seo";
 import { formatNumberWithCommas, isProduction } from "@/common/utils";
+import { EntityHero } from "@/components/entity/entity-hero";
 import { JsonLd } from "@/components/json-ld";
 import { PageShell } from "@/components/page-shell";
 import PlayerCapes from "@/components/player/player-capes";
-import PlayerHeader from "@/components/player/player-header";
+import PlayerHeroArt from "@/components/player/player-hero-art";
 import PlayerLocatorColor from "@/components/player/player-locator-color";
-import PlayerShare from "@/components/player/player-share";
 import PlayerStats from "@/components/player/player-stats";
 import PlayerUsernameHistory from "@/components/player/player-username-history";
 import PlayerViewsCounter from "@/components/player/player-view-counter";
@@ -16,6 +16,7 @@ import { SelectedCapeProvider } from "@/components/provider/selected-cape-provid
 import { SelectedSkinProvider } from "@/components/provider/selected-skin-provider";
 import { Button } from "@/components/ui/button";
 import { IdChip } from "@/components/ui/id-chip";
+import { SharePanel } from "@/components/ui/share-panel";
 import { StateBlock } from "@/components/ui/state-block";
 import { Metadata } from "next";
 import Link from "next/link";
@@ -115,10 +116,15 @@ export default async function PlayerPage({ params }: PageProps<"/player/[query]"
       {isProduction() && <PlayerViewsCounter playerQuery={player.uniqueId} />}
       <SelectedCapeProvider initialCape={player.cape ?? null}>
         <SelectedSkinProvider key={player.skin.textureId} initialSkin={player.skin}>
-          <PlayerHeader
-            username={player.username}
-            breadcrumbs={[{ label: "Home", href: "/" }, { label: "Players", href: "/players" }, { label: player.username }]}
-            showArt
+          <EntityHero
+            title={player.username}
+            art={<PlayerHeroArt username={player.username} />}
+            overhang
+            breadcrumbs={[
+              { label: "Home", href: "/" },
+              { label: "Players", href: "/players" },
+              { label: player.username },
+            ]}
             fields={[
               { label: "Views", value: `${formatNumberWithCommas(player.monthlyViews)} / month` },
               { label: "UUID", value: <IdChip label="UUID" value={player.uniqueId} shortenOnMobile /> },
@@ -130,7 +136,7 @@ export default async function PlayerPage({ params }: PageProps<"/player/[query]"
               <PlayerSkins player={player} />
               <PlayerCapes player={player} />
               <PlayerLocatorColor player={player} />
-              <PlayerShare url={absoluteUrl(`/player/${player.uniqueId}`)} />
+              <SharePanel url={absoluteUrl(`/player/${player.uniqueId}`)} linkLabel="Profile link" />
             </aside>
 
             <div className="flex min-w-0 flex-1 flex-col gap-4">

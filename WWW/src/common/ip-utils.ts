@@ -1,3 +1,5 @@
+import { isIpOrDomain } from "./utils";
+
 /** Checked in order; Cloudflare's header is set by the edge so it wins over the spoofable chain. */
 const IP_HEADERS = ["cf-connecting-ip", "x-forwarded-for"];
 
@@ -17,4 +19,19 @@ export function getRealIp(headers: Headers): string | undefined {
     }
   }
   return undefined;
+}
+
+const IPV4_PATTERN = /^(\d{1,3}\.){3}\d{1,3}$/;
+
+/**
+ * Checks whether the query is a bare IPv4 or IPv6 address. Unlike `isIpOrDomain`, a hostname
+ * with a port is rejected so the IP lookup never sends a server address to the IP endpoint.
+ */
+export function isIpAddress(value: string): boolean {
+  const trimmed = value.trim();
+  if (IPV4_PATTERN.test(trimmed)) {
+    return isIpOrDomain(trimmed);
+  }
+  // At least two colons separate IPv6 from host:port input.
+  return trimmed.split(":").length >= 3 && isIpOrDomain(trimmed);
 }

@@ -1,5 +1,5 @@
+import { Panel } from "@/components/ui/panel";
 import type { FullPlayer } from "mcutils-js-api";
-import PlayerSection from "./player-section";
 
 export interface PlayerLocatorColorProps {
   player: FullPlayer;
@@ -30,7 +30,7 @@ export default function PlayerLocatorColor({ player }: PlayerLocatorColorProps) 
   }
 
   return (
-    <PlayerSection title="Locator bar color">
+    <Panel title="Locator bar color">
       <div className="relative flex h-4 items-center">
         <div className="h-1.5 w-full rounded-full bg-[linear-gradient(to_right,#f44,#fa4,#ee4,#4e4,#4ee,#44f,#e4e,#f44)] opacity-60" />
         <span
@@ -44,6 +44,6 @@ export default function PlayerLocatorColor({ player }: PlayerLocatorColorProps) 
       >
         {color.toUpperCase()}
       </span>
-    </PlayerSection>
+    </Panel>
   );
 }

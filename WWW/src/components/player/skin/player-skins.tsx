@@ -1,12 +1,12 @@
 "use client";
 import { imageUrl } from "mcutils-js-api";
 
+import { Panel } from "@/components/ui/panel";
 import type { FullPlayer } from "mcutils-js-api";
 import Image from "next/image";
 import Link from "next/link";
 import SimpleTooltip from "../../simple-tooltip";
 import TimeAgo from "../../time-ago";
-import PlayerSection from "../player-section";
 
 /** Tiles shown before the rest is left to the dedicated skins page. */
 const VISIBLE_SKINS = 20;
@@ -22,14 +22,14 @@ export default function PlayerSkins({ player }: PlayerSkinsProps) {
 
   if (skins.length === 0) {
     return (
-      <PlayerSection title="Skin history" count={0}>
+      <Panel title="Skin history" count={0}>
         <p className="text-muted-foreground text-sm">No skin history recorded yet.</p>
-      </PlayerSection>
+      </Panel>
     );
   }
 
   return (
-    <PlayerSection title="Skin history" count={skins.length}>
+    <Panel title="Skin history" count={skins.length}>
       <div className="grid grid-cols-[repeat(auto-fill,minmax(3rem,1fr))] gap-2 lg:grid-cols-5">
         {skins.slice(0, VISIBLE_SKINS).map(skin => {
           const skinLabel = skin.model === "SLIM" ? "Slim skin" : "Classic skin";
@@ -72,6 +72,6 @@ export default function PlayerSkins({ player }: PlayerSkinsProps) {
       >
         {skins.length > VISIBLE_SKINS ? `View all ${skins.length} skins →` : "View all skins →"}
       </Link>
-    </PlayerSection>
+    </Panel>
   );
 }

@@ -1,12 +1,12 @@
 "use client";
 import { imageUrl } from "mcutils-js-api";
 
+import { Panel } from "@/components/ui/panel";
 import type { FullPlayer } from "mcutils-js-api";
 import Image from "next/image";
 import Link from "next/link";
 import SimpleTooltip from "../simple-tooltip";
 import TimeAgo from "../time-ago";
-import PlayerSection from "./player-section";
 
 export interface PlayerCapesProps {
   player: FullPlayer;
@@ -21,14 +21,14 @@ export default function PlayerCapes({ player }: PlayerCapesProps) {
 
   if (capes.length === 0) {
     return (
-      <PlayerSection title="Minecraft capes" count={0}>
+      <Panel title="Minecraft capes" count={0}>
         <p className="text-muted-foreground text-sm">No capes recorded yet.</p>
-      </PlayerSection>
+      </Panel>
     );
   }
 
   return (
-    <PlayerSection title="Minecraft capes" count={capes.length}>
+    <Panel title="Minecraft capes" count={capes.length}>
       <div className="grid grid-cols-6 gap-2">
         {capes.map(cape => {
           const capeLabel = cape.name ? `${cape.name} Cape` : "Unknown Cape";
@@ -65,6 +65,6 @@ export default function PlayerCapes({ player }: PlayerCapesProps) {
           );
         })}
       </div>
-    </PlayerSection>
+    </Panel>
   );
 }

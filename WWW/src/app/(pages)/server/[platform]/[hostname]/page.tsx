@@ -1,13 +1,15 @@
 import { isNotFoundError } from "@/common/mc-utils";
-import { breadcrumbJsonLd, buildMetadata } from "@/common/seo";
+import { absoluteUrl, breadcrumbJsonLd, buildMetadata } from "@/common/seo";
 import { capitalize, formatNumberWithCommas } from "@/common/utils";
 import { JsonLd } from "@/components/json-ld";
 import { PageShell } from "@/components/page-shell";
+import { ServerConnection } from "@/components/server/server-connection";
 import { ServerDetails } from "@/components/server/server-details";
 import ServerDnsRecords from "@/components/server/server-dns-records";
 import ServerHeader from "@/components/server/server-header";
 import ServerMotd from "@/components/server/server-motd";
 import { Button } from "@/components/ui/button";
+import { SharePanel } from "@/components/ui/share-panel";
 import { StateBlock } from "@/components/ui/state-block";
 import { Metadata } from "next";
 import Link from "next/link";
@@ -63,7 +65,7 @@ export default async function ServerPage({ params }: PageProps<"/server/[platfor
     }
 
     return (
-      <PageShell>
+      <PageShell breadcrumbs={[{ label: "Home", href: "/" }, { label: host }]}>
         <StateBlock
           variant="error"
           title={<>{host} didn&apos;t respond</>}
@@ -83,26 +85,33 @@ export default async function ServerPage({ params }: PageProps<"/server/[platfor
   }
 
   const serverName = server.registryEntry?.displayName ?? server.hostname;
+  const serverPath = `/server/${edition.toLowerCase()}/${encodeURIComponent(server.hostname)}`;
   const jsonLd = breadcrumbJsonLd([
     { name: "Home", path: "/" },
     {
       name: serverName,
-      path: `/server/${edition.toLowerCase()}/${server.hostname}`,
+      path: serverPath,
     },
   ]);
 
   return (
-    <PageShell breadcrumbs={[{ label: "Home", href: "/" }, { label: serverName }]}>
+    <>
       <JsonLd id="server-jsonld" data={jsonLd} />
-      <div className="flex w-full min-w-0 flex-col gap-10">
-        <ServerHeader server={server} edition={edition} />
+      <ServerHeader server={server} edition={edition} />
 
-        <div className="flex w-full min-w-0 flex-col gap-8">
-          <ServerMotd server={server} edition={edition} />
-          <ServerDetails server={server} edition={edition} />
-          <ServerDnsRecords records={server.records} />
+      <div className="flex w-full min-w-0 flex-col gap-4 pb-10">
+        <ServerMotd server={server} />
+        <div className="flex min-w-0 flex-col gap-4 lg:flex-row lg:items-start">
+          <div className="flex min-w-0 flex-col gap-4 lg:flex-[2]">
+            <ServerConnection server={server} edition={edition} />
+            <ServerDnsRecords records={server.records} />
+          </div>
+          <div className="flex min-w-0 flex-col gap-4 lg:flex-1">
+            <ServerDetails server={server} edition={edition} />
+            <SharePanel url={absoluteUrl(serverPath)} linkLabel="Server link" />
+          </div>
         </div>
       </div>
-    </PageShell>
+    </>
   );
 }

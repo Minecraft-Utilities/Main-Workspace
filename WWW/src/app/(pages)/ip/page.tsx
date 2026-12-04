@@ -1,8 +1,7 @@
 import { getRealIp } from "@/common/ip-utils";
 import { buildMetadata } from "@/common/seo";
-import Background from "@/components/background";
 import IpSearch from "@/components/ip/ip-search";
-import { PageShell, PageTitle } from "@/components/page-shell";
+import { PageShell } from "@/components/page-shell";
 import { Metadata } from "next";
 import { headers } from "next/headers";
 import Link from "next/link";
@@ -22,24 +21,34 @@ export default async function IpIndexPage() {
   const examples = Array.from(new Set([...(yourIp ? [yourIp] : []), ...EXAMPLES]));
 
   return (
-    <PageShell>
-      <Background />
-      <PageTitle>IP Lookup</PageTitle>
-      <div className="flex w-full flex-col gap-4">
-        <IpSearch />
-        <div className="text-muted-foreground flex flex-wrap items-center justify-center gap-2 text-xs sm:justify-start">
-          <span>Try:</span>
+    <PageShell breadcrumbs={[{ label: "Home", href: "/" }, { label: "IP Lookup" }]}>
+      <header className="flex w-full flex-col items-center gap-6 pt-6 text-center">
+        <div className="flex max-w-2xl flex-col items-center gap-3">
+          <h1 className="text-foreground text-[28px] leading-[34px] font-[650] tracking-[-0.03em] sm:text-[32px] sm:leading-[38px] md:text-[42px] md:leading-[48px]">
+            IP Lookup
+          </h1>
+          <p className="text-text-secondary text-base leading-relaxed sm:text-lg">
+            Location, network & local time for any IP address.
+          </p>
+        </div>
+
+        <div className="w-full max-w-xl">
+          <IpSearch prominent />
+        </div>
+
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          <span className="text-muted-foreground text-[13px] font-medium">Try</span>
           {examples.map(ip => (
             <Link
               key={ip}
               href={`/ip/${encodeURIComponent(ip)}`}
-              className="bg-control border-border hover:bg-control-hover hover:text-foreground text-muted-foreground rounded-sm border px-2.5 py-2 font-mono md:px-2 md:py-1 transition-colors duration-[120ms]"
+              className="border-border bg-control text-muted-foreground hover:bg-control-hover hover:text-foreground focus-visible:outline-ring inline-flex h-8 items-center rounded-sm border px-2.5 text-[13px] font-medium transition-colors duration-[120ms] ease-out focus-visible:outline-2 focus-visible:outline-offset-2"
             >
               {ip === yourIp ? `Your IP (${ip})` : ip}
             </Link>
           ))}
         </div>
-      </div>
+      </header>
     </PageShell>
   );
 }

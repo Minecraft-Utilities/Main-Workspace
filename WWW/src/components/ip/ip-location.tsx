@@ -1,5 +1,5 @@
-import Card, { CardContent, CardHeader } from "@/components/ui/card";
-import { KeyValueList, type KeyValueItem } from "@/components/ui/key-value-list";
+import { CopyButton } from "@/components/copy-button";
+import { Panel } from "@/components/ui/panel";
 import type { GeoLocation } from "mcutils-js-api";
 
 function mapUrl(lat: number, lon: number): string {
@@ -11,42 +11,33 @@ function mapUrl(lat: number, lon: number): string {
 
 export default function IpLocation({ location }: { location: GeoLocation }) {
   const { latitude, longitude } = location;
-  const hasCoords = latitude != null && longitude != null;
 
-  const items: KeyValueItem[] = [
-    { label: "Country", value: `${location.country} (${location.countryCode})` },
-    ...(location.region ? [{ label: "Region", value: location.region }] : []),
-    ...(location.city ? [{ label: "City", value: location.city }] : []),
-    ...(location.postalCode ? [{ label: "Postal code", value: location.postalCode }] : []),
-    ...(hasCoords
-      ? [
-          {
-            label: "Coordinates",
-            value: `${latitude.toFixed(4)}, ${longitude.toFixed(4)}`,
-            copyValue: `${latitude.toFixed(4)}, ${longitude.toFixed(4)}`,
-          },
-        ]
-      : []),
-    ...(location.timeZone ? [{ label: "Time zone", value: location.timeZone }] : []),
-  ];
+  if (latitude == null || longitude == null) {
+    return null;
+  }
+
+  const coordinates = `${latitude.toFixed(4)}, ${longitude.toFixed(4)}`;
 
   return (
-    <Card className="w-full min-w-0 overflow-hidden p-0">
-      <CardHeader>Location</CardHeader>
-      {hasCoords ? (
-        <div className="border-border relative h-64 w-full border-b">
-          <iframe
-            title={`Map of ${location.city ?? location.country}`}
-            src={mapUrl(latitude, longitude)}
-            loading="lazy"
-            className="size-full border-0 [filter:invert(0.92)_hue-rotate(180deg)_saturate(0.7)_brightness(0.9)]"
-          />
-          <div className="from-card/40 pointer-events-none absolute inset-0 bg-gradient-to-t to-transparent" />
-        </div>
-      ) : null}
-      <CardContent>
-        <KeyValueList groups={[{ items }]} />
-      </CardContent>
-    </Card>
+    <Panel title="Location" flush className="w-full">
+      <div className="border-border relative h-72 w-full border-y">
+        <iframe
+          title={`Map of ${location.city ?? location.country}`}
+          src={mapUrl(latitude, longitude)}
+          loading="lazy"
+          className="size-full border-0 [filter:invert(0.92)_hue-rotate(180deg)_saturate(0.7)_brightness(0.9)]"
+        />
+        <div className="from-card/40 pointer-events-none absolute inset-0 bg-gradient-to-t to-transparent" />
+      </div>
+      <div className="flex items-center justify-between gap-2 px-4 py-2">
+        <span className="text-muted-foreground font-mono text-[11px] font-medium tracking-[0.12em] uppercase">
+          Coordinates
+        </span>
+        <span className="flex min-w-0 items-center gap-1 text-sm tabular-nums">
+          {coordinates}
+          <CopyButton value={coordinates} label="Copy coordinates" variant="icon" className="size-8 shrink-0" />
+        </span>
+      </div>
+    </Panel>
   );
 }

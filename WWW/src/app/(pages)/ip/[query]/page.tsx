@@ -1,15 +1,18 @@
+import { errorMessage } from "@/common/error-message";
 import { isNotFoundError } from "@/common/mc-utils";
-import { breadcrumbJsonLd, buildMetadata } from "@/common/seo";
-import Background from "@/components/background";
-import { ErrorCard } from "@/components/error-card";
+import { absoluteUrl, breadcrumbJsonLd, buildMetadata } from "@/common/seo";
 import IpHeader from "@/components/ip/ip-header";
 import IpLocation from "@/components/ip/ip-location";
 import IpNetwork from "@/components/ip/ip-network";
 import IpSearch from "@/components/ip/ip-search";
 import { JsonLd } from "@/components/json-ld";
 import { PageShell } from "@/components/page-shell";
+import { Button } from "@/components/ui/button";
+import { SharePanel } from "@/components/ui/share-panel";
+import { StateBlock } from "@/components/ui/state-block";
 import type { ErrorResponse } from "mcutils-js-api";
 import { Metadata } from "next";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getIp } from "./data";
 
@@ -45,24 +48,32 @@ export default async function IpPage({ params }: PageProps<"/ip/[query]">) {
       notFound();
     }
     return (
-      <PageShell>
-        <Background />
-        <div className="w-full">
-          <IpSearch defaultValue={decodeURIComponent(query)} />
+      <PageShell
+        breadcrumbs={[
+          { label: "Home", href: "/" },
+          { label: "IP Lookup", href: "/ip" },
+          { label: decodeURIComponent(query) },
+        ]}
+      >
+        <div className="w-full max-w-xl self-center">
+          <IpSearch key={query} defaultValue={decodeURIComponent(query)} />
         </div>
-        <ErrorCard
+        <StateBlock
+          variant="error"
           title="Lookup failed"
-          message={error?.message ?? "This IP address could not be looked up. Try again in a moment."}
+          description={errorMessage(error)}
+          action={
+            <Button asChild variant="secondary">
+              <Link href="/ip">Try another address</Link>
+            </Button>
+          }
         />
       </PageShell>
     );
   }
 
   return (
-    <PageShell
-      breadcrumbs={[{ label: "Home", href: "/" }, { label: "IP Lookup", href: "/ip" }, { label: lookup.ip }]}
-    >
-      <Background />
+    <>
       <JsonLd
         id="ip-jsonld"
         data={breadcrumbJsonLd([
@@ -71,15 +82,25 @@ export default async function IpPage({ params }: PageProps<"/ip/[query]">) {
           { name: lookup.ip, path: `/ip/${encodeURIComponent(lookup.ip)}` },
         ])}
       />
-      <IpSearch defaultValue={lookup.ip} />
-      <IpHeader lookup={lookup} />
-      <div className="flex w-full min-w-0 flex-col gap-4">
-        {lookup.location && <IpLocation location={lookup.location} />}
-        {lookup.asn && <IpNetwork asn={lookup.asn} />}
-        {!lookup.location && !lookup.asn && (
-          <ErrorCard title="No data found" message="We have no location or network data for this address." />
-        )}
+
+      <IpHeader lookup={lookup} search={<IpSearch key={lookup.ip} defaultValue={lookup.ip} />} />
+
+      <div className="grid w-full min-w-0 gap-4 pb-10 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:items-start">
+        <div className="flex min-w-0 flex-col gap-4">
+          {lookup.location ? <IpLocation location={lookup.location} /> : null}
+          {!lookup.location && !lookup.asn ? (
+            <StateBlock
+              variant="empty"
+              title="No data found"
+              description="We have no location or network data for this address."
+            />
+          ) : null}
+        </div>
+        <div className="flex min-w-0 flex-col gap-4">
+          {lookup.asn ? <IpNetwork asn={lookup.asn} /> : null}
+          <SharePanel url={absoluteUrl(`/ip/${encodeURIComponent(lookup.ip)}`)} linkLabel="IP link" />
+        </div>
       </div>
-    </PageShell>
+    </>
   );
 }

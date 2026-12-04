@@ -1,8 +1,9 @@
 import { isNotFoundError, mcUtilsCachedApi } from "@/common/mc-utils";
 import { absoluteUrl, breadcrumbJsonLd, buildMetadata } from "@/common/seo";
+import { EntityHero } from "@/components/entity/entity-hero";
 import { JsonLd } from "@/components/json-ld";
 import { PageShell } from "@/components/page-shell";
-import PlayerHeader from "@/components/player/player-header";
+import PlayerHeroArt from "@/components/player/player-hero-art";
 import PlayerSkin from "@/components/player/skin/player-skin";
 import { SelectedCapeProvider } from "@/components/provider/selected-cape-provider";
 import { SelectedSkinProvider } from "@/components/provider/selected-skin-provider";
@@ -114,10 +115,11 @@ export default async function BedrockPlayerPage({ params }: PageProps<"/bedrock/
   ];
 
   const header = (
-    <PlayerHeader
-      username={player.username}
+    <EntityHero
+      title={player.username}
       breadcrumbs={[{ label: "Home", href: "/" }, { label: player.username }]}
-      showArt={player.skin != null}
+      art={player.skin != null ? <PlayerHeroArt username={player.username} /> : undefined}
+      overhang
       badge={
         <span className="bg-control border-border text-muted-foreground rounded-sm border px-1.5 py-0.5 font-mono text-xs font-medium">
           Bedrock
