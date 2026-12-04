@@ -1104,7 +1104,7 @@ export interface operations {
                  */
                 query: string;
                 /** @description The part of the skin */
-                type: "FACE" | "BODY" | "BACK" | "HEAD_ISO" | "FULLBODY_ISO_FRONT" | "FULLBODY_ISO_BACK";
+                type: "FACE" | "BODY" | "BACK" | "HEAD_ISO" | "BUST_ISO" | "FULLBODY_ISO_FRONT" | "FULLBODY_ISO_BACK";
             };
             cookie?: never;
         };
@@ -1921,7 +1921,7 @@ export interface operations {
                  */
                 query: string;
                 /** @description The part of the skin */
-                type: "FACE" | "BODY" | "BACK" | "HEAD_ISO" | "FULLBODY_ISO_FRONT" | "FULLBODY_ISO_BACK";
+                type: "FACE" | "BODY" | "BACK" | "HEAD_ISO" | "BUST_ISO" | "FULLBODY_ISO_FRONT" | "FULLBODY_ISO_BACK";
             };
             cookie?: never;
         };
