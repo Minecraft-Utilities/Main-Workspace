@@ -33,22 +33,25 @@ spring:
       sort-properties-alphabetically: false
   jpa:
     open-in-view: false
-    database-platform: org.hibernate.dialect.PostgreSQLDialect
     hibernate:
       ddl-auto: validate
     properties:
       hibernate:
         jdbc:
           batch_size: 200
+          time_zone: UTC
+        query:
+          in_clause_parameter_padding: true
+          fail_on_pagination_over_collection_fetch: true
         order_inserts: true
         order_updates: true
   datasource:
-    url: jdbc:postgresql://localhost:5432/mcutils
+    url: jdbc:postgresql://localhost:5432/mcutils?reWriteBatchedInserts=true
     username: mcutils
     password: mcutils
     hikari:
       maximum-pool-size: 40
-      minimum-idle: 10
+      minimum-idle: 40
       # Fail fast under load so request threads don't pile up.
       connection-timeout: 5000
       idle-timeout: 600000
