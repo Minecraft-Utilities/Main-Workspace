@@ -1,7 +1,7 @@
 package xyz.mcutils.backend.repository.postgres;
 
 import jakarta.persistence.EntityManager;
-import org.hibernate.boot.model.naming.CamelCaseToUnderscoresNamingStrategy;
+import org.hibernate.boot.model.naming.PhysicalNamingStrategySnakeCaseImpl;
 import org.springframework.data.jpa.repository.support.JpaRepositoryFactory;
 import org.springframework.orm.jpa.LocalContainerEntityManagerFactoryBean;
 import org.springframework.orm.jpa.SharedEntityManagerCreator;
@@ -27,7 +27,7 @@ public final class JpaRepositories {
         entityManagerFactory.setPackagesToScan("xyz.mcutils.backend.model.persistence");
         entityManagerFactory.setJpaVendorAdapter(new HibernateJpaVendorAdapter());
         entityManagerFactory.setJpaPropertyMap(Map.of(
-                "hibernate.physical_naming_strategy", CamelCaseToUnderscoresNamingStrategy.class.getName(),
+                "hibernate.physical_naming_strategy", PhysicalNamingStrategySnakeCaseImpl.class.getName(),
                 "hibernate.hbm2ddl.auto", "validate"));
         entityManagerFactory.afterPropertiesSet();
         EntityManager entityManager = SharedEntityManagerCreator.createSharedEntityManager(entityManagerFactory.getObject());

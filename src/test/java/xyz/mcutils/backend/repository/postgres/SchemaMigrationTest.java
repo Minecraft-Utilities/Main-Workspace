@@ -267,7 +267,7 @@ class SchemaMigrationTest {
                 .applySetting(AvailableSettings.JAKARTA_JDBC_PASSWORD, POSTGRES.getPassword())
                 .applySetting(AvailableSettings.HBM2DDL_AUTO, "validate")
                 .applySetting(AvailableSettings.PHYSICAL_NAMING_STRATEGY,
-                        "org.hibernate.boot.model.naming.CamelCaseToUnderscoresNamingStrategy")
+                        "org.hibernate.boot.model.naming.PhysicalNamingStrategySnakeCaseImpl")
                 .build();
         try {
             MetadataSources sources = new MetadataSources(registry);
