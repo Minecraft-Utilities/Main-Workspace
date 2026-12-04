@@ -24,9 +24,7 @@ export default async function IpIndexPage() {
   return (
     <PageShell>
       <Background />
-      <PageTitle description="Find where an IP address is located and which network owns it.">
-        IP Lookup
-      </PageTitle>
+      <PageTitle>IP Lookup</PageTitle>
       <div className="flex w-full flex-col gap-4">
         <IpSearch />
         <div className="text-muted-foreground flex flex-wrap items-center justify-center gap-2 text-xs sm:justify-start">

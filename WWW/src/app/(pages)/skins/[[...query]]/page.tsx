@@ -137,7 +137,7 @@ export default async function SkinsPage({ params }: PageProps<"/skins/[[...query
 
   return (
     <PageShell>
-      <PageHeader description={SORT_SEO[sort].description}>Minecraft Skins</PageHeader>
+      <PageHeader>Minecraft Skins</PageHeader>
 
       {isEmpty ? (
         <EmptyState title="No skins found" description="Try again in a moment." />

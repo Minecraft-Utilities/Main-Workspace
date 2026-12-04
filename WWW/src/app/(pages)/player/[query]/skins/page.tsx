@@ -90,11 +90,7 @@ export default async function PlayerSkinsPage({
         { label: "Skins" },
       ]}
     >
-      <PageHeader
-        description={`${skins.length} ${skins.length === 1 ? "skin" : "skins"} worn`}
-      >
-        {player.username}&apos;s Skins
-      </PageHeader>
+      <PageHeader>{player.username}&apos;s Skins</PageHeader>
 
       {skins.length === 0 ? (
         <EmptyState title="No skin history" description="No skins have been recorded for this player yet." />

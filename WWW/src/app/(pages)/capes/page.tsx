@@ -18,7 +18,7 @@ export default async function CapesPage() {
 
   return (
     <PageShell>
-      <PageHeader description={DESCRIPTION}>Minecraft Capes</PageHeader>
+      <PageHeader>Minecraft Capes</PageHeader>
 
       {isEmpty ? (
         <EmptyState title="No capes found" description="Try again in a moment." />

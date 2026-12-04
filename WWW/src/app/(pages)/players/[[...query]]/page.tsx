@@ -124,7 +124,7 @@ export default async function PlayersPage({ params }: PageProps<"/players/[[...q
 
   return (
     <PageShell>
-      <PageHeader description={SORT_COPY[sort].description}>Players</PageHeader>
+      <PageHeader>Players</PageHeader>
 
       <div className="flex w-full flex-col gap-4">
         <SortTabs items={sortItems} value={sort} label="Rank players by" />

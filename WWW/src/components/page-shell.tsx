@@ -29,12 +29,11 @@ export function PageShell({ children, breadcrumbs, className }: PageShellProps) 
 
 export interface PageHeaderProps {
   children: ReactNode;
-  description?: ReactNode;
   actions?: ReactNode;
   className?: string;
 }
 
-export function PageHeader({ children, description, actions, className }: PageHeaderProps) {
+export function PageHeader({ children, actions, className }: PageHeaderProps) {
   return (
     <header
       className={cn(
@@ -47,9 +46,6 @@ export function PageHeader({ children, description, actions, className }: PageHe
           <h1 className="text-foreground text-2xl leading-8 font-[650] tracking-[-0.02em] sm:text-[28px] sm:leading-9">
             {children}
           </h1>
-          {description ? (
-            <p className="text-muted-foreground text-[13px] leading-[18px] font-medium">{description}</p>
-          ) : null}
         </div>
         {actions ? <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div> : null}
       </div>
@@ -59,19 +55,15 @@ export function PageHeader({ children, description, actions, className }: PageHe
 
 export interface PageTitleProps {
   children: ReactNode;
-  description?: ReactNode;
   className?: string;
 }
 
-export function PageTitle({ children, description, className }: PageTitleProps) {
+export function PageTitle({ children, className }: PageTitleProps) {
   return (
     <header className={cn("w-full text-center sm:text-left", className)}>
       <h1 className="text-foreground text-2xl leading-8 font-[650] tracking-[-0.02em] sm:text-[28px] sm:leading-9">
         {children}
       </h1>
-      {description ? (
-        <p className="text-muted-foreground mt-1 text-[13px] leading-[18px] font-medium">{description}</p>
-      ) : null}
     </header>
   );
 }
