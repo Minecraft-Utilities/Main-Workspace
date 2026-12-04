@@ -3,10 +3,10 @@ import { buildMetadata } from "@/common/seo";
 import { EmptyState } from "@/components/empty-state";
 import { MediaCard } from "@/components/media-card";
 import { PageHeader, PageShell } from "@/components/page-shell";
-import { isSkinSort, SKIN_SORT_OPTIONS } from "@/components/skins/skin-sort-options";
+import { isSkinSort, SKIN_SORT_OPTIONS, TRENDING_SORTS } from "@/components/skins/skin-sort-options";
 import { MediaGrid } from "@/components/ui/media-grid";
 import Pagination from "@/components/ui/pagination";
-import { SortTabs } from "@/components/ui/sort-tabs";
+import { SortTabs, type SortTabItem } from "@/components/ui/sort-tabs";
 import { imageUrl, type SkinSort } from "mcutils-js-api";
 import type { Metadata } from "next";
 import { notFound, permanentRedirect } from "next/navigation";
@@ -14,9 +14,13 @@ import { notFound, permanentRedirect } from "next/navigation";
 export const revalidate = 300;
 
 const SORT_SEO = {
-  TRENDING: {
-    label: "Trending",
-    description: "Browse the Minecraft skins trending with players right now, refreshed continuously.",
+  TRENDING_24H: {
+    label: "Trending (24 Hours)",
+    description: "Browse the Minecraft skins trending with players over the past 24 hours, refreshed hourly.",
+  },
+  TRENDING_7D: {
+    label: "Trending (7 Days)",
+    description: "Browse the Minecraft skins trending with players over the past 7 days, refreshed hourly.",
   },
   TOP: {
     label: "Top",
@@ -46,7 +50,7 @@ function parseListingQuery(query: string[] | undefined): { sort: SkinSort; page:
   const first = query?.[0];
 
   if (first === undefined) {
-    return { sort: "TRENDING", page: 1 };
+    return { sort: "TRENDING_7D", page: 1 };
   }
 
   if (query!.length > 2) {
@@ -69,7 +73,7 @@ function parseListingQuery(query: string[] | undefined): { sort: SkinSort; page:
   }
 
   const page = parsePageSegment(first);
-  return page === null ? null : { sort: "TRENDING", page };
+  return page === null ? null : { sort: "TRENDING_7D", page };
 }
 
 /**
@@ -77,16 +81,25 @@ function parseListingQuery(query: string[] | undefined): { sort: SkinSort; page:
  * one never carries a page segment.
  */
 function listingPath(sort: SkinSort, page: number): string {
-  const base = sort === "TRENDING" ? "/skins" : `/skins/${sort.toLowerCase()}`;
+  const base = sort === "TRENDING_7D" ? "/skins" : `/skins/${sort.toLowerCase()}`;
   return page > 1 ? `${base}/${page}` : base;
 }
 
-const sortItems = (Object.keys(SKIN_SORT_OPTIONS) as SkinSort[]).map(key => ({
+const trendingOptions = TRENDING_SORTS.map(key => ({
   value: key,
   label: SKIN_SORT_OPTIONS[key].label,
-  icon: SKIN_SORT_OPTIONS[key].icon,
   href: listingPath(key, 1),
 }));
+
+const sortItems: SortTabItem[] = [
+  { value: "TRENDING", label: "Trending", icon: SKIN_SORT_OPTIONS.TRENDING_7D.icon, options: trendingOptions },
+  ...(["TOP", "LATEST"] as const).map(key => ({
+    value: key,
+    label: SKIN_SORT_OPTIONS[key].label,
+    icon: SKIN_SORT_OPTIONS[key].icon,
+    href: listingPath(key, 1),
+  })),
+];
 
 export async function generateMetadata(props: PageProps<"/skins/[[...query]]">): Promise<Metadata> {
   const { query } = await props.params;

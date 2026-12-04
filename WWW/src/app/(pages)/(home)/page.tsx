@@ -62,7 +62,7 @@ const jsonLd = [
 
 export default async function HomePage() {
   const [{ data: trendingSkins }, { data: statistics }] = await Promise.all([
-    mcUtilsApi.skin().list(1, "TRENDING"),
+    mcUtilsApi.skin().list(1, "TRENDING_7D"),
     mcUtilsApi.statistics(),
   ]);
 
@@ -93,7 +93,7 @@ export default async function HomePage() {
                 Trending Skins
               </h2>
               <Button variant="secondary" asChild>
-                <Link href="/skins/trending">
+                <Link href="/skins">
                   View all
                   <ArrowRightIcon className="size-4" aria-hidden />
                 </Link>

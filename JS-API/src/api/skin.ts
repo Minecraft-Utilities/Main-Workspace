@@ -9,10 +9,10 @@ export class SkinApi {
    * Fetches a page of skins.
    *
    * @param page the page to fetch (default: 1)
-   * @param sort the sort order (default: `"TRENDING"`)
+   * @param sort the sort order (default: `"TRENDING_7D"`)
    * @returns the page of skins, or the error if one occurred
    */
-  list(page = 1, sort: SkinSort = "TRENDING"): Promise<Result<SkinPage>> {
+  list(page = 1, sort: SkinSort = "TRENDING_7D"): Promise<Result<SkinPage>> {
     return toResult(this.http.client.GET("/skins", { params: { query: { page, sort } } }));
   }
 

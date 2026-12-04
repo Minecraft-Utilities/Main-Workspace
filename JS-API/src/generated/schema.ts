@@ -1052,7 +1052,7 @@ export interface operations {
                  */
                 page?: number;
                 /** @description The sort order */
-                sort?: "TRENDING" | "LATEST" | "TOP";
+                sort?: "TRENDING_24H" | "TRENDING_7D" | "LATEST" | "TOP";
             };
             header?: never;
             path?: never;

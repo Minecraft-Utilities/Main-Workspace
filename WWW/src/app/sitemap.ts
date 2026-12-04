@@ -86,7 +86,7 @@ async function collectPlayers(): Promise<MetadataRoute.Sitemap> {
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const [capes, trendingSkins, latestSkins, players] = await Promise.all([
     collectCapes(),
-    collectSkins("TRENDING"),
+    collectSkins("TRENDING_7D"),
     collectSkins("LATEST"),
     collectPlayers(),
   ]);

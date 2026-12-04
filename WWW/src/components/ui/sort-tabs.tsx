@@ -1,12 +1,23 @@
 import { cn } from "@/common/utils";
+import { SortTabMenu } from "@/components/ui/sort-tab-menu";
+import { SORT_TAB_CLASS, sortTabStateClass } from "@/components/ui/sort-tab-styles";
 import Link from "next/link";
 import type { ReactNode } from "react";
+
+export interface SortTabOption {
+  value: string;
+  label: string;
+  href: string;
+}
 
 export interface SortTabItem {
   value: string;
   label: string;
-  href: string;
   icon?: ReactNode;
+  /** Link target for a plain tab. Ignored when `options` is set. */
+  href?: string;
+  /** Turns the tab into a dropdown of these choices; `value` of the tabs matches when any option does. */
+  options?: SortTabOption[];
 }
 
 export interface SortTabsProps {
@@ -17,8 +28,9 @@ export interface SortTabsProps {
 }
 
 /**
- * Link-driven sort tabs with an underlined active tab. Scrolls horizontally instead of wrapping
- * when the labels do not fit, so it stays one line on narrow screens.
+ * Link-driven sort tabs with an underlined active tab. A tab with `options` opens a dropdown
+ * instead of linking. Scrolls horizontally instead of wrapping when the labels do not fit, so it
+ * stays one line on narrow screens.
  */
 export function SortTabs({ items, value, label, className }: SortTabsProps) {
   return (
@@ -27,19 +39,20 @@ export function SortTabs({ items, value, label, className }: SortTabsProps) {
       className={cn("border-border [scrollbar-width:none] [&::-webkit-scrollbar]:hidden flex w-full items-end overflow-x-auto border-b", className)}
     >
       {items.map(item => {
+        if (item.options) {
+          const selectedOption = item.options.find(option => option.value === value);
+
+          return <SortTabMenu key={item.value} label={item.label} icon={item.icon} options={item.options} selected={selectedOption} />;
+        }
+
         const isSelected = item.value === value;
 
         return (
           <Link
             key={item.value}
-            href={item.href}
+            href={item.href!}
             aria-current={isSelected ? "page" : undefined}
-            className={cn(
-              "focus-visible:outline-ring inline-flex h-11 shrink-0 items-center gap-1.5 border-b-2 px-3 sm:gap-2 sm:px-4 text-[13px] font-medium whitespace-nowrap transition-colors duration-[120ms] ease-out focus-visible:outline-2 focus-visible:-outline-offset-2 [&_svg:not([class*='size-'])]:size-4",
-              isSelected
-                ? "border-primary text-foreground"
-                : "text-muted-foreground hover:border-border-strong hover:text-foreground border-transparent"
-            )}
+            className={cn(SORT_TAB_CLASS, sortTabStateClass(isSelected))}
           >
             {item.icon}
             {item.label}
