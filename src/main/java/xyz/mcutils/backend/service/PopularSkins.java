@@ -3,7 +3,7 @@ package xyz.mcutils.backend.service;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
-import xyz.mcutils.backend.repository.clickhouse.SkinTotalsRepository;
+import xyz.mcutils.backend.repository.clickhouse.SkinRankingRepository;
 
 import java.util.Set;
 
@@ -14,15 +14,15 @@ import java.util.Set;
 @Service
 @Slf4j
 public class PopularSkins {
-    private final SkinTotalsRepository skinTotalsRepository;
+    private final SkinRankingRepository skinRankingRepository;
     private final long minimumUniqueOwners;
     private volatile Set<Long> skinIds = Set.of();
 
     public PopularSkins(
-            SkinTotalsRepository skinTotalsRepository,
+            SkinRankingRepository skinRankingRepository,
             @Value("${mc-utils.player-refresh.popular-skins.min-unique-owners:10000}") long minimumUniqueOwners
     ) {
-        this.skinTotalsRepository = skinTotalsRepository;
+        this.skinRankingRepository = skinRankingRepository;
         this.minimumUniqueOwners = minimumUniqueOwners;
     }
 
@@ -36,7 +36,7 @@ public class PopularSkins {
      */
     public void reload() {
         try {
-            this.skinIds = Set.copyOf(this.skinTotalsRepository.skinIdsWithUniqueOwners(this.minimumUniqueOwners));
+            this.skinIds = Set.copyOf(this.skinRankingRepository.skinIdsWithUniqueOwners(this.minimumUniqueOwners));
         } catch (RuntimeException exception) {
             log.warn("Keeping {} popular skins, reload failed: {}", this.skinIds.size(), exception.toString());
         }
