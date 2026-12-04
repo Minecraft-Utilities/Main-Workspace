@@ -1,7 +1,7 @@
 package xyz.mcutils.backend.service;
 
-import com.google.common.cache.Cache;
-import com.google.common.cache.CacheBuilder;
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import io.minio.*;
 import jakarta.annotation.PostConstruct;
 import lombok.AllArgsConstructor;
@@ -28,7 +28,7 @@ public class StorageService {
         this.minioClient = MinioClient.builder().endpoint(endpoint).credentials(accessKey, secretKey).build();
         if (cacheProperties.allows(cacheEnabled)) {
             long maxWeightBytes = 100L * 1024 * 1024;
-            this.objectCache = CacheBuilder.newBuilder().maximumWeight(maxWeightBytes).weigher((ObjectCacheKey _, byte[] value) -> value.length).build();
+            this.objectCache = Caffeine.newBuilder().maximumWeight(maxWeightBytes).weigher((ObjectCacheKey key, byte[] value) -> value.length).build();
         }
 
         for (Bucket bucket : Bucket.values()) {

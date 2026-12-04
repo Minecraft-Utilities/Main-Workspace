@@ -1,5 +1,7 @@
 package xyz.mcutils.backend.service;
 
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -43,6 +45,7 @@ import java.util.Objects;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.Optional;
+import java.util.concurrent.TimeUnit;
 
 @Service
 @Slf4j
@@ -61,7 +64,7 @@ public class CapeService {
     private final AdaptiveRateLimiter textureRateLimiter;
     private final CoalescingLoader<String, byte[]> textureLoader = new CoalescingLoader<>(Main.EXECUTOR);
     private final CoalescingLoader<String, CapeRow> capeCreationLoader = new CoalescingLoader<>(Runnable::run);
-    private final com.google.common.cache.Cache<String, byte[]> renderedCapeCache;
+    private final Cache<String, byte[]> renderedCapeCache;
     private final TransactionTemplate transactionTemplate;
     private final boolean cacheEnabled;
 
@@ -86,11 +89,15 @@ public class CapeService {
                        @Value("${mc-utils.request-limits.cape-texture:200}") double textureRequestsPerSecond) {
         this.textureRateLimiter = new AdaptiveRateLimiter("cape-texture", textureRequestsPerSecond);
         this.cacheEnabled = cacheProperties.allows(renderCacheFlag);
-        this.renderedCapeCache = com.google.common.cache.CacheBuilder.newBuilder()
-                .expireAfterAccess(6, java.util.concurrent.TimeUnit.HOURS)
-                .maximumWeight(cacheProperties.limit(128L * 1024 * 1024))
-                .weigher((String key, byte[] value) -> value.length)
-                .build();
+        long renderedCapeLimit = cacheProperties.limit(128L * 1024 * 1024);
+        // Caffeine treats a zero maximum weight as unbounded, so the off state needs a zero maximum size.
+        this.renderedCapeCache = renderedCapeLimit == 0
+                ? Caffeine.<String, byte[]>newBuilder().maximumSize(0).build()
+                : Caffeine.newBuilder()
+                        .expireAfterAccess(6, TimeUnit.HOURS)
+                        .maximumWeight(renderedCapeLimit)
+                        .weigher((String key, byte[] value) -> value.length)
+                        .build();
         this.storageService = storageService;
         this.playerService = playerService;
         this.capeRepository = capeRepository;

@@ -1,7 +1,7 @@
 package xyz.mcutils.backend.service;
 
-import com.google.common.cache.Cache;
-import com.google.common.cache.CacheBuilder;
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -92,16 +92,8 @@ public class SkinService {
                        @Value("${mc-utils.request-limits.skin-texture:200}") double textureRequestsPerSecond) {
         this.textureRateLimiter = new AdaptiveRateLimiter("skin-texture", textureRequestsPerSecond);
         this.cacheEnabled = cacheProperties.allows(renderCacheFlag);
-        this.renderedSkinCache = CacheBuilder.newBuilder()
-                .expireAfterAccess(6, TimeUnit.HOURS)
-                .maximumWeight(cacheProperties.limit(256L * 1024 * 1024))
-                .weigher((String key, byte[] value) -> value.length)
-                .build();
-        this.processedTextureCache = CacheBuilder.newBuilder()
-                .expireAfterWrite(24, TimeUnit.HOURS)
-                .maximumWeight(cacheProperties.limit(64L * 1024 * 1024))
-                .weigher((String key, byte[] value) -> value.length)
-                .build();
+        this.renderedSkinCache = buildCache(cacheProperties.limit(256L * 1024 * 1024), 6, TimeUnit.HOURS);
+        this.processedTextureCache = buildCache(cacheProperties.limit(64L * 1024 * 1024), 24, TimeUnit.HOURS);
         this.skinRepository = skinRepository;
         this.ownerRepository = ownerRepository;
         this.playerRepository = playerRepository;
@@ -111,6 +103,21 @@ public class SkinService {
         this.webRequest = webRequest;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
         this.legacySkinCheckService = legacySkinCheckService;
+    }
+
+    /**
+     * Builds a weight-bounded cache, or an empty one when the master switch is off. Caffeine treats a
+     * zero maximum weight as unbounded, so the disabled state needs a zero maximum size instead.
+     */
+    private static Cache<String, byte[]> buildCache(long maxWeight, long expireAfterAccess, TimeUnit unit) {
+        if (maxWeight == 0) {
+            return Caffeine.<String, byte[]>newBuilder().maximumSize(0).build();
+        }
+        return Caffeine.newBuilder()
+                .expireAfterAccess(expireAfterAccess, unit)
+                .maximumWeight(maxWeight)
+                .weigher((String key, byte[] value) -> value.length)
+                .build();
     }
 
     @PostConstruct

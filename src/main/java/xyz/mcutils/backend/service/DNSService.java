@@ -1,7 +1,7 @@
 package xyz.mcutils.backend.service;
 
-import com.google.common.cache.Cache;
-import com.google.common.cache.CacheBuilder;
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import lombok.NonNull;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
@@ -43,7 +43,7 @@ public class DNSService {
 
     public DNSService(@Value("${mc-utils.cache.dns.enabled}") boolean cacheEnabled, @Value("${mc-utils.cache.dns.ttl}") int objectCacheTtl, CacheProperties cacheProperties) {
         this.objectCache = cacheProperties.allows(cacheEnabled)
-                ? CacheBuilder.newBuilder().expireAfterWrite(objectCacheTtl, TimeUnit.MINUTES).maximumSize(10_000).build()
+                ? Caffeine.newBuilder().expireAfterWrite(objectCacheTtl, TimeUnit.MINUTES).maximumSize(10_000).build()
                 : null;
         org.xbill.DNS.SimpleResolver resolver = null;
         try {

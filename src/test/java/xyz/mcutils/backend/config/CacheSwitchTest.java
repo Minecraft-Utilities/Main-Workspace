@@ -1,7 +1,7 @@
 package xyz.mcutils.backend.config;
 
-import com.google.common.cache.Cache;
-import com.google.common.cache.CacheBuilder;
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import org.junit.jupiter.api.Test;
 import org.springframework.cache.CacheManager;
 import org.springframework.cache.support.NoOpCacheManager;
@@ -96,20 +96,29 @@ class CacheSwitchTest {
 
     @Test
     void memoryCacheBuiltFromTheLimitHoldsNothingWhileOff() {
-        Cache<String, byte[]> off = CacheBuilder.newBuilder()
-                .maximumWeight(OFF.limit(1024))
-                .weigher((String key, byte[] value) -> value.length)
-                .build();
-        Cache<String, byte[]> on = CacheBuilder.newBuilder()
-                .maximumWeight(ON.limit(1024))
-                .weigher((String key, byte[] value) -> value.length)
-                .build();
+        Cache<String, byte[]> off = buildMemoryCache(OFF.limit(1024));
+        Cache<String, byte[]> on = buildMemoryCache(ON.limit(1024));
 
         off.put("key", new byte[8]);
         on.put("key", new byte[8]);
 
+        off.cleanUp();
         assertNull(off.getIfPresent("key"));
         assertTrue(on.getIfPresent("key") != null);
+    }
+
+    /**
+     * Mirrors how the weight-bounded service caches handle the off state, where Caffeine's zero
+     * maximum weight would mean unbounded.
+     */
+    private static Cache<String, byte[]> buildMemoryCache(long maxWeight) {
+        if (maxWeight == 0) {
+            return Caffeine.<String, byte[]>newBuilder().maximumSize(0).build();
+        }
+        return Caffeine.newBuilder()
+                .maximumWeight(maxWeight)
+                .weigher((String key, byte[] value) -> value.length)
+                .build();
     }
 
     @Test
