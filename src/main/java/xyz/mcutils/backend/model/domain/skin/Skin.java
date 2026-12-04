@@ -9,6 +9,7 @@ import xyz.mcutils.backend.common.renderer.SkinRenderer;
 import xyz.mcutils.backend.common.renderer.impl.skin.BackRenderer;
 import xyz.mcutils.backend.common.renderer.impl.skin.BodyRenderer;
 import xyz.mcutils.backend.common.renderer.impl.skin.FaceRenderer;
+import xyz.mcutils.backend.common.renderer.impl.skin.isometric.BustIsoRenderer;
 import xyz.mcutils.backend.common.renderer.impl.skin.isometric.FullBodyIsoRendererBack;
 import xyz.mcutils.backend.common.renderer.impl.skin.isometric.FullBodyIsoRendererFront;
 import xyz.mcutils.backend.common.renderer.impl.skin.isometric.HeadIsoRenderer;
@@ -156,6 +157,7 @@ public class Skin extends Texture implements PartRenderable<Skin, Skin.SkinPart>
 
         // Isometric
         HEAD_ISO(HeadIsoRenderer.INSTANCE),
+        BUST_ISO(BustIsoRenderer.INSTANCE),
         FULLBODY_ISO_FRONT(FullBodyIsoRendererFront.INSTANCE),
         FULLBODY_ISO_BACK(FullBodyIsoRendererBack.INSTANCE);
 

@@ -30,8 +30,24 @@ public class PlayerModel {
      * @return the list of textured faces (unmodifiable, may be shared)
      */
     public static List<Face> buildFaces(Skin skin, boolean renderOverlays) {
+        return buildFaces(skin, renderOverlays, true);
+    }
+
+    /**
+     * Builds faces for the head, torso and both arms only.
+     * A bust ends at the waist, so the legs are left out of the mesh entirely.
+     *
+     * @param skin           the skin (determines slim/classic arms)
+     * @param renderOverlays whether to include the overlay layer
+     * @return the list of textured faces (unmodifiable, may be shared)
+     */
+    public static List<Face> buildBustFaces(Skin skin, boolean renderOverlays) {
+        return buildFaces(skin, renderOverlays, false);
+    }
+
+    private static List<Face> buildFaces(Skin skin, boolean renderOverlays, boolean includeLegs) {
         boolean slim = skin.getModel() == Skin.Model.SLIM;
-        return FACE_CACHE.computeIfAbsent(new FaceCacheKey(slim, renderOverlays), cacheKey -> {
+        return FACE_CACHE.computeIfAbsent(new FaceCacheKey(slim, renderOverlays, includeLegs), cacheKey -> {
             List<Face> faces = new ArrayList<>();
 
             // Base layer: head, body, left arm, right arm, left leg, right leg
@@ -39,8 +55,10 @@ public class PlayerModel {
             ModelUtils.addBox(faces, -4, 12, -2, 8, 12, 4, ModelUtils.uvFrom(PlayerModelCoordinates.ModelBox.BODY.getBaseUv(slim)));
             ModelUtils.addBox(faces, slim ? -7 : -8, 12, -2, slim ? 3 : 4, 12, 4, ModelUtils.uvFrom(PlayerModelCoordinates.ModelBox.LEFT_ARM.getBaseUv(slim)));
             ModelUtils.addBox(faces, 4, 12, -2, slim ? 3 : 4, 12, 4, ModelUtils.uvFrom(PlayerModelCoordinates.ModelBox.RIGHT_ARM.getBaseUv(slim)));
-            ModelUtils.addBox(faces, -4, 0, -2, 4, 12, 4, ModelUtils.uvFrom(PlayerModelCoordinates.ModelBox.LEFT_LEG.getBaseUv(slim)));
-            ModelUtils.addBox(faces, 0, 0, -2, 4, 12, 4, ModelUtils.uvFrom(PlayerModelCoordinates.ModelBox.RIGHT_LEG.getBaseUv(slim)));
+            if (cacheKey.includeLegs()) {
+                ModelUtils.addBox(faces, -4, 0, -2, 4, 12, 4, ModelUtils.uvFrom(PlayerModelCoordinates.ModelBox.LEFT_LEG.getBaseUv(slim)));
+                ModelUtils.addBox(faces, 0, 0, -2, 4, 12, 4, ModelUtils.uvFrom(PlayerModelCoordinates.ModelBox.RIGHT_LEG.getBaseUv(slim)));
+            }
 
             if (cacheKey.renderOverlays()) {
                 // Overlay layer: slightly larger boxes with second-layer UVs
@@ -48,14 +66,16 @@ public class PlayerModel {
                 ModelUtils.addOverlayBox(faces, -4.25, 11.75, -2.25, 8.5, 12.5, 4.5, ModelUtils.uvFrom(PlayerModelCoordinates.ModelBox.BODY.getOverlayUv(slim)));
                 ModelUtils.addOverlayBox(faces, slim ? -7.25 : -8.25, 11.75, -2.25, slim ? 3.5 : 4.5, 12.5, 4.5, ModelUtils.uvFrom(PlayerModelCoordinates.ModelBox.LEFT_ARM.getOverlayUv(slim)));
                 ModelUtils.addOverlayBox(faces, 3.75, 11.75, -2.25, slim ? 3.5 : 4.5, 12.5, 4.5, ModelUtils.uvFrom(PlayerModelCoordinates.ModelBox.RIGHT_ARM.getOverlayUv(slim)));
-                ModelUtils.addOverlayBox(faces, -4.25, -0.25, -2.25, 4.5, 12.5, 4.5, ModelUtils.uvFrom(PlayerModelCoordinates.ModelBox.LEFT_LEG.getOverlayUv(slim)));
-                ModelUtils.addOverlayBox(faces, -0.25, -0.25, -2.25, 4.5, 12.5, 4.5, ModelUtils.uvFrom(PlayerModelCoordinates.ModelBox.RIGHT_LEG.getOverlayUv(slim)));
+                if (cacheKey.includeLegs()) {
+                    ModelUtils.addOverlayBox(faces, -4.25, -0.25, -2.25, 4.5, 12.5, 4.5, ModelUtils.uvFrom(PlayerModelCoordinates.ModelBox.LEFT_LEG.getOverlayUv(slim)));
+                    ModelUtils.addOverlayBox(faces, -0.25, -0.25, -2.25, 4.5, 12.5, 4.5, ModelUtils.uvFrom(PlayerModelCoordinates.ModelBox.RIGHT_LEG.getOverlayUv(slim)));
+                }
             }
             return Collections.unmodifiableList(faces);
         });
     }
 
-    private record FaceCacheKey(boolean slim, boolean renderOverlays) {}
+    private record FaceCacheKey(boolean slim, boolean renderOverlays, boolean includeLegs) {}
 
     /**
      * Builds the cape faces. The cape box is positioned flush against the body's back face.

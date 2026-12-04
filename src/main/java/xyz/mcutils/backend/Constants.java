@@ -13,7 +13,7 @@ public class Constants {
     /**
      * Bump whenever render output changes so ETags and render caches invalidate.
      */
-    public static final String RENDERER_VERSION = "1";
+    public static final String RENDERER_VERSION = "2";
     public static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     public static final MemoryMXBean MEMORY_BEAN = ManagementFactory.getMemoryMXBean();
     public static final ThreadMXBean THREAD_BEAN = ManagementFactory.getThreadMXBean();
