@@ -1,6 +1,10 @@
 package xyz.mcutils.backend.common.color;
 
 import lombok.NonNull;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.TextComponent;
+import net.kyori.adventure.text.format.Style;
+import net.kyori.adventure.text.format.TextDecoration;
 import lombok.experimental.UtilityClass;
 import xyz.mcutils.backend.common.MinecraftColor;
 
@@ -144,6 +148,47 @@ public final class ColorUtils {
             }
         }
         return result.toString();
+    }
+
+    /**
+     * Converts a component to HTML, one entry per line. Colors and decorations come straight from
+     * the component tree, so per-character gradients survive.
+     *
+     * @param component the component to convert
+     * @return the html, split on newlines
+     */
+    @NonNull
+    public static String[] toHTML(@NonNull Component component) {
+        StringBuilder html = new StringBuilder();
+        appendHtml(html, component, Style.empty());
+        return html.toString().split("\n", -1);
+    }
+
+    private static void appendHtml(StringBuilder html, Component component, Style inherited) {
+        Style style = component.style().merge(inherited, Style.Merge.Strategy.IF_ABSENT_ON_TARGET);
+        if (component instanceof TextComponent text && !text.content().isEmpty()) {
+            int fmt = (style.decoration(TextDecoration.BOLD) == TextDecoration.State.TRUE ? 1 : 0)
+                    | (style.decoration(TextDecoration.ITALIC) == TextDecoration.State.TRUE ? 2 : 0)
+                    | (style.decoration(TextDecoration.UNDERLINED) == TextDecoration.State.TRUE ? 4 : 0)
+                    | (style.decoration(TextDecoration.STRIKETHROUGH) == TextDecoration.State.TRUE ? 8 : 0);
+            String color = style.color() == null ? null : style.color().asHexString();
+            String[] lines = text.content().split("\n", -1);
+            for (int i = 0; i < lines.length; i++) {
+                if (i > 0) {
+                    html.append('\n');
+                }
+                if (!lines[i].isEmpty()) {
+                    html.append(color == null && fmt == 0 ? escapeHtml(lines[i]) : buildSpan(color, fmt, escapeHtml(lines[i])));
+                }
+            }
+        }
+        for (Component child : component.children()) {
+            appendHtml(html, child, style);
+        }
+    }
+
+    private static String escapeHtml(String text) {
+        return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
     }
 
     private static String buildSpan(String color, int fmt, String content) {

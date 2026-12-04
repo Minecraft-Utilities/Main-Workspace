@@ -3,6 +3,11 @@ package xyz.mcutils.backend.common.renderer.impl.server;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import lombok.extern.slf4j.Slf4j;
+import net.kyori.adventure.text.TextComponent;
+import net.kyori.adventure.text.format.Style;
+import net.kyori.adventure.text.format.TextColor;
+import net.kyori.adventure.text.format.TextDecoration;
+import net.kyori.adventure.text.minimessage.MiniMessage;
 import org.springframework.stereotype.Component;
 import xyz.mcutils.backend.Main;
 import xyz.mcutils.backend.common.ETags;
@@ -10,8 +15,6 @@ import xyz.mcutils.backend.common.Fonts;
 import xyz.mcutils.backend.common.GraphicsUtils;
 import xyz.mcutils.backend.common.ImageUtils;
 import xyz.mcutils.backend.common.MinecraftColor;
-import xyz.mcutils.backend.common.color.ColorUtils;
-import xyz.mcutils.backend.common.color.HexColorResult;
 import xyz.mcutils.backend.common.renderer.RenderOptions;
 import xyz.mcutils.backend.common.renderer.Renderer;
 import xyz.mcutils.backend.config.CacheProperties;
@@ -165,69 +168,24 @@ public class ServerPreviewRenderer extends Renderer<MinecraftServer> {
         return texture;
     }
 
-    private void drawMotdLine(Graphics2D graphics, String line, int x, int y) {
-        // ┃ (U+2503) → ASCII pipe so it uses the font's | glyph
-        line = line.replace('\u2503', '|');
+    private void drawMotdLine(Graphics2D graphics, String miniMessage, int x, int y) {
+        drawMotdComponent(graphics, MiniMessage.miniMessage().deserialize(miniMessage), Style.empty(), new int[]{x}, y);
+    }
 
-        graphics.setColor(MinecraftColor.GRAY.toAwtColor()); // Minecraft MOTD default
-        int index = 0;
-        int drawX = x;
-        boolean bold = false;
-        boolean italic = false;
-        boolean underline = false;
-        boolean strikethrough = false;
-
-        while (index < line.length()) {
-            int colorIndex = line.indexOf("§", index);
-            if (colorIndex == -1) {
-                String remaining = line.substring(index);
-                GraphicsUtils.drawStringWithStyle(graphics, Fonts.MINECRAFT, remaining, drawX, y, true, bold, italic, underline, strikethrough, SCALE);
-                break;
-            }
-
-            String textBeforeColor = line.substring(index, colorIndex);
-            drawX = GraphicsUtils.drawStringWithStyle(graphics, Fonts.MINECRAFT, textBeforeColor, drawX, y, true, bold, italic, underline, strikethrough, SCALE);
-
-            // §x§R§R§G§G§B§B or §#RRGGBB (gradient support)
-            HexColorResult hexResult = ColorUtils.parseHexColor(line, colorIndex);
-            if (hexResult != null) {
-                graphics.setColor(hexResult.color());
-                bold = false;
-                italic = false;
-                underline = false;
-                strikethrough = false;
-                index = colorIndex + hexResult.charsConsumed();
-            }
-            else if (colorIndex + 1 < line.length()) {
-                char colorCode = Character.toLowerCase(line.charAt(colorIndex + 1));
-                switch (colorCode) {
-                    case 'l' -> bold = true;
-                    case 'o' -> italic = true;
-                    case 'n' -> underline = true;
-                    case 'm' -> strikethrough = true;
-                    case 'r' -> {
-                        graphics.setColor(MinecraftColor.GRAY.toAwtColor());
-                        bold = false;
-                        italic = false;
-                        underline = false;
-                        strikethrough = false;
-                    }
-                    default -> {
-                        MinecraftColor mcColor = MinecraftColor.getByCode(colorCode);
-                        if (mcColor != null) {
-                            graphics.setColor(mcColor.toAwtColor());
-                            bold = false;
-                            italic = false;
-                            underline = false;
-                            strikethrough = false;
-                        }
-                    }
-                }
-                index = colorIndex + 2;
-            }
-            else {
-                index = colorIndex + 1;
-            }
+    private void drawMotdComponent(Graphics2D graphics, net.kyori.adventure.text.Component component, Style inherited, int[] drawX, int y) {
+        Style style = component.style().merge(inherited, Style.Merge.Strategy.IF_ABSENT_ON_TARGET);
+        if (component instanceof TextComponent text && !text.content().isEmpty()) {
+            TextColor color = style.color();
+            graphics.setColor(color == null ? MinecraftColor.GRAY.toAwtColor() : new Color(color.value()));
+            // ┃ (U+2503) → ASCII pipe so it uses the font's | glyph
+            drawX[0] = GraphicsUtils.drawStringWithStyle(graphics, Fonts.MINECRAFT, text.content().replace('\u2503', '|'), drawX[0], y, true,
+                    style.decoration(TextDecoration.BOLD) == TextDecoration.State.TRUE,
+                    style.decoration(TextDecoration.ITALIC) == TextDecoration.State.TRUE,
+                    style.decoration(TextDecoration.UNDERLINED) == TextDecoration.State.TRUE,
+                    style.decoration(TextDecoration.STRIKETHROUGH) == TextDecoration.State.TRUE, SCALE);
+        }
+        for (net.kyori.adventure.text.Component child : component.children()) {
+            drawMotdComponent(graphics, child, style, drawX, y);
         }
     }
 

@@ -23,7 +23,7 @@ class ServerPreviewRendererTest {
     private static MinecraftServer server() {
         return JavaMinecraftServer.builder()
                 .hostname("mc.example.net").ip("203.0.113.7").port(25565).records(new DNSRecord[0])
-                .motd(new MOTD(new String[]{"§aExample", "§7Net"}, new String[]{"Example", "Net"}, new String[]{"", ""}, "https://x/preview.png"))
+                .motd(new MOTD(new String[]{"<green>Example", "<gray>Net"}, new String[]{"Example", "Net"}, new String[]{"", ""}, "https://x/preview.png"))
                 .players(new Players(12, 100, null))
                 .version(new JavaVersion("Paper 1.21.4", 769, "1.21.4", "Paper"))
                 .build();

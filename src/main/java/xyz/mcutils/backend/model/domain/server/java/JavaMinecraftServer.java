@@ -5,6 +5,7 @@ import lombok.NoArgsConstructor;
 import lombok.NonNull;
 import lombok.Setter;
 import lombok.experimental.SuperBuilder;
+import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import org.jspecify.annotations.Nullable;
@@ -90,11 +91,11 @@ public final class JavaMinecraftServer extends MinecraftServer {
      */
     @NonNull
     public static JavaMinecraftServer create(@NonNull String hostname, String ip, int port, DNSRecord[] records, @NonNull JavaServerStatusToken token) {
-        String motdString = token.getDescription() instanceof String ? (String) token.getDescription() : null;
-        if (motdString == null) { // Not a string motd, convert from Json
-            motdString = LegacyComponentSerializer.builder().character(LegacyComponentSerializer.SECTION_CHAR).hexColors().useUnusualXRepeatedCharacterHexFormat().build().serialize(GsonComponentSerializer.gson().deserialize(Constants.GSON.toJson(token.getDescription())));
-        }
+        String address = ServerUtils.getAddress(hostname, port);
+        MOTD motd = token.getDescription() instanceof String motdString
+                ? MOTD.create(address, Platform.JAVA, motdString)
+                : MOTD.create(address, Platform.JAVA, GsonComponentSerializer.gson().deserialize(Constants.GSON.toJson(token.getDescription())));
 
-        return JavaMinecraftServer.builder().hostname(hostname).ip(ip).port(port).records(records).motd(MOTD.create(ServerUtils.getAddress(hostname, port), Platform.JAVA, motdString)).players(Players.create(token.getPlayers())).version(token.getVersion().detailedCopy()).favicon(Favicon.create(token.getFavicon(), ServerUtils.getAddress(hostname, port))).modInfo(token.getModInfo()).forgeData(token.getForgeData()).preventsChatReports(token.isPreventsChatReports()).enforcesSecureChat(token.isEnforcesSecureChat()).previewsChat(token.isPreviewsChat()).isModded(token.isModded()).build();
+        return JavaMinecraftServer.builder().hostname(hostname).ip(ip).port(port).records(records).motd(motd).players(Players.create(token.getPlayers())).version(token.getVersion().detailedCopy()).favicon(Favicon.create(token.getFavicon(), ServerUtils.getAddress(hostname, port))).modInfo(token.getModInfo()).forgeData(token.getForgeData()).preventsChatReports(token.isPreventsChatReports()).enforcesSecureChat(token.isEnforcesSecureChat()).previewsChat(token.isPreviewsChat()).isModded(token.isModded()).build();
     }
 }
