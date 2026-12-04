@@ -9,22 +9,18 @@ export interface PlayerHeaderProps {
 }
 
 /**
- * Full-bleed profile banner. The skin render is taller than the banner so it overhangs into the content below;
+ * Profile banner. The skin render is taller than the banner so it overhangs into the content below;
  * the container reserves that overhang as bottom margin.
  * On lg the art column matches the 20rem sidebar width so the skin sits centered above the sidebar cards.
  */
 export default function PlayerHeader({ player }: PlayerHeaderProps) {
   return (
-    <header className="relative left-1/2 mb-8 w-screen -translate-x-1/2 sm:mb-32">
-      <div className="border-border border-b-primary from-primary/20 via-card to-card absolute inset-0 border-b-2 bg-gradient-to-br" />
+    <header className="relative mb-8 w-full sm:mb-32">
+      <Breadcrumbs
+        items={[{ label: "Home", href: "/" }, { label: "Players", href: "/players" }, { label: player.username }]}
+      />
 
-      <div className="absolute inset-x-0 top-4 z-10 mx-auto w-full max-w-[1200px] px-4 md:px-6">
-        <Breadcrumbs
-          items={[{ label: "Home", href: "/" }, { label: "Players", href: "/players" }, { label: player.username }]}
-        />
-      </div>
-
-      <div className="relative mx-auto flex w-full max-w-[1200px] flex-col items-center gap-5 px-4 pt-16 pb-8 text-center sm:h-64 sm:flex-row sm:gap-8 sm:py-0 sm:text-left md:px-6">
+      <div className="relative flex w-full flex-col items-center gap-5 pt-4 pb-8 text-center sm:h-64 sm:flex-row sm:gap-8 sm:py-0 sm:text-left">
         <div className="relative h-72 w-full shrink-0 sm:h-[calc(100%+7rem)] sm:w-48 sm:self-start md:w-56 lg:w-80">
           <div className="absolute inset-x-0 top-0 bottom-0 flex justify-center sm:top-14">
             <PlayerHeroArt username={player.username} />
