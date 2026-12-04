@@ -1,5 +1,8 @@
+import { buildTrail, HOME_TRAIL_ITEM, unavailableMetadata } from "@/common/entity-page";
 import { isNotFoundError } from "@/common/mc-utils";
-import { absoluteUrl, breadcrumbJsonLd, buildMetadata } from "@/common/seo";
+import { serverPath } from "@/common/routes";
+import { absoluteUrl, buildMetadata } from "@/common/seo";
+import { serverDisplayName } from "@/common/server";
 import { capitalize, formatNumberWithCommas } from "@/common/utils";
 import { JsonLd } from "@/components/json-ld";
 import { PageShell } from "@/components/page-shell";
@@ -19,33 +22,31 @@ import { getServer } from "./data";
 export const revalidate = 300;
 
 export async function generateMetadata(props: PageProps<"/server/[platform]/[hostname]">): Promise<Metadata> {
-  const { platform, hostname } = await props.params;
-  const { server, error, edition } = await getServer(platform, hostname);
+  const { platform, hostname: routeHostname } = await props.params;
+  const { edition, entry, error, hostname } = await getServer(platform, routeHostname);
 
-  if (!server) {
+  if (!entry) {
     if (isNotFoundError(error)) {
       notFound();
     }
-    return buildMetadata({
+    return unavailableMetadata({
       title: "Server unavailable",
-      description: "This Minecraft server could not be reached. Try again in a moment.",
-      path: `/server/${platform.toLowerCase()}/${hostname}`,
-      noindex: true,
+      problem: "This Minecraft server could not be reached.",
+      path: serverPath(edition, hostname),
     });
   }
 
-  const favicon = "favicon" in server ? server.favicon?.url : undefined;
-  const players = server.players;
-  const serverName = server.registryEntry?.displayName ?? server.hostname;
-  const editionLabel = capitalize(edition.toLowerCase());
-  const title = `${serverName}: ${editionLabel} Minecraft Server`;
-  const description = `${serverName} has ${formatNumberWithCommas(players.online)}/${formatNumberWithCommas(players.max)} players online. View server status, MOTD, and details on MC Utils.`;
+  const { server } = entry;
+  const favicon = entry.edition === "JAVA" ? entry.server.favicon?.url : undefined;
+  const serverName = serverDisplayName(entry);
+  const title = `${serverName}: ${capitalize(edition.toLowerCase())} Minecraft Server`;
+  const description = `${serverName} has ${formatNumberWithCommas(server.players.online)}/${formatNumberWithCommas(server.players.max)} players online. View server status, MOTD, and details on MC Utils.`;
 
   return {
     ...buildMetadata({
       title,
       description,
-      path: `/server/${edition.toLowerCase()}/${server.hostname}`,
+      path: serverPath(edition, server.hostname),
       ...(favicon ? { image: favicon } : {}),
     }),
     icons: {
@@ -55,20 +56,19 @@ export async function generateMetadata(props: PageProps<"/server/[platform]/[hos
 }
 
 export default async function ServerPage({ params }: PageProps<"/server/[platform]/[hostname]">) {
-  const { platform, hostname } = await params;
-  const { server, error, edition } = await getServer(platform, hostname);
-  const host = decodeURIComponent(hostname);
+  const { platform, hostname: routeHostname } = await params;
+  const { edition, entry, error, hostname } = await getServer(platform, routeHostname);
 
-  if (!server) {
+  if (!entry) {
     if (isNotFoundError(error)) {
       notFound();
     }
 
     return (
-      <PageShell breadcrumbs={[{ label: "Home", href: "/" }, { label: host }]}>
+      <PageShell breadcrumbs={[{ label: "Home", href: "/" }, { label: hostname }]}>
         <StateBlock
           variant="error"
-          title={<>{host} didn&apos;t respond</>}
+          title={<>{hostname} didn&apos;t respond</>}
           description={
             error?.code === 400
               ? "The server didn't answer the ping. It may be offline, or the address may be wrong."
@@ -76,7 +76,7 @@ export default async function ServerPage({ params }: PageProps<"/server/[platfor
           }
           action={
             <Button asChild variant="secondary">
-              <Link href={`/server/${platform.toLowerCase()}/${encodeURIComponent(host)}`}>Retry</Link>
+              <Link href={serverPath(edition, hostname)}>Retry</Link>
             </Button>
           }
         />
@@ -84,31 +84,25 @@ export default async function ServerPage({ params }: PageProps<"/server/[platfor
     );
   }
 
-  const serverName = server.registryEntry?.displayName ?? server.hostname;
-  const serverPath = `/server/${edition.toLowerCase()}/${encodeURIComponent(server.hostname)}`;
-  const jsonLd = breadcrumbJsonLd([
-    { name: "Home", path: "/" },
-    {
-      name: serverName,
-      path: serverPath,
-    },
-  ]);
+  const { server } = entry;
+  const path = serverPath(edition, server.hostname);
+  const trail = buildTrail([HOME_TRAIL_ITEM, { label: serverDisplayName(entry), path }]);
 
   return (
     <>
-      <JsonLd id="server-jsonld" data={jsonLd} />
-      <ServerHeader server={server} edition={edition} />
+      <JsonLd id="server-jsonld" data={trail.jsonLd} />
+      <ServerHeader entry={entry} breadcrumbs={trail.breadcrumbs} />
 
       <div className="flex w-full min-w-0 flex-col gap-4 pb-10">
         <ServerMotd server={server} />
         <div className="flex min-w-0 flex-col gap-4 lg:flex-row lg:items-start">
           <div className="flex min-w-0 flex-col gap-4 lg:flex-[2]">
-            <ServerConnection server={server} edition={edition} />
+            <ServerConnection entry={entry} />
             <ServerDnsRecords records={server.records} />
           </div>
           <div className="flex min-w-0 flex-col gap-4 lg:flex-1">
-            <ServerDetails server={server} edition={edition} />
-            <SharePanel url={absoluteUrl(serverPath)} linkLabel="Server link" />
+            {entry.edition === "JAVA" ? <ServerDetails server={entry.server} /> : null}
+            <SharePanel url={absoluteUrl(path)} linkLabel="Server link" />
           </div>
         </div>
       </div>

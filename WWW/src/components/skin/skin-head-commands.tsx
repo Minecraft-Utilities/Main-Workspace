@@ -1,9 +1,10 @@
 "use client";
 
 import { env } from "@/common/env";
+import { skinPath } from "@/common/routes";
 import { encodeSkinTextures } from "@/common/skin";
-import { CopyButton } from "@/components/copy-button";
 import Card, { CardContent, CardHeader } from "@/components/ui/card";
+import { CopyButton } from "@/components/ui/copy-button";
 import type { Skin } from "mcutils-js-api";
 import { useState } from "react";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
@@ -15,18 +16,19 @@ interface SkinHeadCommandsProps {
 export default function SkinHeadCommands({ skin }: SkinHeadCommandsProps) {
   const [selectedIndex, setSelectedIndex] = useState(0);
 
+  const skinUrl = `${env.NEXT_PUBLIC_BASE_URL}${skinPath(skin.id)}`;
   const commands = [
     {
       version: "1.20.5",
-      command: `/give @p minecraft:player_head[profile={id:[I;-1507287714,1750554916,-1225423999,352299395],properties:[{name:"textures",value:"${encodeSkinTextures(skin.textureId)}"}]},minecraft:lore=['{"text":"${env.NEXT_PUBLIC_BASE_URL}/skin/${skin.id}"}']]`,
+      command: `/give @p minecraft:player_head[profile={id:[I;-1507287714,1750554916,-1225423999,352299395],properties:[{name:"textures",value:"${encodeSkinTextures(skin.textureId)}"}]},minecraft:lore=['{"text":"${skinUrl}"}']]`,
     },
     {
       version: "1.13",
-      command: `/give @p minecraft:player_head{SkullOwner:{Id:a6289d5e-6857-5924-b6f5-838114ffa983,Properties:{textures:[{Value:"${encodeSkinTextures(skin.textureId)}"}]}},display:{Lore:["{"text":"${env.NEXT_PUBLIC_BASE_URL}/skin/${skin.id}"}"]}}`,
+      command: `/give @p minecraft:player_head{SkullOwner:{Id:a6289d5e-6857-5924-b6f5-838114ffa983,Properties:{textures:[{Value:"${encodeSkinTextures(skin.textureId)}"}]}},display:{Lore:["{"text":"${skinUrl}"}"]}}`,
     },
     {
       version: "1.8",
-      command: `/give @p minecraft:skull 1 3 {SkullOwner:{Id:a6289d5e-6857-5924-b6f5-838114ffa983,Properties:{textures:[{Value:"${encodeSkinTextures(skin.textureId)}"}]}},display:{Lore:["${env.NEXT_PUBLIC_BASE_URL}/skin/${skin.id}"]}}`,
+      command: `/give @p minecraft:skull 1 3 {SkullOwner:{Id:a6289d5e-6857-5924-b6f5-838114ffa983,Properties:{textures:[{Value:"${encodeSkinTextures(skin.textureId)}"}]}},display:{Lore:["${skinUrl}"]}}`,
     },
   ];
 
@@ -39,7 +41,7 @@ export default function SkinHeadCommands({ skin }: SkinHeadCommandsProps) {
         <div className="flex items-center gap-2">
           <Select value={selectedIndex.toString()} onValueChange={value => setSelectedIndex(Number(value))}>
             <SelectTrigger className="min-w-0 flex-1" aria-label="Minecraft version">
-              <SelectValue placeholder={commands[selectedIndex].version} />
+              <SelectValue />
             </SelectTrigger>
             <SelectContent>
               <SelectGroup>
@@ -52,7 +54,7 @@ export default function SkinHeadCommands({ skin }: SkinHeadCommandsProps) {
             </SelectContent>
           </Select>
 
-          <CopyButton value={command} label="Copy command" variant="text" className="shrink-0 px-3">
+          <CopyButton value={command} label="command" variant="text" className="shrink-0 px-3">
             Copy
           </CopyButton>
         </div>

@@ -17,24 +17,26 @@ type OverallStyle = {
   mutedClassName: string;
 };
 
+const MUTED_ON_SOLID_CLASS = "text-primary-foreground/80";
+
 const OVERALL_STYLES: Record<OverallStatus, OverallStyle> = {
   OPERATIONAL: {
     title: "All Systems Operational",
     icon: CircleCheckIcon,
     className: "border-success-border bg-success text-primary-foreground",
-    mutedClassName: "text-primary-foreground/80",
+    mutedClassName: MUTED_ON_SOLID_CLASS,
   },
   DEGRADED: {
     title: "Partially Degraded Service",
     icon: TriangleAlertIcon,
     className: "border-warning-border bg-warning text-primary-foreground",
-    mutedClassName: "text-primary-foreground/80",
+    mutedClassName: MUTED_ON_SOLID_CLASS,
   },
   OUTAGE: {
     title: "Major Outage",
     icon: CircleXIcon,
     className: "border-danger-border bg-danger text-primary-foreground",
-    mutedClassName: "text-primary-foreground/80",
+    mutedClassName: MUTED_ON_SOLID_CLASS,
   },
   UNKNOWN: {
     title: "No Recent Data",
@@ -44,9 +46,6 @@ const OVERALL_STYLES: Record<OverallStatus, OverallStyle> = {
   },
 };
 
-/**
- * Solid page-level banner summarizing every service, in the classic status page style.
- */
 export function StatusBanner({ services, updatedAt }: { services: ServiceStatus[]; updatedAt: string }) {
   const style = OVERALL_STYLES[overallStatus(services)];
   const Icon = style.icon;

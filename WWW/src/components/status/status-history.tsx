@@ -1,13 +1,19 @@
 "use client";
 
-import { mcUtilsLiveApi } from "@/common/mc-utils";
 import { StateBlock } from "@/components/ui/state-block";
 import { useQuery } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { StripFooter } from "./hover-readout";
 import { PingChart } from "./ping-chart";
+import { statusHistoryQuery } from "./status-queries";
 import { StatusTimeline } from "./status-timeline";
-import { buildHourSlots, formatLatency, HISTORY_DAYS, historyWindowEnd } from "./status-utils";
+import {
+  buildHourSlots,
+  formatLatency,
+  HISTORY_START_LABEL,
+  historyWindowEnd,
+  HOURLY_END_LABEL,
+} from "./status-utils";
 
 function PanelShell({ children, busy = false }: { children: ReactNode; busy?: boolean }) {
   return (
@@ -34,18 +40,9 @@ function Stat({ label, value, mono = false }: { label: string; value: string; mo
 /**
  * Loads and renders the last 30 days of a service's hourly history once its row is expanded.
  */
-export function StatusHistory({ id, host, updatedAt }: { id: string; host: string; updatedAt: string }) {
+export function StatusHistory({ id, host }: { id: string; host: string }) {
   const [hovered, setHovered] = useState<number | null>(null);
-  const { data, error, isPending } = useQuery({
-    queryKey: ["statusHistory", id],
-    queryFn: async () => {
-      const result = await mcUtilsLiveApi.status().history(id);
-      if (result.error) {
-        throw result.error;
-      }
-      return result.data;
-    },
-  });
+  const { data, error, isPending } = useQuery(statusHistoryQuery(id));
 
   if (isPending) {
     return (
@@ -77,7 +74,7 @@ export function StatusHistory({ id, host, updatedAt }: { id: string; host: strin
     );
   }
 
-  const hours = buildHourSlots(data.points, historyWindowEnd(updatedAt, data.points));
+  const hours = buildHourSlots(data.points, historyWindowEnd(data.points));
   const pings = data.points.flatMap(point => (point.pingMs == null ? [] : [point.pingMs]));
   const hasPings = pings.length > 0;
   const minPing = hasPings ? Math.min(...pings) : null;
@@ -97,7 +94,7 @@ export function StatusHistory({ id, host, updatedAt }: { id: string; host: strin
       {maxPing == null ? (
         <p className="text-muted-foreground text-xs">The service did not answer during this period.</p>
       ) : null}
-      <StripFooter start={`${HISTORY_DAYS} days ago`} end="Now" />
+      <StripFooter start={HISTORY_START_LABEL} end={HOURLY_END_LABEL} />
     </PanelShell>
   );
 }

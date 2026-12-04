@@ -35,7 +35,7 @@ export default function ServerEditionDialog({
 }: ServerEditionDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent showCloseButton={true} className="sm:max-w-md">
+      <DialogContent className="sm:max-w-md">
         <DialogHeader className="space-y-3">
           <DialogTitle className="text-xl">Choose server edition</DialogTitle>
           <DialogDescription className="leading-relaxed">

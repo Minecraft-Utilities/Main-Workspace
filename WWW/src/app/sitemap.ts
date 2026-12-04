@@ -1,11 +1,11 @@
-import { env } from "@/common/env";
 import { mcUtilsApi } from "@/common/mc-utils";
+import { getSiteUrl } from "@/common/seo";
 import type { SkinSort } from "mcutils-js-api";
 import type { MetadataRoute } from "next";
 
 export const revalidate = 3600;
 
-const BASE_URL = env.NEXT_PUBLIC_BASE_URL.replace(/\/$/, "");
+const BASE_URL = getSiteUrl();
 const SKIN_PAGES_PER_SORT = 4;
 
 const STATIC_ENTRIES: MetadataRoute.Sitemap = [
@@ -21,6 +21,7 @@ const STATIC_ENTRIES: MetadataRoute.Sitemap = [
 async function collectCapes(): Promise<MetadataRoute.Sitemap> {
   const { data: capes, error } = await mcUtilsApi.cape().list();
   if (error) {
+    console.error("Failed to collect capes for the sitemap", error);
     return [];
   }
 
@@ -38,6 +39,7 @@ async function collectSkins(sort: SkinSort): Promise<MetadataRoute.Sitemap> {
   for (let page = 1; page <= SKIN_PAGES_PER_SORT; page++) {
     const { data, error } = await mcUtilsApi.skin().list(page, sort);
     if (error) {
+      console.error("Failed to collect skins for the sitemap", error);
       break;
     }
 
@@ -61,6 +63,7 @@ async function collectSkins(sort: SkinSort): Promise<MetadataRoute.Sitemap> {
 async function collectPlayers(): Promise<MetadataRoute.Sitemap> {
   const { data, error } = await mcUtilsApi.player().nameChanges();
   if (error) {
+    console.error("Failed to collect players for the sitemap", error);
     return [];
   }
 

@@ -1,7 +1,6 @@
 import { errorMessage, isApiErrorMessage } from "@/common/error-message";
 import { cn } from "@/common/utils";
-import Card from "@/components/ui/card";
-import { CircleAlert } from "lucide-react";
+import { StateBlock } from "@/components/ui/state-block";
 import type { ErrorResponse } from "mcutils-js-api";
 import type { ReactNode } from "react";
 
@@ -26,11 +25,12 @@ export function ErrorCard({ title, message, error, action, className }: ErrorCar
         : message;
 
   return (
-    <Card className={cn("w-full max-w-xl items-center gap-3 p-6 text-center", className)}>
-      <CircleAlert className="text-danger size-5 shrink-0" aria-hidden />
-      <p className="text-foreground text-sm font-semibold">{title}</p>
-      {body ? <div className="text-text-secondary text-sm">{body}</div> : null}
-      {action ? <div className="mt-1">{action}</div> : null}
-    </Card>
+    <StateBlock
+      variant="error"
+      title={title}
+      description={body}
+      action={action}
+      className={cn("max-w-xl", className)}
+    />
   );
 }

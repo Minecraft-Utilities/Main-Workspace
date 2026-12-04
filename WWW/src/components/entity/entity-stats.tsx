@@ -20,7 +20,10 @@ export default function EntityStats({ stats }: EntityStatsProps) {
     <div className="bg-card border-border shadow-surface overflow-hidden rounded-lg border">
       <dl className={"bg-border grid grid-cols-2 gap-px sm:auto-cols-fr sm:grid-flow-col sm:grid-cols-none"}>
         {stats.map(stat => (
-          <div key={stat.label} className="bg-card flex min-w-0 flex-col gap-0.5 px-4 py-3 max-sm:last:odd:col-span-2">
+          <div
+            key={stat.label}
+            className="bg-card flex min-w-0 flex-col gap-0.5 px-4 py-3 max-sm:last:odd:col-span-2"
+          >
             <dt className="text-muted-foreground font-mono text-[10px] leading-4 font-medium tracking-[0.12em] uppercase">
               {stat.label}
             </dt>

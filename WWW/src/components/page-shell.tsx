@@ -1,5 +1,7 @@
 import { cn } from "@/common/utils";
-import { Breadcrumbs, type BreadcrumbsItem } from "@/components/breadcrumbs";
+import type { BreadcrumbsItem } from "@/common/breadcrumbs";
+import { Breadcrumbs } from "@/components/breadcrumbs";
+import { PAGE_TITLE_CLASS } from "@/components/ui/styles";
 import type { ReactNode } from "react";
 
 export interface PageShellProps {
@@ -43,9 +45,7 @@ export function PageHeader({ children, actions, className }: PageHeaderProps) {
     >
       <div className="flex w-full flex-col items-center gap-3 sm:flex-row sm:items-end sm:justify-between sm:gap-4">
         <div className="flex min-w-0 flex-col gap-1">
-          <h1 className="text-foreground text-2xl leading-8 font-[650] tracking-[-0.02em] sm:text-[28px] sm:leading-9">
-            {children}
-          </h1>
+          <h1 className={PAGE_TITLE_CLASS}>{children}</h1>
         </div>
         {actions ? <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div> : null}
       </div>
@@ -61,9 +61,7 @@ export interface PageTitleProps {
 export function PageTitle({ children, className }: PageTitleProps) {
   return (
     <header className={cn("w-full text-center sm:text-left", className)}>
-      <h1 className="text-foreground text-2xl leading-8 font-[650] tracking-[-0.02em] sm:text-[28px] sm:leading-9">
-        {children}
-      </h1>
+      <h1 className={PAGE_TITLE_CLASS}>{children}</h1>
     </header>
   );
 }

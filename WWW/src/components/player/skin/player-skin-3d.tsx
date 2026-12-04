@@ -45,7 +45,6 @@ export default function PlayerSkin3D() {
     };
   }, [selectedSkin.textureUrl, updateSkinViewerRef]);
 
-  // Update the cape on the existing viewer without recreating it
   useEffect(() => {
     if (!viewerRef.current) return;
     if (selectedCape) {

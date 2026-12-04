@@ -1,11 +1,13 @@
 "use client";
 
-import { mcUtilsApi } from "@/common/mc-utils";
+import { fetchOwners, type OwnerKind } from "@/common/owners";
+import { skinHeadUrl } from "@/common/mc-utils";
+import { playerPath } from "@/common/routes";
 import { formatDate } from "@/common/time-utils";
 import { formatNumberWithCommas } from "@/common/utils";
-import EntityOwnersPagination from "@/components/entity/entity-owners-pagination";
 import TimeAgo from "@/components/time-ago";
 import Card, { CardContent, CardHeader } from "@/components/ui/card";
+import Pagination from "@/components/ui/pagination";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { StateBlock } from "@/components/ui/state-block";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
@@ -18,20 +20,16 @@ const OWNER_SORT_OPTIONS: { value: OwnerSort; label: string }[] = [
   { value: "oldest", label: "Oldest" },
 ];
 
-const EMPTY_DESCRIPTION: Record<EntityOwnersProps["kind"], string> = {
+const EMPTY_DESCRIPTION: Record<OwnerKind, string> = {
   cape: "Nobody has been seen wearing this cape yet.",
   skin: "Nobody has been seen using this skin yet.",
 };
 
-export type OwnerPage = CapeOwnerPage & { page: number };
-
 export interface EntityOwnersProps {
-  kind: "cape" | "skin";
+  kind: OwnerKind;
   id: number | string;
-  /** Owner count shown until the first page of owners loads. */
-  initialTotal?: number;
   /** First page of owners rendered on the server, so the list is in the HTML without JavaScript. */
-  initialData?: OwnerPage;
+  initialData?: CapeOwnerPage;
 }
 
 /**
@@ -40,7 +38,7 @@ export interface EntityOwnersProps {
  * Sorting and paging each fetch a page from the paginated owners endpoint, so the list
  * does not carry every owner of a large entity in the page payload.
  */
-export default function EntityOwners({ kind, id, initialTotal = 0, initialData }: EntityOwnersProps) {
+export default function EntityOwners({ kind, id, initialData }: EntityOwnersProps) {
   const [sort, setSort] = useState<OwnerSort>("newest");
   const [page, setPage] = useState(1);
   const isInitialPage = page === 1 && sort === "newest";
@@ -48,21 +46,17 @@ export default function EntityOwners({ kind, id, initialTotal = 0, initialData }
   const { data, error } = useQuery({
     queryKey: [`${kind}Owners`, String(id), page, sort],
     queryFn: async () => {
-      const options = { page, sort };
-      const result =
-        kind === "cape"
-          ? await mcUtilsApi.cape().owners(id, options)
-          : await mcUtilsApi.skin().owners(id, options);
+      const result = await fetchOwners(kind, id, { page, sort });
       if (result.error) {
         throw result.error;
       }
       return { ...result.data, page };
     },
     placeholderData: keepPreviousData,
-    initialData: isInitialPage ? initialData : undefined,
+    initialData: isInitialPage && initialData ? { ...initialData, page: 1 } : undefined,
   });
 
-  const totalItems = data?.totalItems ?? initialTotal;
+  const totalItems = data?.totalItems ?? 0;
   const currentPage = data?.page ?? page;
   const itemsPerPage = data?.itemsPerPage ?? 0;
   const firstItem = data?.items.length ? (currentPage - 1) * itemsPerPage + 1 : 0;
@@ -128,11 +122,11 @@ export default function EntityOwners({ kind, id, initialTotal = 0, initialData }
             {data.items.map(owner => (
               <li key={owner.uuid} className="border-border/60 border-b md:odd:border-r">
                 <Link
-                  href={`/player/${encodeURIComponent(owner.username)}`}
+                  href={playerPath(owner.username)}
                   className="group hover:bg-control-hover focus-visible:outline-ring flex min-w-0 items-center gap-3 px-4 py-2 transition-colors duration-[120ms] ease-out focus-visible:outline-2 focus-visible:outline-offset-[-2px]"
                 >
                   <img
-                    src={mcUtilsApi.player().skinUrl(owner.uuid, "FACE", { size: 64 })}
+                    src={skinHeadUrl(owner.uuid, 64)}
                     alt=""
                     onError={event => {
                       event.currentTarget.style.visibility = "hidden";
@@ -162,13 +156,7 @@ export default function EntityOwners({ kind, id, initialTotal = 0, initialData }
           <div className="border-border border-t px-4 py-3">
             <p className="text-muted-foreground mb-2 text-center text-xs tabular-nums">{range}</p>
             {data.totalPages > 1 ? (
-              <EntityOwnersPagination
-                page={currentPage}
-                totalItems={data.totalItems}
-                itemsPerPage={data.itemsPerPage}
-                hrefForPage={targetPage => `/${kind}/${id}?page=${targetPage}&sort=${sort}`}
-                onPageChange={setPage}
-              />
+              <Pagination page={currentPage} totalPages={data.totalPages} onPageChange={setPage} />
             ) : null}
           </div>
         ) : null}

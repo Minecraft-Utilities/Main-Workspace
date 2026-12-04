@@ -17,16 +17,13 @@ function InputGroup({ className, ...props }: React.ComponentProps<"div">) {
         "group/input-group border-input bg-control relative flex w-full items-center rounded-sm border transition-[color,background-color,border-color,box-shadow] duration-[120ms] outline-none",
         "h-10 min-w-0 has-[>textarea]:h-auto",
 
-        // Variants based on alignment.
         "has-[>[data-align=inline-start]]:[&>input]:pl-2",
         "has-[>[data-align=inline-end]]:[&>input]:pr-2",
         "has-[>[data-align=block-start]]:h-auto has-[>[data-align=block-start]]:flex-col has-[>[data-align=block-start]]:[&>input]:pb-3",
         "has-[>[data-align=block-end]]:h-auto has-[>[data-align=block-end]]:flex-col has-[>[data-align=block-end]]:[&>input]:pt-3",
 
-        // Focus state.
         "has-[[data-slot=input-group-control]:focus-visible]:outline-ring has-[[data-slot=input-group-control]:focus-visible]:outline-2 has-[[data-slot=input-group-control]:focus-visible]:outline-offset-2",
 
-        // Error state.
         "has-[[data-slot][aria-invalid=true]]:border-danger has-[[data-slot][aria-invalid=true]]:outline-danger",
 
         className
@@ -58,13 +55,14 @@ const inputGroupAddonVariants = cva(
 function InputGroupAddon({
   className,
   align = "inline-start",
+  onClick,
   ...props
 }: React.ComponentProps<"div"> & VariantProps<typeof inputGroupAddonVariants>) {
-  const focusInput = (e: React.MouseEvent) => {
-    if ((e.target as HTMLElement).closest("button")) {
+  const focusInput = (event: React.MouseEvent) => {
+    if ((event.target as HTMLElement).closest("button")) {
       return;
     }
-    (e.currentTarget as HTMLElement).parentElement?.querySelector("input")?.focus();
+    (event.currentTarget as HTMLElement).parentElement?.querySelector("input")?.focus();
   };
   return (
     <div
@@ -72,7 +70,12 @@ function InputGroupAddon({
       data-slot="input-group-addon"
       data-align={align}
       className={cn(inputGroupAddonVariants({ align }), className)}
-      onClick={e => focusInput(e)}
+      onClick={event => {
+        onClick?.(event);
+        if (!event.defaultPrevented) {
+          focusInput(event);
+        }
+      }}
       {...props}
     />
   );

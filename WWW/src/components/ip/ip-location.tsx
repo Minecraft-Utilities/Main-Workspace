@@ -1,4 +1,4 @@
-import { CopyButton } from "@/components/copy-button";
+import { CopyButton } from "@/components/ui/copy-button";
 import { Panel } from "@/components/ui/panel";
 import type { GeoLocation } from "mcutils-js-api";
 
@@ -35,7 +35,7 @@ export default function IpLocation({ location }: { location: GeoLocation }) {
         </span>
         <span className="flex min-w-0 items-center gap-1 text-sm tabular-nums">
           {coordinates}
-          <CopyButton value={coordinates} label="Copy coordinates" variant="icon" className="size-8 shrink-0" />
+          <CopyButton value={coordinates} label="coordinates" variant="icon" className="size-8 shrink-0" />
         </span>
       </div>
     </Panel>

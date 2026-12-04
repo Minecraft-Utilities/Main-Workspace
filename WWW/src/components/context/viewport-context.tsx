@@ -22,7 +22,7 @@ interface ViewportContextType {
 
 const ViewportContext = createContext<ViewportContextType | null>(null);
 
-export interface ViewportProviderProps {
+interface ViewportProviderProps {
   children: ReactNode;
 }
 
@@ -40,10 +40,7 @@ export function ViewportProvider({ children }: ViewportProviderProps) {
       setViewport(next);
     };
 
-    // Initialize on mount
     handleResize();
-
-    // Add resize listener
     window.addEventListener("resize", handleResize);
 
     return () => {
@@ -56,21 +53,16 @@ export function ViewportProvider({ children }: ViewportProviderProps) {
 
 const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
-// Always use a fixed initial value so server and first client render match (avoids hydration errors).
-// Real dimensions are set in useLayoutEffect after mount.
+// A fixed initial value keeps the server and first client render identical, avoiding hydration errors.
 function getInitialViewport(): ViewportContextType {
   return { width: 0, height: 0 };
 }
 
 function getWindowDimensions() {
-  if (typeof window === "undefined") {
-    return { width: 0, height: 0 };
-  }
-  const { innerWidth: width, innerHeight: height } = window;
-  return { width, height };
+  return { width: window.innerWidth, height: window.innerHeight };
 }
 
-export function useViewport() {
+function useViewport() {
   const context = useContext(ViewportContext);
   if (!context) {
     throw new Error("useViewport must be used within a ViewportProvider");
@@ -80,11 +72,6 @@ export function useViewport() {
 
 export function useIsMobile(breakpoint?: BreakpointKey): boolean {
   const { width } = useViewport();
-  breakpoint = breakpoint ?? "md";
-  return width < Breakpoint[breakpoint];
-}
-
-export function useWindowDimensions() {
-  const { width, height } = useViewport();
-  return { width, height };
+  const effectiveBreakpoint = breakpoint ?? "md";
+  return width < Breakpoint[effectiveBreakpoint];
 }

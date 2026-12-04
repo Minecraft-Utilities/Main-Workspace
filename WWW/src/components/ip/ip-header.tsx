@@ -1,19 +1,22 @@
+import { isIpv6Address, largeFlagUrl } from "@/common/ip-utils";
+import type { BreadcrumbsItem } from "@/common/breadcrumbs";
 import { BreakableText } from "@/components/breakable-text";
-import { CopyButton } from "@/components/copy-button";
 import { EntityHero } from "@/components/entity/entity-hero";
+import { CopyButton } from "@/components/ui/copy-button";
 import { Globe } from "lucide-react";
 import type { IpLookup } from "mcutils-js-api";
 import Image from "next/image";
 import type { ReactNode } from "react";
 import { IpLocalTime } from "./ip-local-time";
 
-export interface IpHeaderProps {
+interface IpHeaderProps {
   lookup: IpLookup;
+  breadcrumbs: BreadcrumbsItem[];
   /** Lookup box shown on the breadcrumb row. */
   search: ReactNode;
 }
 
-export default function IpHeader({ lookup, search }: IpHeaderProps) {
+export default function IpHeader({ lookup, breadcrumbs, search }: IpHeaderProps) {
   const { location } = lookup;
   const place = [location?.city, location?.region, location?.country].filter(Boolean).join(", ");
 
@@ -22,20 +25,15 @@ export default function IpHeader({ lookup, search }: IpHeaderProps) {
       title={
         <span className="inline-flex max-w-full items-center gap-2">
           <BreakableText text={lookup.ip} />
-          <CopyButton
-            variant="icon"
-            value={lookup.ip}
-            label="Copy IP address"
-            className="text-muted-foreground"
-          />
+          <CopyButton variant="icon" value={lookup.ip} label="IP address" className="text-muted-foreground" />
         </span>
       }
-      breadcrumbs={[{ label: "Home", href: "/" }, { label: "IP Lookup", href: "/ip" }, { label: lookup.ip }]}
+      breadcrumbs={breadcrumbs}
       actions={search}
       art={
         location?.flagUrl ? (
           <Image
-            src={location.flagUrl.replace("/w20/", "/w160/")}
+            src={largeFlagUrl(location.flagUrl)}
             alt={`Flag of ${location.country}`}
             width={160}
             height={107}
@@ -51,7 +49,7 @@ export default function IpHeader({ lookup, search }: IpHeaderProps) {
         ...(location?.timeZone
           ? [{ label: "Local time", value: <IpLocalTime timeZone={location.timeZone} /> }]
           : []),
-        { label: "IP version", value: lookup.ip.includes(":") ? "IPv6" : "IPv4" },
+        { label: "IP version", value: isIpv6Address(lookup.ip) ? "IPv6" : "IPv4" },
       ]}
     />
   );

@@ -1,8 +1,15 @@
 import { env } from "@/common/env";
 import type { Metadata } from "next";
 
-const BASE_URL = env.NEXT_PUBLIC_BASE_URL.replace(/\/$/, "");
-const DEFAULT_IMAGE = `${BASE_URL}/media/logo/logo.png`;
+/**
+ * Returns the configured site origin without a trailing slash.
+ */
+export function getSiteUrl(): string {
+  return env.NEXT_PUBLIC_BASE_URL.replace(/\/$/, "");
+}
+
+/** Logo used by the site icon and social cards. */
+export const LOGO_URL = `${getSiteUrl()}/media/logo/logo.png`;
 
 export interface BuildMetadataOptions {
   title: string;
@@ -21,7 +28,7 @@ export interface BreadcrumbItem {
  * Resolves a path against the configured site origin.
  */
 export function absoluteUrl(path: string): string {
-  return new URL(path, BASE_URL).toString();
+  return new URL(path, getSiteUrl()).toString();
 }
 
 /**
@@ -32,7 +39,7 @@ export function absoluteUrl(path: string): string {
  * @returns the metadata for the page
  */
 export function buildMetadata({ title, description, path, image, noindex }: BuildMetadataOptions): Metadata {
-  const images = [{ url: image ?? DEFAULT_IMAGE, alt: title }];
+  const images = [{ url: image ?? LOGO_URL, alt: title }];
 
   return {
     title,

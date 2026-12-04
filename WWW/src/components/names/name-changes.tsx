@@ -1,13 +1,13 @@
 "use client";
 
-import { mcUtilsApi } from "@/common/mc-utils";
+import { mcUtilsApi, skinHeadUrl } from "@/common/mc-utils";
+import { playerPath } from "@/common/routes";
 import { formatDate } from "@/common/time-utils";
 import { websocketUrl } from "@/common/websocket-url";
-import { TOTAL_NAME_CHANGES_TO_SHOW } from "@/components/names/constants";
 import SimpleLink from "@/components/simple-link";
-import SimpleTooltip from "@/components/simple-tooltip";
 import TimeAgo from "@/components/time-ago";
 import Card, { CardContent, CardHeader } from "@/components/ui/card";
+import SimpleTooltip from "@/components/ui/simple-tooltip";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowRightIcon } from "lucide-react";
 import type { RecentUsernameChange } from "mcutils-js-api";
@@ -15,6 +15,7 @@ import Image from "next/image";
 import { useEffect, useRef } from "react";
 import useWebSocket from "react-use-websocket";
 
+const TOTAL_NAME_CHANGES_TO_SHOW = 50;
 const RECENT_NAME_CHANGES_QUERY_KEY = ["recentNameChanges"] as const;
 
 export default function NameChanges({
@@ -36,7 +37,7 @@ export default function NameChanges({
   });
 
   const { lastJsonMessage } = useWebSocket<RecentUsernameChange>(websocketUrl("ws/name-changes"), {
-    reconnectAttempts: 1000000000,
+    reconnectAttempts: Infinity,
     reconnectInterval: 1000,
     retryOnError: true,
     onOpen: () => {
@@ -69,11 +70,11 @@ export default function NameChanges({
           {nameChanges.map(change => (
             <div key={change.playerId} className="flex items-center gap-2 px-3 py-2">
               <SimpleLink
-                href={`/player/${change.newUsername}`}
+                href={playerPath(change.newUsername)}
                 className="bg-muted/40 size-[22px] shrink-0 overflow-hidden rounded-sm"
               >
                 <Image
-                  src={mcUtilsApi.player().skinUrl(change.playerId, "FACE", { size: 64 })}
+                  src={skinHeadUrl(change.playerId, 64)}
                   alt={change.newUsername}
                   width={22}
                   height={22}
@@ -91,7 +92,7 @@ export default function NameChanges({
                   aria-hidden
                 />
                 <SimpleLink
-                  href={`/player/${change.newUsername}`}
+                  href={playerPath(change.newUsername)}
                   className="text-foreground max-w-full truncate font-medium hover:underline"
                 >
                   {change.newUsername}

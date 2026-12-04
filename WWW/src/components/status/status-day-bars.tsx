@@ -4,19 +4,9 @@ import { formatDate } from "@/common/time-utils";
 import { cn } from "@/common/utils";
 import type { StatusDay } from "mcutils-js-api";
 import { useState } from "react";
-import { HoverReadout } from "./hover-readout";
-import {
-  cellIndexFromPointer,
-  formatUptime,
-  statusFillClass,
-  statusLabel,
-  statusTextClass,
-} from "./status-utils";
+import { cellIndexFromPointer, HoverReadout } from "./hover-readout";
+import { formatUptime, statusFillClass, statusLabel, statusTextClass } from "./status-utils";
 
-/**
- * One bar per UTC day, oldest first, tinted by the day's worst status. Hovering reveals the
- * day's date, status and uptime.
- */
 export function StatusDayBars({ days }: { days: StatusDay[] }) {
   const [hovered, setHovered] = useState<number | null>(null);
 

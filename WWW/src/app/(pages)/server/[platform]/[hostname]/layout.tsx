@@ -22,7 +22,7 @@ export default async function ServerLayout({
 }
 
 async function ServerBackground({ platform, hostname }: { platform: string; hostname: string }) {
-  const { server } = await getServer(platform, hostname);
+  const { entry } = await getServer(platform, hostname);
 
-  return <Background url={server?.registryEntry?.backgroundImageUrl ?? SERVER_BACKGROUND_FALLBACK} />;
+  return <Background url={entry?.server.registryEntry?.backgroundImageUrl ?? SERVER_BACKGROUND_FALLBACK} />;
 }

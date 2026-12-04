@@ -1,7 +1,6 @@
 import { type ClassValue, clsx } from "clsx";
 import { twMerge } from "tailwind-merge";
 import { env } from "./env";
-import { formatDate } from "./time-utils";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -35,10 +34,8 @@ export function isIpOrDomain(query: string): boolean {
     trimmed = withPort[1];
   }
 
-  // Check for IPv4 (e.g., 192.168.1.1)
   const ipv4Regex = /^(\d{1,3}\.){3}\d{1,3}$/;
   if (ipv4Regex.test(trimmed)) {
-    // Validate that each octet is 0-255
     const octets = trimmed.split(".");
     return octets.every(octet => {
       const num = parseInt(octet, 10);
@@ -46,16 +43,12 @@ export function isIpOrDomain(query: string): boolean {
     });
   }
 
-  // Check for IPv6 (e.g., 2001:0db8:85a3::8a2e:0370:7334 or ::1)
   const ipv6Regex =
     /^(([0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}|([0-9a-fA-F]{1,4}:){1,7}:|([0-9a-fA-F]{1,4}:){1,6}:[0-9a-fA-F]{1,4}|([0-9a-fA-F]{1,4}:){1,5}(:[0-9a-fA-F]{1,4}){1,2}|([0-9a-fA-F]{1,4}:){1,4}(:[0-9a-fA-F]{1,4}){1,3}|([0-9a-fA-F]{1,4}:){1,3}(:[0-9a-fA-F]{1,4}){1,4}|([0-9a-fA-F]{1,4}:){1,2}(:[0-9a-fA-F]{1,4}){1,5}|[0-9a-fA-F]{1,4}:((:[0-9a-fA-F]{1,4}){1,6})|:((:[0-9a-fA-F]{1,4}){1,7}|:)|fe80:(:[0-9a-fA-F]{0,4}){0,4}%[0-9a-zA-Z]{1,}|::(ffff(:0{1,4}){0,1}:){0,1}((25[0-5]|(2[0-4]|1{0,1}[0-9]){0,1}[0-9])\.){3}(25[0-5]|(2[0-4]|1{0,1}[0-9]){0,1}[0-9])|([0-9a-fA-F]{1,4}:){1,4}:((25[0-5]|(2[0-4]|1{0,1}[0-9]){0,1}[0-9])\.){3}(25[0-5]|(2[0-4]|1{0,1}[0-9]){0,1}[0-9]))$/;
   if (ipv6Regex.test(trimmed)) {
     return true;
   }
 
-  // Check for domain name
-  // Valid domains: letters, numbers, hyphens, dots
-  // Must have at least one dot and valid TLD
   const domainRegex = /^([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}$/;
   if (domainRegex.test(trimmed)) {
     return true;
@@ -85,25 +78,4 @@ export function formatNumberWithCommas(number: number | string): string {
  */
 export function capitalize(string: string): string {
   return string.charAt(0).toUpperCase() + string.slice(1);
-}
-
-/**
- * Truncates a string to the given length.
- *
- * @param string the string to truncate
- * @param length the length to truncate to
- * @returns the truncated string
- */
-export function truncateString(string: string, length: number): string {
-  return string.length > length ? string.substring(0, length) + "..." : string;
-}
-
-/**
- * Formats a full UTC timestamp for detail tooltips.
- *
- * @param date the date to format
- * @returns the timestamp in the same format as the name history
- */
-export function formatFullTimestamp(date: Date | string | number): string {
-  return formatDate(new Date(date), "Do MMMM, YYYY HH:mm a");
 }

@@ -2,13 +2,14 @@
 
 import { formatDate } from "@/common/time-utils";
 import { cn } from "@/common/utils";
-import { HoverReadout } from "./hover-readout";
+import { cellIndexFromPointer, HoverReadout } from "./hover-readout";
 import {
-  cellIndexFromPointer,
   formatLatency,
+  HISTORY_DAYS,
   statusFillClass,
   statusLabel,
   statusTextClass,
+  TIME_ZONE_LABEL,
   type HourSlot,
 } from "./status-utils";
 
@@ -32,7 +33,7 @@ export function StatusTimeline({
       <div
         className="bg-muted/40 relative h-6 w-full overflow-hidden rounded-sm"
         role="img"
-        aria-label="Hourly status for the last 30 days"
+        aria-label={`Hourly status for the last ${HISTORY_DAYS} days`}
         onPointerMove={event => {
           onHover(cellIndexFromPointer(event, hours.length));
         }}
@@ -61,7 +62,7 @@ export function StatusTimeline({
       {hoveredHour == null || hovered == null ? null : (
         <HoverReadout index={hovered} count={hours.length}>
           <span className="text-foreground font-medium">
-            {formatDate(new Date(hoveredHour.time), "DD MMMM YYYY HH:mm")} UTC
+            {formatDate(new Date(hoveredHour.time), "DD MMMM YYYY HH:mm")} {TIME_ZONE_LABEL}
           </span>
           <span className="flex items-center gap-1.5">
             <span

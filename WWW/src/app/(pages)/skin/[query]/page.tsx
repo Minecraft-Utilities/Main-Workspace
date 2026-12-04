@@ -1,46 +1,38 @@
-import { isNotFoundError, mcUtilsApi } from "@/common/mc-utils";
-import { absoluteUrl, breadcrumbJsonLd, buildMetadata } from "@/common/seo";
-import { formatDate } from "@/common/time-utils";
-import { formatNumberWithCommas } from "@/common/utils";
-import EntityOwners from "@/components/entity/entity-owners";
-import EntityStats from "@/components/entity/entity-stats";
-import { JsonLd } from "@/components/json-ld";
-import { PageShell } from "@/components/page-shell";
+import {
+  buildTrail,
+  creativeWorkJsonLd,
+  HOME_TRAIL_ITEM,
+  isNumericId,
+  notFoundIfMissing,
+  SKINS_TRAIL_ITEM,
+  unavailableMetadata,
+} from "@/common/entity-page";
+import { skinPath } from "@/common/routes";
+import { buildMetadata } from "@/common/seo";
+import EntityDetail from "@/components/entity/entity-detail";
+import EntityPreviewCard from "@/components/entity/entity-preview-card";
+import { EntityUnavailable } from "@/components/entity/entity-unavailable";
 import SkinHeadCommands from "@/components/skin/skin-head-commands";
-import SkinHeader from "@/components/skin/skin-header";
-import SkinPreview from "@/components/skin/skin-preview";
-import TimeAgo from "@/components/time-ago";
-import { Button } from "@/components/ui/button";
-import { StateBlock } from "@/components/ui/state-block";
 import { imageUrl } from "mcutils-js-api";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
-import { cache } from "react";
+import { getSkin } from "./data";
 
 export const revalidate = 300;
 
-const getSkin = cache(async (query: string) => {
-  if (!/^\d+$/.test(query)) {
+export async function generateMetadata(props: PageProps<"/skin/[query]">): Promise<Metadata> {
+  const { query: routeQuery } = await props.params;
+  if (!isNumericId(routeQuery)) {
     notFound();
   }
-  const { data: skin, error } = await mcUtilsApi.skin().fetch(query);
-  return { skin, error };
-});
-
-export async function generateMetadata(props: PageProps<"/skin/[query]">): Promise<Metadata> {
-  const { query } = await props.params;
-  const { skin, error } = await getSkin(query);
+  const { entity: skin, error, query } = await getSkin(routeQuery);
 
   if (!skin) {
-    if (isNotFoundError(error)) {
-      notFound();
-    }
-    return buildMetadata({
+    notFoundIfMissing(error);
+    return unavailableMetadata({
       title: "Skin unavailable",
-      description: "This Minecraft skin is temporarily unavailable. Try again in a moment.",
-      path: `/skin/${query}`,
-      noindex: true,
+      problem: "This Minecraft skin is temporarily unavailable.",
+      path: skinPath(query),
     });
   }
 
@@ -53,7 +45,7 @@ export async function generateMetadata(props: PageProps<"/skin/[query]">): Promi
     ...buildMetadata({
       title,
       description,
-      path: `/skin/${skin.id}`,
+      path: skinPath(skin.id),
       image: skin.parts.FULLBODY_ISO_FRONT,
     }),
     icons: {
@@ -62,106 +54,59 @@ export async function generateMetadata(props: PageProps<"/skin/[query]">): Promi
   };
 }
 
-export default async function SkinsPage({ params }: PageProps<"/skin/[query]">) {
-  const { query } = await params;
-  const { skin, error } = await getSkin(query);
+export default async function SkinPage({ params }: PageProps<"/skin/[query]">) {
+  const { query: routeQuery } = await params;
+  if (!isNumericId(routeQuery)) {
+    notFound();
+  }
+  const { entity: skin, error } = await getSkin(routeQuery);
 
   if (!skin) {
-    if (isNotFoundError(error)) {
-      notFound();
-    }
-
+    notFoundIfMissing(error);
     return (
-      <PageShell>
-        <StateBlock
-          variant="error"
-          title="Skin unavailable"
-          description="This skin could not be loaded. Try again in a moment."
-          action={
-            <Button asChild variant="secondary">
-              <Link href="/skins">Browse skins</Link>
-            </Button>
-          }
-        />
-      </PageShell>
+      <EntityUnavailable
+        title="Skin unavailable"
+        description="This skin could not be loaded. Try again in a moment."
+        actionHref="/skins"
+        actionLabel="Browse skins"
+      />
     );
   }
 
   const skinName = skin.firstSeenUsing ? `${skin.firstSeenUsing}'s Skin` : "Minecraft Skin";
-  const jsonLd = [
-    {
-      "@context": "https://schema.org",
-      "@type": "CreativeWork",
-      name: skinName,
-      image: skin.parts.FULLBODY_ISO_FRONT,
-      url: absoluteUrl(`/skin/${skin.id}`),
-      description: `Minecraft skin${skin.firstSeenUsing ? ` worn by ${skin.firstSeenUsing}` : ""}.`,
-    },
-    breadcrumbJsonLd([
-      { name: "Home", path: "/" },
-      { name: "Minecraft Skins", path: "/skins" },
-      { name: skinName, path: `/skin/${skin.id}` },
-    ]),
-  ];
-
-  const { data: owners } = await mcUtilsApi.skin().owners(skin.id, { page: 1, sort: "newest" });
-
-  const firstSeen = new Date(skin.firstSeen);
-  const skinStats = [
-    { label: "Owners", value: formatNumberWithCommas(skin.uniqueOwners ?? 0) },
-    { label: "Current owners", value: formatNumberWithCommas(skin.currentOwners ?? 0) },
-    {
-      label: "First recorded",
-      value: (
-        <time dateTime={skin.firstSeen} title={formatDate(firstSeen, "Do MMMM, YYYY")}>
-          <TimeAgo date={firstSeen} short />
-        </time>
-      ),
-    },
-    {
-      label: "First seen using",
-      value: skin.firstSeenUsing ? (
-        <Link
-          href={`/player/${encodeURIComponent(skin.firstSeenUsing)}`}
-          className="text-link hover:underline"
-        >
-          {skin.firstSeenUsing}
-        </Link>
-      ) : (
-        "Unknown"
-      ),
-    },
-    { label: "Model", value: skin.model === "SLIM" ? "Slim" : "Classic" },
-  ];
+  const trail = buildTrail([HOME_TRAIL_ITEM, SKINS_TRAIL_ITEM, { label: skinName, path: skinPath(skin.id) }]);
 
   return (
-    <PageShell
-      breadcrumbs={[{ label: "Home", href: "/" }, { label: "Skins", href: "/skins" }, { label: skinName }]}
-    >
-      <JsonLd id="skin-jsonld" data={jsonLd} />
-
-      <div className="flex w-full min-w-0 flex-col gap-10">
-        <div className="flex w-full min-w-0 flex-col gap-4">
-          <SkinHeader skin={skin} />
-          <EntityStats stats={skinStats} />
-        </div>
-
-        <div className="flex w-full min-w-0 flex-col gap-4 lg:flex-row lg:items-start lg:gap-6">
-          <aside className="flex w-full flex-col gap-4 lg:sticky lg:top-20 lg:w-90 lg:shrink-0 lg:self-start">
-            <SkinPreview skin={skin} />
-            <SkinHeadCommands skin={skin} />
-          </aside>
-
-          <div className="flex min-w-0 flex-1 flex-col gap-4">
-            <EntityOwners
-              kind="skin"
-              id={skin.id}
-              initialTotal={skin.currentOwners ?? 0}
-              initialData={owners ? { ...owners, page: 1 } : undefined}
-            />
-          </div>
-        </div>
-      </div>
-    </PageShell>
+    <EntityDetail
+      kind="skin"
+      entity={skin}
+      title={skinName}
+      partUrl={skin.parts.HEAD_ISO}
+      breadcrumbs={trail.breadcrumbs}
+      jsonLd={[
+        creativeWorkJsonLd({
+          path: skinPath(skin.id),
+          name: skinName,
+          image: skin.parts.FULLBODY_ISO_FRONT,
+          description: `Minecraft skin${skin.firstSeenUsing ? ` worn by ${skin.firstSeenUsing}` : ""}.`,
+        }),
+        trail.jsonLd,
+      ]}
+      extraStats={[{ label: "Model", value: skin.model === "SLIM" ? "Slim" : "Classic" }]}
+      aside={
+        <>
+          <EntityPreviewCard
+            renderUrl={imageUrl(skin.parts.FULLBODY_ISO_FRONT, { size: 768 })}
+            alt={skin.firstSeenUsing ? `Skin worn by ${skin.firstSeenUsing}` : "Minecraft skin render"}
+            download={{
+              href: skin.textureUrl,
+              filename: `${skin.textureId}.png`,
+              label: "Download skin texture",
+            }}
+          />
+          <SkinHeadCommands skin={skin} />
+        </>
+      }
+    />
   );
 }

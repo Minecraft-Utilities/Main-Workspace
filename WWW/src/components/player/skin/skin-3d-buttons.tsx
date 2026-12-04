@@ -1,8 +1,8 @@
 "use client";
 
 import { skin3DAnimations, useSkin3DSettings } from "@/components/provider/skin-3d-settings-provider";
-import SimpleTooltip from "@/components/simple-tooltip";
 import { Button } from "@/components/ui/button";
+import SimpleTooltip from "@/components/ui/simple-tooltip";
 import { LayersIcon } from "lucide-react";
 import Image from "next/image";
 import type { ReactNode } from "react";
@@ -18,7 +18,6 @@ export default function Skin3DButtons({ player }: Skin3DButtonsProps) {
 
   return (
     <div className="absolute right-1 flex flex-col gap-1">
-      {/* Animation & 3D controls */}
       <SkinActionButton
         tooltip="Play Idle Animation"
         icon="/media/3d-skin-buttons/steve.webp"

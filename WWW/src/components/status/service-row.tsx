@@ -7,13 +7,20 @@ import { useId, useState } from "react";
 import { StripFooter } from "./hover-readout";
 import { StatusDayBars } from "./status-day-bars";
 import { StatusHistory } from "./status-history";
-import { formatLatency, formatUptime, HISTORY_DAYS, statusLabel, statusTextClass } from "./status-utils";
+import {
+  DAILY_END_LABEL,
+  formatLatency,
+  formatUptime,
+  HISTORY_START_LABEL,
+  statusLabel,
+  statusTextClass,
+} from "./status-utils";
 
 /**
  * One service in the status list: name, current state and a 30 day strip. The whole row toggles
  * the hourly history, which is fetched on first expand.
  */
-export function ServiceRow({ service, updatedAt }: { service: ServiceStatus; updatedAt: string }) {
+export function ServiceRow({ service }: { service: ServiceStatus }) {
   const [expanded, setExpanded] = useState(false);
   const panelId = useId();
   const ExpandIcon = expanded ? SquareMinusIcon : SquarePlusIcon;
@@ -53,17 +60,17 @@ export function ServiceRow({ service, updatedAt }: { service: ServiceStatus; upd
         </span>
         <StatusDayBars days={service.days} />
         <StripFooter
-          start={`${HISTORY_DAYS} days ago`}
+          start={HISTORY_START_LABEL}
           middle={
             hasData && service.uptimePercent != null
               ? `${formatUptime(service.uptimePercent)} uptime`
               : "No data"
           }
-          end="Today"
+          end={DAILY_END_LABEL}
         />
       </button>
       <div id={panelId} hidden={!expanded}>
-        {expanded ? <StatusHistory id={service.id} host={service.host} updatedAt={updatedAt} /> : null}
+        {expanded ? <StatusHistory id={service.id} host={service.host} /> : null}
       </div>
     </li>
   );

@@ -1,6 +1,6 @@
 import { formatDate } from "@/common/time-utils";
-import { CopyButton } from "@/components/copy-button";
 import TimeAgo from "@/components/time-ago";
+import { CopyButton } from "@/components/ui/copy-button";
 import { Panel } from "@/components/ui/panel";
 import type { FullPlayer } from "mcutils-js-api";
 
@@ -50,7 +50,7 @@ export default function PlayerUsernameHistory({ player }: PlayerUsernameHistoryP
                 <CopyButton
                   variant="icon"
                   value={entry.newUsername}
-                  label={`Copy ${entry.newUsername}`}
+                  label={entry.newUsername}
                   className="text-muted-foreground"
                 />
               </li>

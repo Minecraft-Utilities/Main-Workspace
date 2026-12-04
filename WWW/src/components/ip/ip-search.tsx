@@ -12,7 +12,7 @@ import { useId, useState, type FormEvent } from "react";
 
 const INVALID_ADDRESS = "That doesn't look like an IPv4 or IPv6 address.";
 
-export interface IpSearchProps {
+interface IpSearchProps {
   defaultValue?: string;
   /** Taller box that, like the home search, submits with Enter on desktop and shows its button only on mobile. */
   prominent?: boolean;
@@ -22,8 +22,15 @@ export default function IpSearch({ defaultValue = "", prominent = false }: IpSea
   const router = useRouter();
   const errorId = useId();
   const [value, setValue] = useState(defaultValue);
+  const [syncedDefaultValue, setSyncedDefaultValue] = useState(defaultValue);
   const [error, setError] = useState<string | undefined>(undefined);
   const [isLoading, setIsLoading] = useState(false);
+
+  if (defaultValue !== syncedDefaultValue) {
+    setSyncedDefaultValue(defaultValue);
+    setValue(defaultValue);
+    setError(undefined);
+  }
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
@@ -79,7 +86,11 @@ export default function IpSearch({ defaultValue = "", prominent = false }: IpSea
             className="text-base md:text-sm"
           />
         </InputGroup>
-        <Button type="submit" className={cn("shrink-0", prominent && "w-full md:hidden")} disabled={isLoading}>
+        <Button
+          type="submit"
+          className={cn("shrink-0", prominent && "w-full md:hidden")}
+          disabled={isLoading}
+        >
           Lookup
         </Button>
       </div>

@@ -1,17 +1,14 @@
+import { isSrvRecord } from "@/common/server";
 import { Panel } from "@/components/ui/panel";
-import type { DnsRecord, SrvRecord } from "mcutils-js-api";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../ui/table";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import type { DnsRecord } from "mcutils-js-api";
 
-function isSrvRecord(record: DnsRecord): record is SrvRecord {
-  return record.type === "SRV";
-}
-
-export interface ServerDnsRecordsProps {
+interface ServerDnsRecordsProps {
   records: DnsRecord[];
 }
 
 export default function ServerDnsRecords({ records }: ServerDnsRecordsProps) {
-  if (!records || records.length === 0) {
+  if (records.length === 0) {
     return null;
   }
 

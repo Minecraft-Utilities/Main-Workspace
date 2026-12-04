@@ -1,6 +1,7 @@
 import { mcUtilsApi } from "@/common/mc-utils";
 import { absoluteUrl, buildMetadata } from "@/common/seo";
-import { SITE_DESCRIPTION } from "@/common/site";
+import { SITE_DESCRIPTION, SITE_TITLE } from "@/common/site";
+import { ErrorCard } from "@/components/error-card";
 import { JsonLd } from "@/components/json-ld";
 import LandingQuerySearch from "@/components/landing/landing-query-search";
 import Statistics from "@/components/landing/statistics";
@@ -15,8 +16,6 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 export const revalidate = 300;
-
-const SITE_TITLE = "MC Utils: Minecraft Player & Server Lookup";
 
 const homeMetadata = buildMetadata({
   title: SITE_TITLE,
@@ -61,7 +60,7 @@ const jsonLd = [
 ];
 
 export default async function HomePage() {
-  const [{ data: trendingSkins }, { data: statistics }] = await Promise.all([
+  const [{ data: trendingSkins, error: trendingError }, { data: statistics }] = await Promise.all([
     mcUtilsApi.skin().list(1, "TRENDING_7D"),
     mcUtilsApi.statistics(),
   ]);
@@ -82,11 +81,13 @@ export default async function HomePage() {
           <LandingQuerySearch />
         </header>
 
-        <Statistics initialStatistics={statistics ? { data: statistics } : undefined} />
+        <Statistics initialStatistics={statistics} />
 
         <ToolCards />
 
-        {trendingSkins && trendingSkins.items.length > 0 && (
+        {trendingError ? (
+          <ErrorCard title="Couldn't load trending skins" error={trendingError} />
+        ) : trendingSkins.items.length > 0 ? (
           <section className="flex w-full flex-col gap-4">
             <div className="flex items-center justify-between gap-4">
               <h2 className="text-foreground text-lg leading-7 font-semibold tracking-[-0.01em] whitespace-nowrap sm:text-xl">
@@ -111,7 +112,7 @@ export default async function HomePage() {
               ))}
             </MediaGrid>
           </section>
-        )}
+        ) : null}
       </PageShell>
     </>
   );

@@ -1,23 +1,25 @@
+import { serverDisplayName, type ServerEntry } from "@/common/server";
 import { capitalize, formatNumberWithCommas } from "@/common/utils";
+import type { BreadcrumbsItem } from "@/common/breadcrumbs";
 import { BreakableText } from "@/components/breakable-text";
 import { EntityHero } from "@/components/entity/entity-hero";
 import { Server } from "lucide-react";
-import type { BedrockServer, JavaServer, Platform } from "mcutils-js-api";
 import Image from "next/image";
 
 interface ServerHeaderProps {
-  server: JavaServer | BedrockServer;
-  edition: Platform;
+  entry: ServerEntry;
+  breadcrumbs: BreadcrumbsItem[];
 }
 
-export default function ServerHeader({ server, edition }: ServerHeaderProps) {
-  const favicon = edition === "JAVA" ? (server as JavaServer).favicon?.base64 : undefined;
-  const name = server.registryEntry?.displayName ?? server.hostname;
+export default function ServerHeader({ entry, breadcrumbs }: ServerHeaderProps) {
+  const { edition, server } = entry;
+  const favicon = entry.edition === "JAVA" ? entry.server.favicon?.base64 : undefined;
+  const name = serverDisplayName(entry);
 
   return (
     <EntityHero
       title={<BreakableText text={name} />}
-      breadcrumbs={[{ label: "Home", href: "/" }, { label: name }]}
+      breadcrumbs={breadcrumbs}
       art={
         favicon ? (
           <Image

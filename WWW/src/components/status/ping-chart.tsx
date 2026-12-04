@@ -2,7 +2,8 @@
 
 import { cn } from "@/common/utils";
 import { useId } from "react";
-import { cellIndexFromPointer, type HourSlot } from "./status-utils";
+import { cellIndexFromPointer } from "./hover-readout";
+import type { HourSlot } from "./status-utils";
 
 const VIEW_HEIGHT = 100;
 const TOP_PADDING = 8;
@@ -13,7 +14,7 @@ function niceScaleMax(maxPing: number | null): number {
     return DEFAULT_SCALE_MAX;
   }
   const magnitude = 10 ** Math.floor(Math.log10(maxPing));
-  const step = [1, 2, 2.5, 5, 10].find(candidate => candidate * magnitude >= maxPing) ?? 10;
+  const step = [1, 2, 2.5, 5].find(candidate => candidate * magnitude >= maxPing) ?? 10;
   return step * magnitude;
 }
 

@@ -1,6 +1,6 @@
 import { cn } from "@/common/utils";
-import SimpleTooltip from "@/components/simple-tooltip";
 import type { ReactNode } from "react";
+import SimpleTooltip from "./simple-tooltip";
 
 export interface StatItem {
   label: string;

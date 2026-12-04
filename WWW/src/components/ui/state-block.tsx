@@ -2,15 +2,13 @@ import { cn } from "@/common/utils";
 import { CircleAlert, Inbox, SearchX, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
-export type StateBlockVariant = "empty" | "not-found" | "error";
+type StateBlockVariant = "empty" | "not-found" | "error";
 
-export interface StateBlockProps {
+interface StateBlockProps {
   variant?: StateBlockVariant;
   title: ReactNode;
   description?: ReactNode;
   action?: ReactNode;
-  /** Overrides the variant's default 20px icon. */
-  icon?: LucideIcon;
   className?: string;
 }
 
@@ -20,16 +18,9 @@ const VARIANTS: Record<StateBlockVariant, { icon: LucideIcon; tint: string }> = 
   error: { icon: CircleAlert, tint: "text-danger" },
 };
 
-export function StateBlock({
-  variant = "empty",
-  title,
-  description,
-  action,
-  icon,
-  className,
-}: StateBlockProps) {
-  const { icon: DefaultIcon, tint } = VARIANTS[variant];
-  const Icon = icon ?? DefaultIcon;
+/** Empty, not-found and error panel shared by every page that can fail or have no data. */
+export function StateBlock({ variant = "empty", title, description, action, className }: StateBlockProps) {
+  const { icon: Icon, tint } = VARIANTS[variant];
 
   return (
     <div

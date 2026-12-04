@@ -1,4 +1,5 @@
 import { cn } from "@/common/utils";
+import { PAGE_TITLE_CLASS } from "@/components/ui/styles";
 import type { ReactNode } from "react";
 import { IdChip } from "./id-chip";
 import { StatRow, type StatItem } from "./stat-row";
@@ -11,7 +12,6 @@ export interface EntityIdentifier {
 export interface EntityHeaderProps {
   /** Square game art or icon; rendered at 80px above the centred title on mobile and 64px beside it from sm up. */
   media?: ReactNode;
-  mediaClassName?: string;
   title: ReactNode;
   /** A small pill next to the title, such as the IP version. */
   badge?: ReactNode;
@@ -24,7 +24,6 @@ export interface EntityHeaderProps {
 
 export function EntityHeader({
   media,
-  mediaClassName,
   title,
   badge,
   description,
@@ -42,21 +41,14 @@ export function EntityHeader({
     >
       <div className="flex w-full min-w-0 flex-col items-center gap-3 sm:flex-row sm:gap-4">
         {media ? (
-          <div
-            className={cn(
-              "bg-stage border-border shadow-surface flex size-20 shrink-0 items-center justify-center overflow-hidden rounded-md border sm:size-16",
-              mediaClassName
-            )}
-          >
+          <div className="bg-stage border-border shadow-surface flex size-20 shrink-0 items-center justify-center overflow-hidden rounded-md border sm:size-16">
             {media}
           </div>
         ) : null}
 
         <div className="flex w-full min-w-0 flex-1 flex-col items-center gap-2 sm:items-start">
           <div className="flex max-w-full min-w-0 flex-wrap items-center justify-center gap-x-3 gap-y-1 sm:justify-start">
-            <h1 className="text-foreground max-w-full min-w-0 text-2xl leading-8 font-[650] tracking-[-0.02em] break-words sm:text-[28px] sm:leading-9">
-              {title}
-            </h1>
+            <h1 className={cn(PAGE_TITLE_CLASS, "max-w-full min-w-0 break-words")}>{title}</h1>
             {badge}
           </div>
 

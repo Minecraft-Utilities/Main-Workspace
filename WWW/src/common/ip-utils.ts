@@ -4,7 +4,7 @@ import { isIpOrDomain } from "./utils";
 const IP_HEADERS = ["cf-connecting-ip", "x-forwarded-for"];
 
 /** Loopback addresses say nothing useful about the visitor. */
-export function isLoopback(ip: string): boolean {
+function isLoopback(ip: string): boolean {
   const address = ip.toLowerCase();
   return address === "::1" || address.startsWith("127.") || address.startsWith("::ffff:127.");
 }
@@ -34,4 +34,17 @@ export function isIpAddress(value: string): boolean {
   }
   // At least two colons separate IPv6 from host:port input.
   return trimmed.split(":").length >= 3 && isIpOrDomain(trimmed);
+}
+
+/** Checks whether the query is a bare IPv6 address. */
+export function isIpv6Address(value: string): boolean {
+  return isIpAddress(value) && !IPV4_PATTERN.test(value.trim());
+}
+
+const FLAG_SMALL_WIDTH_SEGMENT = "/w20/";
+const FLAG_LARGE_WIDTH_SEGMENT = "/w160/";
+
+/** Swaps the API's 20px flag image for the 160px rendition of the same flag. */
+export function largeFlagUrl(flagUrl: string): string {
+  return flagUrl.replace(FLAG_SMALL_WIDTH_SEGMENT, FLAG_LARGE_WIDTH_SEGMENT);
 }

@@ -1,6 +1,7 @@
+import { buildTrail, HOME_TRAIL_ITEM, IP_TRAIL_ITEM, notFoundIfMissing } from "@/common/entity-page";
 import { errorMessage } from "@/common/error-message";
-import { isNotFoundError } from "@/common/mc-utils";
-import { absoluteUrl, breadcrumbJsonLd, buildMetadata } from "@/common/seo";
+import { ipPath } from "@/common/routes";
+import { absoluteUrl, buildMetadata } from "@/common/seo";
 import IpHeader from "@/components/ip/ip-header";
 import IpLocation from "@/components/ip/ip-location";
 import IpNetwork from "@/components/ip/ip-network";
@@ -10,53 +11,51 @@ import { PageShell } from "@/components/page-shell";
 import { Button } from "@/components/ui/button";
 import { SharePanel } from "@/components/ui/share-panel";
 import { StateBlock } from "@/components/ui/state-block";
-import type { ErrorResponse } from "mcutils-js-api";
 import { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
 import { getIp } from "./data";
-
-const isMissing = (error: ErrorResponse | undefined) => isNotFoundError(error) || error?.code === 400;
 
 export const revalidate = 300;
 
 export async function generateMetadata(props: PageProps<"/ip/[query]">): Promise<Metadata> {
-  const { query } = await props.params;
-  const { data, error } = await getIp(query);
-  if (!data && isMissing(error)) {
-    notFound();
+  const { query: routeQuery } = await props.params;
+  const { entity: lookup, error, query } = await getIp(routeQuery);
+
+  if (!lookup) {
+    notFoundIfMissing(error);
+    return buildMetadata({
+      title: `${query}: IP Lookup`,
+      description: `Look up the location and network of ${query}.`,
+      path: ipPath(query),
+      noindex: true,
+    });
   }
-  const ip = data?.ip ?? decodeURIComponent(query);
-  const place = [data?.location?.city, data?.location?.country].filter(Boolean).join(", ");
+
+  const place = [lookup.location?.city, lookup.location?.country].filter(Boolean).join(", ");
 
   return buildMetadata({
-    title: `${ip}: IP Lookup`,
-    description: data
-      ? `${ip}${place ? ` is located in ${place}` : ""}${data.asn ? ` and belongs to ${data.asn.asnOrg} (${data.asn.asn})` : ""}.`
-      : `Look up the location and network of ${ip}.`,
-    path: `/ip/${encodeURIComponent(ip)}`,
-    noindex: !data,
+    title: `${lookup.ip}: IP Lookup`,
+    description: `${lookup.ip}${place ? ` is located in ${place}` : ""}${lookup.asn ? ` and belongs to ${lookup.asn.asnOrg} (${lookup.asn.asn})` : ""}.`,
+    path: ipPath(lookup.ip),
   });
 }
 
 export default async function IpPage({ params }: PageProps<"/ip/[query]">) {
-  const { query } = await params;
-  const { data: lookup, error } = await getIp(query);
+  const { query: routeQuery } = await params;
+  const { entity: lookup, error, query } = await getIp(routeQuery);
 
   if (!lookup) {
-    if (isMissing(error)) {
-      notFound();
-    }
+    notFoundIfMissing(error);
+    const { breadcrumbs } = buildTrail([
+      HOME_TRAIL_ITEM,
+      IP_TRAIL_ITEM,
+      { label: query, path: ipPath(query) },
+    ]);
+
     return (
-      <PageShell
-        breadcrumbs={[
-          { label: "Home", href: "/" },
-          { label: "IP Lookup", href: "/ip" },
-          { label: decodeURIComponent(query) },
-        ]}
-      >
+      <PageShell breadcrumbs={breadcrumbs}>
         <div className="w-full max-w-xl self-center">
-          <IpSearch key={query} defaultValue={decodeURIComponent(query)} />
+          <IpSearch defaultValue={query} />
         </div>
         <StateBlock
           variant="error"
@@ -72,18 +71,17 @@ export default async function IpPage({ params }: PageProps<"/ip/[query]">) {
     );
   }
 
+  const trail = buildTrail([HOME_TRAIL_ITEM, IP_TRAIL_ITEM, { label: lookup.ip, path: ipPath(lookup.ip) }]);
+
   return (
     <>
-      <JsonLd
-        id="ip-jsonld"
-        data={breadcrumbJsonLd([
-          { name: "Home", path: "/" },
-          { name: "IP Lookup", path: "/ip" },
-          { name: lookup.ip, path: `/ip/${encodeURIComponent(lookup.ip)}` },
-        ])}
-      />
+      <JsonLd id="ip-jsonld" data={trail.jsonLd} />
 
-      <IpHeader lookup={lookup} search={<IpSearch key={lookup.ip} defaultValue={lookup.ip} />} />
+      <IpHeader
+        lookup={lookup}
+        breadcrumbs={trail.breadcrumbs}
+        search={<IpSearch defaultValue={lookup.ip} />}
+      />
 
       <div className="grid w-full min-w-0 gap-4 pb-10 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:items-start">
         <div className="flex min-w-0 flex-col gap-4">
@@ -98,7 +96,7 @@ export default async function IpPage({ params }: PageProps<"/ip/[query]">) {
         </div>
         <div className="flex min-w-0 flex-col gap-4">
           {lookup.asn ? <IpNetwork asn={lookup.asn} /> : null}
-          <SharePanel url={absoluteUrl(`/ip/${encodeURIComponent(lookup.ip)}`)} linkLabel="IP link" />
+          <SharePanel url={absoluteUrl(ipPath(lookup.ip))} linkLabel="IP link" />
         </div>
       </div>
     </>

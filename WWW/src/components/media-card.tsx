@@ -22,16 +22,16 @@ export function MediaCard({ href, imageUrl, alt, caption, count, className }: Me
   return (
     <Link
       href={href}
-      className="group focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring block w-full rounded-lg"
+      className="group focus-visible:outline-ring block w-full rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2"
     >
       <Card
         className={cn(
-          "overflow-hidden transition-[transform,border-color] duration-[120ms] ease-out group-hover:-translate-y-0.5 group-hover:border-border-strong group-focus-visible:border-border-strong",
+          "group-hover:border-border-strong group-focus-visible:border-border-strong overflow-hidden transition-[transform,border-color] duration-[120ms] ease-out group-hover:-translate-y-0.5",
           className
         )}
       >
         <CardContent className="flex min-h-0 flex-1 flex-col p-0">
-          <div className="bg-stage bg-[radial-gradient(circle_at_50%_42%,var(--stage-highlight),var(--stage)_72%)] relative flex aspect-[512/869] w-full items-center justify-center p-4">
+          <div className="bg-stage relative flex aspect-[512/869] w-full items-center justify-center bg-[radial-gradient(circle_at_50%_42%,var(--stage-highlight),var(--stage)_72%)] p-4">
             {imageFailed || !imageUrl ? (
               <div className="text-text-faint flex flex-col items-center gap-2">
                 <div aria-hidden className="bg-control h-16 w-10 rounded-sm" />
@@ -50,12 +50,8 @@ export function MediaCard({ href, imageUrl, alt, caption, count, className }: Me
             )}
           </div>
           <div className="flex flex-col gap-0.5 px-3 py-2.5">
-            {caption ? (
-              <p className="text-foreground truncate text-sm font-semibold">{caption}</p>
-            ) : null}
-            {count !== undefined ? (
-              <OwnerCount count={count} name="owners" ariaHidden className="tabular-nums" />
-            ) : null}
+            {caption ? <p className="text-foreground truncate text-sm font-semibold">{caption}</p> : null}
+            {count !== undefined ? <OwnerCount count={count} /> : null}
           </div>
         </CardContent>
       </Card>

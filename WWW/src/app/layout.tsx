@@ -1,14 +1,14 @@
-import { env } from "@/common/env";
-import { SITE_DESCRIPTION } from "@/common/site";
+import { getSiteUrl, LOGO_URL } from "@/common/seo";
+import { SITE_DESCRIPTION, SITE_TITLE } from "@/common/site";
 import { isProduction } from "@/common/utils";
 import { ViewportProvider } from "@/components/context/viewport-context";
 import Footer from "@/components/footer";
 import Navbar from "@/components/navbar/navbar";
+import { QueryProvider } from "@/components/provider/query-provider";
 import { Toaster } from "@/components/ui/toaster";
 import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import Script from "next/script";
-import { QueryProvider } from "../providers/query-provider";
 import "./styles/globals.css";
 
 const siteFont = localFont({
@@ -17,10 +17,11 @@ const siteFont = localFont({
 });
 
 export const viewport: Viewport = { themeColor: "#101115" };
+
 export const metadata: Metadata = {
-  metadataBase: new URL(env.NEXT_PUBLIC_BASE_URL),
+  metadataBase: new URL(getSiteUrl()),
   title: {
-    default: "MC Utils: Minecraft Player & Server Lookup",
+    default: SITE_TITLE,
     template: "%s | MC Utils",
   },
   description: SITE_DESCRIPTION,
@@ -37,41 +38,39 @@ export const metadata: Metadata = {
   openGraph: {
     type: "website",
     locale: "en_US",
-    title: "MC Utils: Minecraft Player & Server Lookup",
+    title: SITE_TITLE,
     siteName: "MC Utils",
     images: [
       {
-        url: `${env.NEXT_PUBLIC_BASE_URL}/media/logo/logo.png`,
+        url: LOGO_URL,
         width: 128,
         height: 128,
       },
     ],
   },
   icons: {
-    icon: `${env.NEXT_PUBLIC_BASE_URL}/media/logo/logo.png`,
+    icon: LOGO_URL,
   },
   twitter: { card: "summary_large_image" },
 };
 
-export interface RootLayoutProps {
+interface RootLayoutProps {
   readonly children: React.ReactNode;
 }
 
 export default function RootLayout({ children }: RootLayoutProps) {
   return (
     <html lang="en" className="h-full">
-      {/* Analytics */}
-      {isProduction() && (
-        <Script
-          src="https://analytics.fascinated.cc/script.js"
-          data-website-id="83459095-69ee-4511-be2f-784217ba6a88"
-          strategy="lazyOnload"
-        />
-      )}
-
-      <QueryProvider>
-        <ViewportProvider>
-          <body className={`${siteFont.className} flex min-h-full w-full flex-col antialiased`}>
+      <body className={`${siteFont.className} flex min-h-full w-full flex-col antialiased`}>
+        {isProduction() && (
+          <Script
+            src="https://analytics.fascinated.cc/script.js"
+            data-website-id="83459095-69ee-4511-be2f-784217ba6a88"
+            strategy="lazyOnload"
+          />
+        )}
+        <QueryProvider>
+          <ViewportProvider>
             <a
               href="#content"
               className="bg-background text-foreground ring-ring sr-only rounded-md px-4 py-2 text-sm font-medium shadow-md focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[100] focus:ring-2"
@@ -79,16 +78,20 @@ export default function RootLayout({ children }: RootLayoutProps) {
               Skip to content
             </a>
             <Navbar />
-            <main id="content" className="relative flex min-h-0 w-full flex-1 flex-col overflow-x-clip" tabIndex={-1}>
+            <main
+              id="content"
+              className="relative flex min-h-0 w-full flex-1 flex-col overflow-x-clip"
+              tabIndex={-1}
+            >
               <Toaster />
               <div className="z-1 mx-auto flex min-h-0 w-full max-w-[1200px] flex-1 flex-col px-4 md:px-6">
                 <div className="flex min-h-0 flex-1 flex-col pt-4">{children}</div>
                 <Footer />
               </div>
             </main>
-          </body>
-        </ViewportProvider>
-      </QueryProvider>
+          </ViewportProvider>
+        </QueryProvider>
+      </body>
     </html>
   );
 }

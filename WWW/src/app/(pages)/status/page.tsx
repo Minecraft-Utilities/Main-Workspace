@@ -1,10 +1,10 @@
 import { mcUtilsLiveApi } from "@/common/mc-utils";
 import { buildMetadata } from "@/common/seo";
-import { EmptyState } from "@/components/empty-state";
 import { ErrorCard } from "@/components/error-card";
 import { PageShell, PageTitle } from "@/components/page-shell";
 import { ServiceRow } from "@/components/status/service-row";
 import { StatusBanner } from "@/components/status/status-banner";
+import { StateBlock } from "@/components/ui/state-block";
 import type { Metadata } from "next";
 
 export const dynamic = "force-dynamic";
@@ -25,9 +25,9 @@ export default async function StatusPage() {
       <PageTitle className="max-w-[880px]">Mojang Status</PageTitle>
 
       {error ? (
-        <ErrorCard title="Couldn't load Mojang status" message={error.message} />
+        <ErrorCard title="Couldn't load Mojang status" error={error} />
       ) : !status || status.services.length === 0 ? (
-        <EmptyState
+        <StateBlock
           title="No services reported"
           description="Mojang service checks haven't reported yet. Try again in a moment."
         />
@@ -36,7 +36,7 @@ export default async function StatusPage() {
           <StatusBanner services={status.services} updatedAt={status.updatedAt} />
           <ul className="bg-card border-border shadow-surface divide-border w-full divide-y rounded-lg border">
             {status.services.map(service => (
-              <ServiceRow key={service.id} service={service} updatedAt={status.updatedAt} />
+              <ServiceRow key={service.id} service={service} />
             ))}
           </ul>
         </div>

@@ -1,12 +1,14 @@
+import { canonicalListingPath, parseListingSegments, type ListingDefinition } from "@/common/listing";
 import { mcUtilsApi } from "@/common/mc-utils";
 import { buildMetadata } from "@/common/seo";
-import { EmptyState } from "@/components/empty-state";
+import { ErrorCard } from "@/components/error-card";
 import { MediaCard } from "@/components/media-card";
 import { PageHeader, PageShell } from "@/components/page-shell";
-import { isSkinSort, SKIN_SORT_OPTIONS, TRENDING_SORTS } from "@/components/skins/skin-sort-options";
+import { SKIN_SORT_OPTIONS, TRENDING_SORTS } from "@/components/skins/skin-sort-options";
 import { MediaGrid } from "@/components/ui/media-grid";
 import Pagination from "@/components/ui/pagination";
 import { SortTabs, type SortTabItem } from "@/components/ui/sort-tabs";
+import { StateBlock } from "@/components/ui/state-block";
 import { imageUrl, type SkinSort } from "mcutils-js-api";
 import type { Metadata } from "next";
 import { notFound, permanentRedirect } from "next/navigation";
@@ -32,115 +34,70 @@ const SORT_SEO = {
   },
 } satisfies Record<SkinSort, { label: string; description: string }>;
 
-function parsePageSegment(segment: string): number | null {
-  if (!/^\d+$/.test(segment)) {
-    return null;
+const SKIN_LISTING = {
+  basePath: "/skins",
+  defaultSort: "TRENDING_7D",
+  sorts: Object.keys(SKIN_SORT_OPTIONS) as SkinSort[],
+  sortToSegment: sort => sort.toLowerCase(),
+} satisfies ListingDefinition<SkinSort>;
+
+/** Resolves the catch-all segments, ending in a 404 for non-listing URLs and a redirect for non-canonical ones. */
+function resolveSkinListing(query: string[] | undefined) {
+  const listing = parseListingSegments(SKIN_LISTING, query);
+  if (!listing) {
+    notFound();
   }
-
-  const page = Number(segment);
-  return Number.isSafeInteger(page) && page > 0 ? page : null;
-}
-
-/**
- * Resolves the optional catch-all segments into a sort and a page. Anything that is not a known
- * sort or a positive page number resolves to null so the caller can 404 instead of quietly
- * rendering page one for a URL that does not exist.
- */
-function parseListingQuery(query: string[] | undefined): { sort: SkinSort; page: number } | null {
-  const first = query?.[0];
-
-  if (first === undefined) {
-    return { sort: "TRENDING_7D", page: 1 };
+  if (listing.path !== listing.requestedPath) {
+    permanentRedirect(listing.path);
   }
-
-  if (query!.length > 2) {
-    return null;
-  }
-
-  const upperFirst = first.toUpperCase();
-
-  if (isSkinSort(upperFirst)) {
-    if (query!.length === 1) {
-      return { sort: upperFirst, page: 1 };
-    }
-
-    const page = parsePageSegment(query![1]);
-    return page === null ? null : { sort: upperFirst, page };
-  }
-
-  if (query!.length === 2) {
-    return null;
-  }
-
-  const page = parsePageSegment(first);
-  return page === null ? null : { sort: "TRENDING_7D", page };
-}
-
-/**
- * Builds the single canonical URL for a listing, because the default sort lives at /skins and page
- * one never carries a page segment.
- */
-function listingPath(sort: SkinSort, page: number): string {
-  const base = sort === "TRENDING_7D" ? "/skins" : `/skins/${sort.toLowerCase()}`;
-  return page > 1 ? `${base}/${page}` : base;
+  return listing;
 }
 
 const trendingOptions = TRENDING_SORTS.map(key => ({
   value: key,
   label: SKIN_SORT_OPTIONS[key].label,
-  href: listingPath(key, 1),
+  href: canonicalListingPath(SKIN_LISTING, key, 1),
 }));
 
 const sortItems: SortTabItem[] = [
-  { value: "TRENDING", label: "Trending", icon: SKIN_SORT_OPTIONS.TRENDING_7D.icon, options: trendingOptions },
+  {
+    value: "TRENDING",
+    label: "Trending",
+    icon: SKIN_SORT_OPTIONS.TRENDING_7D.icon,
+    options: trendingOptions,
+  },
   ...(["TOP", "LATEST"] as const).map(key => ({
     value: key,
     label: SKIN_SORT_OPTIONS[key].label,
     icon: SKIN_SORT_OPTIONS[key].icon,
-    href: listingPath(key, 1),
+    href: canonicalListingPath(SKIN_LISTING, key, 1),
   })),
 ];
 
 export async function generateMetadata(props: PageProps<"/skins/[[...query]]">): Promise<Metadata> {
   const { query } = await props.params;
-  const listing = parseListingQuery(query);
-
-  if (!listing) {
-    notFound();
-  }
-
-  const { sort, page } = listing;
+  const { sort, page, path } = resolveSkinListing(query);
   const seo = SORT_SEO[sort];
   const title = `${seo.label} Minecraft Skins${page > 1 ? ` - Page ${page}` : ""}`;
   const description = page > 1 ? `${seo.description} Page ${page}.` : seo.description;
 
-  return buildMetadata({ title, description, path: listingPath(sort, page) });
+  return buildMetadata({ title, description, path });
 }
 
 export default async function SkinsPage({ params }: PageProps<"/skins/[[...query]]">) {
   const { query } = await params;
-  const listing = parseListingQuery(query);
+  const { sort, page } = resolveSkinListing(query);
 
-  if (!listing) {
-    notFound();
-  }
-
-  const { sort, page } = listing;
-  const requestedPath = `/skins${query?.length ? `/${query.join("/")}` : ""}`;
-
-  if (requestedPath !== listingPath(sort, page)) {
-    permanentRedirect(listingPath(sort, page));
-  }
-
-  const { data: skins } = await mcUtilsApi.skin().list(page, sort);
-  const isEmpty = !skins || skins.items.length === 0;
+  const { data: skins, error } = await mcUtilsApi.skin().list(page, sort);
 
   return (
     <PageShell>
       <PageHeader>Minecraft Skins</PageHeader>
 
-      {isEmpty ? (
-        <EmptyState title="No skins found" description="Try again in a moment." />
+      {error ? (
+        <ErrorCard title="Couldn't load skins" error={error} />
+      ) : skins.items.length === 0 ? (
+        <StateBlock title="No skins found" description="Try again in a moment." />
       ) : (
         <div className="flex w-full flex-col gap-6">
           <SortTabs items={sortItems} value={sort} label="Sort skins" />
@@ -166,9 +123,8 @@ export default async function SkinsPage({ params }: PageProps<"/skins/[[...query
           <div className="flex justify-center">
             <Pagination
               page={page}
-              totalItems={skins.totalItems}
-              itemsPerPage={skins.itemsPerPage}
-              hrefForPage={targetPage => listingPath(sort, targetPage)}
+              totalPages={skins.totalPages}
+              hrefForPage={targetPage => canonicalListingPath(SKIN_LISTING, sort, targetPage)}
             />
           </div>
         </div>

@@ -57,9 +57,8 @@ export default function QuerySearchNavbar() {
           <QuerySearch
             autoFocus={mobileOpen}
             placeholder="Search..."
-            ariaLabel="Search a player, gamertag, or server"
             shortcutHint
-            className="h-10 w-full rounded-lg border-border bg-control md:h-9"
+            className="border-border bg-control h-10 w-full rounded-lg md:h-9"
           />
         </div>
         <Button

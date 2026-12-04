@@ -1,12 +1,12 @@
 "use client";
 import { imageUrl } from "mcutils-js-api";
 
+import { skinPath } from "@/common/routes";
 import { Panel } from "@/components/ui/panel";
 import type { FullPlayer } from "mcutils-js-api";
 import Image from "next/image";
 import Link from "next/link";
-import SimpleTooltip from "../../simple-tooltip";
-import TimeAgo from "../../time-ago";
+import FirstSeenTooltip, { sortByFirstSeenDescending } from "../first-seen-tooltip";
 
 /** Tiles shown before the rest is left to the dedicated skins page. */
 const VISIBLE_SKINS = 20;
@@ -16,9 +16,7 @@ export interface PlayerSkinsProps {
 }
 
 export default function PlayerSkins({ player }: PlayerSkinsProps) {
-  const skins = [...(player.skinHistory ?? [])].sort(
-    (a, b) => new Date(b.firstSeen).getTime() - new Date(a.firstSeen).getTime()
-  );
+  const skins = sortByFirstSeenDescending(player.skinHistory ?? []);
 
   if (skins.length === 0) {
     return (
@@ -35,22 +33,9 @@ export default function PlayerSkins({ player }: PlayerSkinsProps) {
           const skinLabel = skin.model === "SLIM" ? "Slim skin" : "Classic skin";
 
           return (
-            <SimpleTooltip
-              key={skin.textureId}
-              display={
-                <div className="flex flex-col gap-2">
-                  <p className="text-sm font-medium">{skinLabel}</p>
-                  <div className="flex items-center justify-between gap-4 text-xs">
-                    <span className="text-muted-foreground">First Seen</span>
-                    <span className="font-medium">
-                      <TimeAgo date={new Date(skin.firstSeen)} />
-                    </span>
-                  </div>
-                </div>
-              }
-            >
+            <FirstSeenTooltip key={skin.textureId} title={skinLabel} firstSeen={skin.firstSeen}>
               <Link
-                href={`/skin/${skin.id}`}
+                href={skinPath(skin.id)}
                 aria-label={`View ${skinLabel}`}
                 className="bg-stage border-border hover:border-border-strong focus-visible:ring-ring block aspect-square w-full max-w-14 overflow-hidden rounded-md border-2 transition-colors focus-visible:ring-2 focus-visible:outline-none"
               >
@@ -62,7 +47,7 @@ export default function PlayerSkins({ player }: PlayerSkinsProps) {
                   className="pixelated size-full object-cover"
                 />
               </Link>
-            </SimpleTooltip>
+            </FirstSeenTooltip>
           );
         })}
       </div>

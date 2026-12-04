@@ -1,50 +1,43 @@
-import { capeRenderUrl, isNotFoundError, mcUtilsApi } from "@/common/mc-utils";
-import { absoluteUrl, breadcrumbJsonLd, buildMetadata } from "@/common/seo";
-import { formatDate } from "@/common/time-utils";
-import { formatNumberWithCommas } from "@/common/utils";
-import CapeHeader from "@/components/cape/cape-header";
-import CapePreview from "@/components/cape/cape-preview";
-import EntityOwners from "@/components/entity/entity-owners";
-import EntityStats from "@/components/entity/entity-stats";
-import { JsonLd } from "@/components/json-ld";
-import { PageShell } from "@/components/page-shell";
-import TimeAgo from "@/components/time-ago";
-import { Button } from "@/components/ui/button";
-import { StateBlock } from "@/components/ui/state-block";
+import {
+  buildTrail,
+  CAPES_TRAIL_ITEM,
+  creativeWorkJsonLd,
+  HOME_TRAIL_ITEM,
+  isNumericId,
+  notFoundIfMissing,
+  unavailableMetadata,
+} from "@/common/entity-page";
+import { capeRenderUrl, UNKNOWN_CAPE_LABEL } from "@/common/mc-utils";
+import { capePath } from "@/common/routes";
+import { buildMetadata } from "@/common/seo";
+import CapeTexture from "@/components/cape/cape-texture";
+import EntityDetail from "@/components/entity/entity-detail";
+import EntityPreviewCard from "@/components/entity/entity-preview-card";
+import { EntityUnavailable } from "@/components/entity/entity-unavailable";
 import { imageUrl } from "mcutils-js-api";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
-import { cache } from "react";
+import { getCape } from "./data";
 
 export const revalidate = 300;
 
-const getCape = cache(async (query: string) => {
-  if (!/^\d+$/.test(query)) {
+export async function generateMetadata(props: PageProps<"/cape/[query]">): Promise<Metadata> {
+  const { query: routeQuery } = await props.params;
+  if (!isNumericId(routeQuery)) {
     notFound();
   }
-  const { data: cape, error } = await mcUtilsApi.cape().fetch(query);
-  return { cape, error };
-});
-
-export async function generateMetadata(props: PageProps<"/cape/[query]">): Promise<Metadata> {
-  const { query } = await props.params;
-  const { cape, error } = await getCape(query);
+  const { entity: cape, error, query } = await getCape(routeQuery);
 
   if (!cape) {
-    if (isNotFoundError(error)) {
-      notFound();
-    }
-    return buildMetadata({
+    notFoundIfMissing(error);
+    return unavailableMetadata({
       title: "Cape unavailable",
-      description: "This Minecraft cape is temporarily unavailable. Try again in a moment.",
-      path: `/cape/${query}`,
-      noindex: true,
+      problem: "This Minecraft cape is temporarily unavailable.",
+      path: capePath(query),
     });
   }
 
-  const capeName = cape.name ?? "Unknown Cape";
-  const title = cape.name ? `${cape.name}: Minecraft Cape` : capeName;
+  const title = cape.name ? `${cape.name}: Minecraft Cape` : UNKNOWN_CAPE_LABEL;
   const description = cape.name
     ? `View the ${cape.name} Minecraft cape on MC Utils: preview the design, see current wearers, and explore cape details.`
     : "View this Minecraft cape on MC Utils: preview the design, see current wearers, and explore cape details.";
@@ -53,7 +46,7 @@ export async function generateMetadata(props: PageProps<"/cape/[query]">): Promi
     ...buildMetadata({
       title,
       description,
-      path: `/cape/${cape.id}`,
+      path: capePath(cape.id),
       image: capeRenderUrl(cape.id),
     }),
     icons: {
@@ -63,103 +56,49 @@ export async function generateMetadata(props: PageProps<"/cape/[query]">): Promi
 }
 
 export default async function CapePage({ params }: PageProps<"/cape/[query]">) {
-  const { query } = await params;
-  const { cape, error } = await getCape(query);
+  const { query: routeQuery } = await params;
+  if (!isNumericId(routeQuery)) {
+    notFound();
+  }
+  const { entity: cape, error } = await getCape(routeQuery);
 
   if (!cape) {
-    if (isNotFoundError(error)) {
-      notFound();
-    }
-
+    notFoundIfMissing(error);
     return (
-      <PageShell>
-        <StateBlock
-          variant="error"
-          title="Cape unavailable"
-          description="This cape could not be loaded. Try again in a moment."
-          action={
-            <Button asChild variant="secondary">
-              <Link href="/capes">Browse capes</Link>
-            </Button>
-          }
-        />
-      </PageShell>
+      <EntityUnavailable
+        title="Cape unavailable"
+        description="This cape could not be loaded. Try again in a moment."
+        actionHref="/capes"
+        actionLabel="Browse capes"
+      />
     );
   }
 
-  const capeName = cape.name ?? "Unknown cape";
-  const jsonLd = [
-    {
-      "@context": "https://schema.org",
-      "@type": "CreativeWork",
-      name: capeName,
-      image: capeRenderUrl(cape.id),
-      url: absoluteUrl(`/cape/${cape.id}`),
-      description: `Minecraft cape${cape.name ? `: ${cape.name}` : ""}.`,
-    },
-    breadcrumbJsonLd([
-      { name: "Home", path: "/" },
-      { name: "Minecraft Capes", path: "/capes" },
-      { name: capeName, path: `/cape/${cape.id}` },
-    ]),
-  ];
-
-  const { data: owners } = await mcUtilsApi.cape().owners(cape.id, { page: 1, sort: "newest" });
-
-  const firstSeen = new Date(cape.firstSeen);
-  const capeStats = [
-    { label: "Owners", value: formatNumberWithCommas(cape.uniqueOwners ?? 0) },
-    { label: "Current owners", value: formatNumberWithCommas(cape.currentOwners ?? 0) },
-    {
-      label: "First recorded",
-      value: (
-        <time dateTime={cape.firstSeen} title={formatDate(firstSeen, "Do MMMM, YYYY")}>
-          <TimeAgo date={firstSeen} short />
-        </time>
-      ),
-    },
-    {
-      label: "First seen wearing",
-      value: cape.firstSeenUsing ? (
-        <Link
-          href={`/player/${encodeURIComponent(cape.firstSeenUsing)}`}
-          className="text-link hover:underline"
-        >
-          {cape.firstSeenUsing}
-        </Link>
-      ) : (
-        "Unknown"
-      ),
-    },
-  ];
+  const capeName = cape.name ?? UNKNOWN_CAPE_LABEL;
+  const trail = buildTrail([HOME_TRAIL_ITEM, CAPES_TRAIL_ITEM, { label: capeName, path: capePath(cape.id) }]);
 
   return (
-    <PageShell
-      breadcrumbs={[{ label: "Home", href: "/" }, { label: "Capes", href: "/capes" }, { label: capeName }]}
-    >
-      <JsonLd id="cape-jsonld" data={jsonLd} />
-
-      <div className="flex w-full min-w-0 flex-col gap-10">
-        <div className="flex w-full min-w-0 flex-col gap-4">
-          <CapeHeader cape={cape} />
-          <EntityStats stats={capeStats} />
-        </div>
-
-        <div className="flex w-full min-w-0 flex-col gap-4 lg:flex-row lg:items-start lg:gap-6">
-          <aside className="flex w-full flex-col gap-4 lg:sticky lg:top-20 lg:w-90 lg:shrink-0 lg:self-start">
-            <CapePreview cape={cape} />
-          </aside>
-
-          <div className="flex min-w-0 flex-1 flex-col gap-4">
-            <EntityOwners
-              kind="cape"
-              id={cape.id}
-              initialTotal={cape.currentOwners ?? 0}
-              initialData={owners ? { ...owners, page: 1 } : undefined}
-            />
-          </div>
-        </div>
-      </div>
-    </PageShell>
+    <EntityDetail
+      kind="cape"
+      entity={cape}
+      title={capeName}
+      partUrl={cape.parts.FRONT}
+      breadcrumbs={trail.breadcrumbs}
+      jsonLd={[
+        creativeWorkJsonLd({
+          path: capePath(cape.id),
+          name: capeName,
+          image: capeRenderUrl(cape.id),
+          description: `Minecraft cape${cape.name ? `: ${cape.name}` : ""}.`,
+        }),
+        trail.jsonLd,
+      ]}
+      aside={
+        <>
+          <EntityPreviewCard renderUrl={capeRenderUrl(cape.id)} alt={`${capeName} render`} />
+          <CapeTexture textureUrl={cape.textureUrl} filename={`${cape.textureId}.png`} capeName={capeName} />
+        </>
+      }
+    />
   );
 }

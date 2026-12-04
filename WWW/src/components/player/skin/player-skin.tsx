@@ -5,13 +5,13 @@ import { cn } from "@/common/utils";
 import { useSelectedCape } from "@/components/provider/selected-cape-provider";
 import { useSelectedSkin } from "@/components/provider/selected-skin-provider";
 import { Skin3DSettingsProvider } from "@/components/provider/skin-3d-settings-provider";
-import SimpleTooltip from "@/components/simple-tooltip";
 import Card, { CardContent, CardHeader } from "@/components/ui/card";
 import DownloadFileButton from "@/components/ui/download-file-button";
+import SimpleTooltip from "@/components/ui/simple-tooltip";
 import { DownloadIcon } from "lucide-react";
 import type { SkinPart } from "mcutils-js-api";
 import Image from "next/image";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import PlayerSkin3D from "./player-skin-3d";
 import Skin3DButtons from "./skin-3d-buttons";
 import type { SkinViewerSubject } from "./skin-viewer-subject";
@@ -47,9 +47,21 @@ export default function PlayerSkin({ player }: PlayerSkinProps) {
 
   const displayMode = hoveredMode ?? selectedMode;
   const displayPart = hoveredPart ?? selectedPart;
+  const displayPartUrl = skinPartUrl(displaySkin.parts[displayPart], displayCape?.id, 576);
+
+  useEffect(
+    () => () => {
+      if (hoverClearTimeout.current) {
+        clearTimeout(hoverClearTimeout.current);
+      }
+    },
+    []
+  );
 
   function handlePartHoverEnter(part: SkinPart) {
-    if (hoverClearTimeout.current) clearTimeout(hoverClearTimeout.current);
+    if (hoverClearTimeout.current) {
+      clearTimeout(hoverClearTimeout.current);
+    }
     setHoveredPart(part);
     setHoveredMode("2D");
   }
@@ -67,10 +79,13 @@ export default function PlayerSkin({ player }: PlayerSkinProps) {
       <CardContent className="relative flex flex-col items-center gap-4">
         <div className="relative flex h-72 w-full items-center justify-center overflow-hidden">
           {displayMode === "2D" && (
-            <SkinPreviewImage
-              key={skinPartUrl(displaySkin.parts[displayPart], displayCape?.id, 576)}
-              src={skinPartUrl(displaySkin.parts[displayPart], displayCape?.id, 576)}
+            <Image
+              key={displayPartUrl}
+              src={displayPartUrl}
               alt={`${player.username} skin - ${SKIN_PART_LABELS[displayPart]}`}
+              fill
+              unoptimized
+              className="pixelated object-contain"
             />
           )}
           {displayMode === "3D" && (
@@ -95,15 +110,15 @@ export default function PlayerSkin({ player }: PlayerSkinProps) {
           </div>
 
           {Object.keys(displaySkin.parts)
-            .sort(key => (key.includes("ISO") ? -1 : 1))
+            .sort((first, second) => Number(second.includes("ISO")) - Number(first.includes("ISO")))
             .map(key => {
               const part = key as SkinPart;
 
               return (
                 <div key={key} className="size-10 shrink-0">
-                  <SimpleTooltip display={SKIN_PART_LABELS[part] ?? key} className="size-full">
+                  <SimpleTooltip display={SKIN_PART_LABELS[part]} className="size-full">
                     <SkinSelectionButton
-                      label={`Show ${SKIN_PART_LABELS[part] ?? part}`}
+                      label={`Show ${SKIN_PART_LABELS[part]}`}
                       selected={selectedPart === part && selectedMode === "2D"}
                       onClick={() => {
                         setSelectedPart(part);
@@ -114,7 +129,7 @@ export default function PlayerSkin({ player }: PlayerSkinProps) {
                     >
                       <Image
                         src={skinPartUrl(displaySkin.parts[part], displayCape?.id, 128)}
-                        alt={`${player.username} skin - ${SKIN_PART_LABELS[part] ?? part}`}
+                        alt={`${player.username} skin - ${SKIN_PART_LABELS[part]}`}
                         width={56}
                         height={56}
                         unoptimized
@@ -127,7 +142,6 @@ export default function PlayerSkin({ player }: PlayerSkinProps) {
             })}
         </div>
 
-        {/* Download Buttons */}
         <div className="absolute top-2 right-2 flex gap-2">
           <DownloadFileButton
             href={displaySkin.textureUrl}
@@ -139,18 +153,6 @@ export default function PlayerSkin({ player }: PlayerSkinProps) {
         </div>
       </CardContent>
     </Card>
-  );
-}
-
-function SkinPreviewImage({ src, alt }: { src: string; alt: string }) {
-  return (
-    <Image
-      src={src}
-      alt={alt}
-      fill
-      unoptimized
-      className="pixelated object-contain"
-    />
   );
 }
 

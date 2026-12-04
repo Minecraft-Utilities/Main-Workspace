@@ -1,5 +1,6 @@
 import { cn } from "@/common/utils";
-import { Breadcrumbs, type BreadcrumbsItem } from "@/components/breadcrumbs";
+import type { BreadcrumbsItem } from "@/common/breadcrumbs";
+import { Breadcrumbs } from "@/components/breadcrumbs";
 import type { ReactNode } from "react";
 
 export interface EntityHeroField {

@@ -1,3 +1,4 @@
+import type { BreadcrumbsItem } from "@/common/breadcrumbs";
 import { cn } from "@/common/utils";
 import {
   Breadcrumb,
@@ -8,12 +9,6 @@ import {
   BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb";
 import { Fragment } from "react";
-
-export interface BreadcrumbsItem {
-  label: string;
-  /** Omitted on the last item, which represents the current page. */
-  href?: string;
-}
 
 export interface BreadcrumbsProps {
   items: BreadcrumbsItem[];

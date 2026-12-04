@@ -10,7 +10,3 @@ export const SKIN_SORT_OPTIONS = {
 } satisfies Record<SkinSort, { label: string; icon: ReactNode }>;
 
 export const TRENDING_SORTS = ["TRENDING_7D", "TRENDING_24H"] as const satisfies SkinSort[];
-
-export function isSkinSort(value: string | undefined): value is SkinSort {
-  return value !== undefined && Object.keys(SKIN_SORT_OPTIONS).includes(value);
-}

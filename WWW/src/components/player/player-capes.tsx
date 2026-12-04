@@ -1,23 +1,21 @@
 "use client";
 import { imageUrl } from "mcutils-js-api";
 
+import { UNKNOWN_CAPE_LABEL } from "@/common/mc-utils";
 import { Panel } from "@/components/ui/panel";
 import type { FullPlayer } from "mcutils-js-api";
 import Image from "next/image";
 import Link from "next/link";
-import SimpleTooltip from "../simple-tooltip";
-import TimeAgo from "../time-ago";
+import FirstSeenTooltip, { sortByFirstSeenDescending } from "./first-seen-tooltip";
 
 export interface PlayerCapesProps {
   player: FullPlayer;
 }
 
-export const CAPE_ASPECT_RATIO = 480 / 768;
+const CAPE_ASPECT_RATIO = 480 / 768;
 
 export default function PlayerCapes({ player }: PlayerCapesProps) {
-  const capes = [...(player.capeHistory ?? [])].sort(
-    (a, b) => new Date(b.firstSeen).getTime() - new Date(a.firstSeen).getTime()
-  );
+  const capes = sortByFirstSeenDescending(player.capeHistory ?? []);
 
   if (capes.length === 0) {
     return (
@@ -31,23 +29,10 @@ export default function PlayerCapes({ player }: PlayerCapesProps) {
     <Panel title="Minecraft capes" count={capes.length}>
       <div className="grid grid-cols-6 gap-2">
         {capes.map(cape => {
-          const capeLabel = cape.name ? `${cape.name} Cape` : "Unknown Cape";
+          const capeLabel = cape.name ? `${cape.name} Cape` : UNKNOWN_CAPE_LABEL;
 
           return (
-            <SimpleTooltip
-              key={cape.textureId}
-              display={
-                <div className="flex flex-col gap-2">
-                  <p className="text-sm font-medium">{capeLabel}</p>
-                  <div className="flex items-center justify-between gap-4 text-xs">
-                    <span className="text-muted-foreground">First Seen</span>
-                    <span className="font-medium">
-                      <TimeAgo date={new Date(cape.firstSeen)} />
-                    </span>
-                  </div>
-                </div>
-              }
-            >
+            <FirstSeenTooltip key={cape.textureId} title={capeLabel} firstSeen={cape.firstSeen}>
               <Link
                 href={`/cape/${cape.id}`}
                 aria-label={`View ${capeLabel}`}
@@ -58,10 +43,11 @@ export default function PlayerCapes({ player }: PlayerCapesProps) {
                   alt={`${player.username}'s ${capeLabel}`}
                   width={64 * CAPE_ASPECT_RATIO}
                   height={64}
-                  className="pixelated aspect-[480/768] h-auto w-full object-cover"
+                  className="pixelated h-auto w-full object-cover"
+                  style={{ aspectRatio: CAPE_ASPECT_RATIO }}
                 />
               </Link>
-            </SimpleTooltip>
+            </FirstSeenTooltip>
           );
         })}
       </div>

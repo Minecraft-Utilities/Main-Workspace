@@ -1,7 +1,7 @@
-import { isNotFoundError, mcUtilsCachedApi } from "@/common/mc-utils";
+import { isMissingEntity } from "@/common/mc-utils";
+import { playerPath } from "@/common/routes";
 import { buildMetadata } from "@/common/seo";
 import { formatDate } from "@/common/time-utils";
-import { EmptyState } from "@/components/empty-state";
 import { MediaCard } from "@/components/media-card";
 import { PageHeader, PageShell } from "@/components/page-shell";
 import { MediaGrid } from "@/components/ui/media-grid";
@@ -10,7 +10,7 @@ import { StateBlock } from "@/components/ui/state-block";
 import { imageUrl } from "mcutils-js-api";
 import type { Metadata } from "next";
 import { permanentRedirect } from "next/navigation";
-import { cache } from "react";
+import { getPlayer } from "../data";
 
 export const revalidate = 300;
 
@@ -19,22 +19,24 @@ const ORDERS = [
   { value: "oldest", label: "Oldest" },
 ] as const;
 
-const getPlayer = cache(async (query: string) => {
-  const { data: player, error } = await mcUtilsCachedApi.player().fetch(query, "FULL");
-  return { player, error };
-});
+/** Anything other than `oldest` is the default order, and a canonical URL spells the default as no param. */
+function resolveOrder(rawOrder: string | string[] | undefined) {
+  const order = rawOrder === "oldest" ? "oldest" : "latest";
+  const isCanonical = rawOrder === undefined || rawOrder === "oldest";
+  return { order, isCanonical };
+}
 
 export async function generateMetadata(props: PageProps<"/player/[query]/skins">): Promise<Metadata> {
-  const { query } = await props.params;
-  const { order: rawOrder } = await props.searchParams;
-  const isOldest = rawOrder === "oldest";
-  const { player } = await getPlayer(query);
+  const { query: routeQuery } = await props.params;
+  const { order } = resolveOrder((await props.searchParams).order);
+  const isOldest = order === "oldest";
+  const { entity: player, query } = await getPlayer(routeQuery);
 
   if (!player) {
     return buildMetadata({
       title: "Player Not Found",
       description: "No Minecraft player matches this username or UUID.",
-      path: `/player/${query}/skins`,
+      path: `${playerPath(query)}/skins`,
       noindex: true,
     });
   }
@@ -42,21 +44,17 @@ export async function generateMetadata(props: PageProps<"/player/[query]/skins">
   return buildMetadata({
     title: `${player.username}: Skin History${isOldest ? " (Oldest First)" : ""}`,
     description: `Every Minecraft skin ${player.username} has worn, ${isOldest ? "oldest first" : "newest first"}.`,
-    path: `/player/${player.uniqueId}/skins${isOldest ? "?order=oldest" : ""}`,
+    path: `${playerPath(player.uniqueId)}/skins${isOldest ? "?order=oldest" : ""}`,
   });
 }
 
-export default async function PlayerSkinsPage({
-  params,
-  searchParams,
-}: PageProps<"/player/[query]/skins">) {
-  const { query } = await params;
-  const { order: rawOrder } = await searchParams;
-  const order = rawOrder === "oldest" ? "oldest" : "latest";
-  const { player, error } = await getPlayer(query);
+export default async function PlayerSkinsPage({ params, searchParams }: PageProps<"/player/[query]/skins">) {
+  const { query: routeQuery } = await params;
+  const { order, isCanonical } = resolveOrder((await searchParams).order);
+  const { entity: player, error } = await getPlayer(routeQuery);
 
   if (!player) {
-    const unknown = isNotFoundError(error) || error?.code === 400;
+    const unknown = isMissingEntity(error);
 
     return (
       <PageShell>
@@ -71,29 +69,30 @@ export default async function PlayerSkinsPage({
     );
   }
 
+  const basePath = `${playerPath(player.uniqueId)}/skins`;
+
+  if (!isCanonical) {
+    permanentRedirect(basePath);
+  }
+
   const direction = order === "latest" ? -1 : 1;
   const skins = [...(player.skinHistory ?? [])].sort(
     (a, b) => direction * (new Date(a.firstSeen).getTime() - new Date(b.firstSeen).getTime())
   );
-  const basePath = `/player/${player.uniqueId}/skins`;
-
-  if (rawOrder !== undefined && rawOrder !== "oldest") {
-    permanentRedirect(basePath);
-  }
 
   return (
     <PageShell
       breadcrumbs={[
         { label: "Home", href: "/" },
         { label: "Players", href: "/players" },
-        { label: player.username, href: `/player/${player.uniqueId}` },
+        { label: player.username, href: playerPath(player.uniqueId) },
         { label: "Skins" },
       ]}
     >
       <PageHeader>{player.username}&apos;s Skins</PageHeader>
 
       {skins.length === 0 ? (
-        <EmptyState title="No skin history" description="No skins have been recorded for this player yet." />
+        <StateBlock title="No skin history" description="No skins have been recorded for this player yet." />
       ) : (
         <div className="flex w-full flex-col gap-6">
           <SortTabs

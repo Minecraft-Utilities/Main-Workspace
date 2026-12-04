@@ -1,14 +1,9 @@
-import { CopyButton } from "@/components/copy-button";
+import { isSrvRecord, type ServerEntry } from "@/common/server";
+import TimeAgo from "@/components/time-ago";
+import { CopyButton } from "@/components/ui/copy-button";
 import { Panel } from "@/components/ui/panel";
-import type { BedrockServer, JavaServer, Platform } from "mcutils-js-api";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import TimeAgo from "../time-ago";
-
-export interface ServerConnectionProps {
-  server: JavaServer | BedrockServer;
-  edition: Platform;
-}
 
 interface ConnectionField {
   label: string;
@@ -27,7 +22,7 @@ function ConnectionFieldItem({ field }: { field: ConnectionField }) {
         {field.copyValue ? (
           <CopyButton
             value={field.copyValue}
-            label={`Copy ${field.label}`}
+            label={field.label}
             variant="icon"
             className="-my-2 size-8 shrink-0"
           />
@@ -38,9 +33,8 @@ function ConnectionFieldItem({ field }: { field: ConnectionField }) {
 }
 
 /** Connection details for the server, with the resolved IP linked to the IP lookup page. */
-export function ServerConnection({ server, edition }: ServerConnectionProps) {
-  const javaServer = server as JavaServer;
-  const bedrockServer = server as BedrockServer;
+export function ServerConnection({ entry }: { entry: ServerEntry }) {
+  const { server } = entry;
 
   const fields: ConnectionField[] = [
     { label: "Hostname", value: server.hostname, copyValue: server.hostname },
@@ -60,17 +54,17 @@ export function ServerConnection({ server, edition }: ServerConnectionProps) {
     {
       label: "Version",
       value:
-        edition === "JAVA"
-          ? `${javaServer.version.protocolName ?? javaServer.version.name} (${javaServer.version.protocol})`
-          : bedrockServer.version.name,
+        entry.edition === "JAVA"
+          ? `${entry.server.version.protocolName ?? entry.server.version.name} (${entry.server.version.protocol})`
+          : entry.server.version.name,
     },
-    ...(edition === "JAVA" && javaServer.modded
-      ? [{ label: "Mods", value: `${javaServer.forgeData?.mods?.length ?? 0} mods` }]
+    ...(entry.edition === "JAVA" && entry.server.modded
+      ? [{ label: "Mods", value: `${entry.server.forgeData?.mods?.length ?? 0} mods` }]
       : []),
-    ...(edition === "BEDROCK" && bedrockServer.gamemode?.name
-      ? [{ label: "Gamemode", value: bedrockServer.gamemode.name }]
+    ...(entry.edition === "BEDROCK" && entry.server.gamemode?.name
+      ? [{ label: "Gamemode", value: entry.server.gamemode.name }]
       : []),
-    { label: "SRV record", value: server.records?.some(record => record.type === "SRV") ? "Yes" : "No" },
+    { label: "SRV record", value: server.records.some(isSrvRecord) ? "Yes" : "No" },
     ...(server.location?.country ? [{ label: "Location", value: server.location.country }] : []),
     { label: "Cached", value: server.cached ? <TimeAgo date={new Date(server.cachedTime)} /> : "No" },
   ];

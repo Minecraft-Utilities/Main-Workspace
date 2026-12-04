@@ -1,6 +1,6 @@
 "use client";
 
-import { CopyButton } from "@/components/copy-button";
+import { CopyButton } from "@/components/ui/copy-button";
 import { Panel } from "@/components/ui/panel";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { BedrockServer, JavaServer } from "mcutils-js-api";
@@ -27,14 +27,21 @@ export default function ServerMotd({ server }: ServerMotdProps) {
     options.push({ value: "text", label: "Plain text" });
   }
 
-  const [variant, setVariant] = useState<MotdVariant>(options[0]?.value ?? "text");
+  const defaultVariant = options[0]?.value ?? "text";
+  const [variant, setVariant] = useState<MotdVariant>(defaultVariant);
+  const [syncedHostname, setSyncedHostname] = useState(server.hostname);
+
+  if (server.hostname !== syncedHostname) {
+    setSyncedHostname(server.hostname);
+    setVariant(defaultVariant);
+  }
 
   if (!motd || options.length === 0) {
     return null;
   }
 
   const activeVariant = options.some(option => option.value === variant) ? variant : options[0].value;
-  const lines = activeVariant === "minimessage" ? (motd.raw ?? []).join("\n") : (motd.clean ?? []).join("\n");
+  const lines = activeVariant === "minimessage" ? motd.raw.join("\n") : (motd.clean ?? []).join("\n");
 
   return (
     <Panel
@@ -77,7 +84,7 @@ export default function ServerMotd({ server }: ServerMotdProps) {
           <CopyButton
             variant="icon"
             value={lines}
-            label="Copy MOTD"
+            label="MOTD"
             className="text-muted-foreground absolute top-2 right-2"
           />
         </div>

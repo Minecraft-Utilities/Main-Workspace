@@ -4,18 +4,16 @@ import * as React from "react";
 
 import { cn } from "@/common/utils";
 
-export const buttonVariants = cva(
+const buttonVariants = cva(
   "inline-flex shrink-0 items-center justify-center gap-2 rounded-sm text-sm font-medium whitespace-nowrap transition-[color,background-color,border-color,box-shadow] duration-[120ms] ease-out outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-danger aria-invalid:outline-danger [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
         default: "bg-primary text-primary-foreground hover:bg-primary-hover",
-        destructive: "bg-danger text-white hover:bg-danger/90 focus-visible:outline-danger",
         outline: "border-border-strong text-foreground hover:bg-control-hover border",
         secondary:
           "border-border bg-control text-foreground hover:bg-control-hover active:bg-control-active border",
         ghost: "text-muted-foreground hover:bg-control-hover hover:text-foreground",
-        link: "text-link underline-offset-4 hover:underline",
       },
       size: {
         default: "h-10 px-4 py-2 has-[>svg]:px-3",
@@ -35,7 +33,7 @@ export const buttonVariants = cva(
   }
 );
 
-export interface ButtonProps extends React.ComponentProps<"button">, VariantProps<typeof buttonVariants> {
+interface ButtonProps extends React.ComponentProps<"button">, VariantProps<typeof buttonVariants> {
   asChild?: boolean;
 }
 

@@ -1,5 +1,6 @@
+import { skinHeadUrl } from "@/common/mc-utils";
+import { playerPath } from "@/common/routes";
 import { cn } from "@/common/utils";
-import { mcUtilsApi } from "@/common/mc-utils";
 import SimpleLink from "@/components/simple-link";
 import Card from "@/components/ui/card";
 import type { PlayerListEntry, PlayerListSort } from "mcutils-js-api";
@@ -42,7 +43,7 @@ export function PlayerList({
       <ol className="divide-border/60 divide-y">
         {entries.map(entry => {
           const podiumStyle = PODIUM_RANK_STYLES[entry.rank];
-          const profileHref = `/player/${entry.player.uniqueId}`;
+          const profileHref = playerPath(entry.player.uniqueId);
 
           return (
             <li
@@ -62,7 +63,7 @@ export function PlayerList({
 
               <SimpleLink href={profileHref} className="flex min-w-0 flex-1 items-center gap-3">
                 <Image
-                  src={mcUtilsApi.player().skinUrl(entry.player.uniqueId, "FACE", { size: 80 })}
+                  src={skinHeadUrl(entry.player.uniqueId, 80)}
                   alt=""
                   width={40}
                   height={40}

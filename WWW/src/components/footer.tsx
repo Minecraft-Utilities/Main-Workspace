@@ -1,31 +1,9 @@
 "use client";
 
+import { RESOURCE_LINKS, TOOL_LINKS } from "@/components/tool-links";
 import SimpleLink from "@/components/simple-link";
 import { ExternalLink } from "lucide-react";
 import Image from "next/image";
-
-type FooterLink = {
-  name: string;
-  href: string;
-};
-
-export const TOOL_LINKS: FooterLink[] = [
-  { name: "Skins", href: "/skins" },
-  { name: "Capes", href: "/capes" },
-  { name: "Names", href: "/names" },
-  { name: "Players", href: "/players" },
-  { name: "IP lookup", href: "/ip" },
-  { name: "Status", href: "/status" },
-];
-
-export const RESOURCE_LINKS: FooterLink[] = [
-  { name: "Source Code", href: "https://github.com/Minecraft-Utilities" },
-  {
-    name: "Documentation",
-    href: "https://mc.fascinated.cc/api/swagger-ui/index.html",
-  },
-  { name: "Server Registry", href: "https://github.com/Minecraft-Utilities/ServerRegistry" },
-];
 
 export default function Footer() {
   return (
@@ -54,7 +32,7 @@ export default function Footer() {
   );
 }
 
-function FooterColumn({ title, links }: { title: string; links: FooterLink[] }) {
+function FooterColumn({ title, links }: { title: string; links: { name: string; href: string }[] }) {
   return (
     <div className="flex flex-col gap-1">
       <h2 className="text-foreground pb-1 text-sm font-semibold">{title}</h2>

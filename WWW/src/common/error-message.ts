@@ -4,7 +4,6 @@ const GENERIC_MESSAGE = "Something went wrong on our side. Try again in a moment
 
 const NOT_FOUND_MESSAGE = "We couldn't find that. Check the spelling or try a different search.";
 const BAD_REQUEST_MESSAGE = "That request didn't look right. Check the details and try again.";
-const SERVER_ERROR_MESSAGE = "Something went wrong on our side. Try again in a moment.";
 const UNAVAILABLE_MESSAGE = "The lookup service isn't answering right now. Try again in a minute.";
 const VALIDATION_MESSAGE = "Some of those details weren't valid. Check them and try again.";
 const UUID_MESSAGE = "That doesn't look like a valid UUID. Check it and try again.";
@@ -27,7 +26,7 @@ const STATUS_MESSAGES: Readonly<Record<number, string>> = {
   422: VALIDATION_MESSAGE,
   429: "Too many requests. Wait a moment and try again.",
   451: "That isn't available from here.",
-  500: SERVER_ERROR_MESSAGE,
+  500: GENERIC_MESSAGE,
   501: "That isn't available yet. Try again later.",
   502: UNAVAILABLE_MESSAGE,
   503: UNAVAILABLE_MESSAGE,
@@ -43,7 +42,7 @@ const RAW_MESSAGE_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
   [/bad request|^(invalid|bad)\b/i, BAD_REQUEST_MESSAGE],
   [
     /internal server error|exception|nullpointer|illegalargument|illegalstate|stack trace|unexpected error/i,
-    SERVER_ERROR_MESSAGE,
+    GENERIC_MESSAGE,
   ],
   [/failed to (fetch|load|connect)/i, UNAVAILABLE_MESSAGE],
 ];
@@ -52,7 +51,7 @@ const RAW_MESSAGE_LEAD = /^(invalid|bad|failed|error|cannot|unable|unknown|missi
 const INTERNAL_MARKER = /\b(exception|nullpointer|illegalargument|illegalstate|stack trace)\b/i;
 
 function statusMessage(status: number): string {
-  return STATUS_MESSAGES[status] ?? (status >= 500 ? SERVER_ERROR_MESSAGE : GENERIC_MESSAGE);
+  return STATUS_MESSAGES[status] ?? GENERIC_MESSAGE;
 }
 
 function statusFromText(value: string): number | undefined {

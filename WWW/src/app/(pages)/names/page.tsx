@@ -1,9 +1,9 @@
 import { mcUtilsLiveApi } from "@/common/mc-utils";
 import { buildMetadata } from "@/common/seo";
-import { EmptyState } from "@/components/empty-state";
 import { ErrorCard } from "@/components/error-card";
 import NameChanges from "@/components/names/name-changes";
 import { PageShell, PageTitle } from "@/components/page-shell";
+import { StateBlock } from "@/components/ui/state-block";
 import type { Metadata } from "next";
 
 export const dynamic = "force-dynamic";
@@ -24,11 +24,11 @@ export default async function NamesPage() {
       <PageTitle>Recent Name Changes</PageTitle>
 
       {error ? (
-        <ErrorCard title="Couldn't load name changes" message={error.message} />
+        <ErrorCard title="Couldn't load name changes" error={error} />
       ) : nameChanges && nameChanges.length > 0 ? (
         <NameChanges nameChanges={nameChanges} />
       ) : (
-        <EmptyState
+        <StateBlock
           title="No name changes yet"
           description="Minecraft username changes will appear here as players are tracked."
         />

@@ -20,13 +20,11 @@ import {
   type Render,
 } from "skin3d";
 
-/** UI-facing animation descriptor for skin3d */
 export type Skin3DAnimation = {
   name: string;
   animation: PlayerAnimation;
 };
 
-/** Built-in animation instances for skin3d (stable references) */
 export const skin3DAnimations = {
   idle: { name: "idle", animation: new IdleAnimation() },
   walking: { name: "walking", animation: new WalkingAnimation() },
@@ -36,19 +34,12 @@ export const skin3DAnimations = {
 } as const;
 
 type Skin3DSettingsContextType = {
-  /** The currently selected animation. */
   animation: Skin3DAnimation;
-  /** Whether to show the elytra layer. */
   showElytra: boolean;
-  /** Whether to show outer skin layers. */
   showLayers: boolean;
-  /** Update the skin viewer reference for controls. */
   updateSkinViewerRef: (skinViewer: Render | null) => void;
-  /** Play an animation. */
   playAnimation: (animation: Skin3DAnimation) => void;
-  /** Toggle showing the elytra layer. */
   toggleShowElytra: () => void;
-  /** Toggle showing outer skin layers. */
   toggleShowLayers: () => void;
 };
 
@@ -70,14 +61,12 @@ export function Skin3DSettingsProvider({
     setSelectedAnimation(animation);
   }
 
-  // Sync selected animation to the viewer
   useEffect(() => {
     if (skinViewerRef.current) {
       skinViewerRef.current.animation = selectedAnimation.animation;
     }
   }, [selectedAnimation]);
 
-  // Sync outer layer visibility with the viewer
   useEffect(() => {
     if (skinViewerRef.current) {
       skinViewerRef.current.playerObject.skin.setOuterLayerVisible(showLayers);

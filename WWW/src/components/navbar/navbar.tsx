@@ -1,34 +1,15 @@
 "use client";
 
+import { RESOURCE_LINKS, TOOL_LINKS } from "@/components/tool-links";
 import { cn } from "@/common/utils";
-import type { LucideIcon } from "lucide-react";
-import {
-  ActivityIcon,
-  AtSignIcon,
-  ExternalLink,
-  GlobeIcon,
-  MenuIcon,
-  ScanFaceIcon,
-  ShirtIcon,
-  TrophyIcon,
-} from "lucide-react";
+import { ExternalLink, MenuIcon } from "lucide-react";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { type ReactNode, useState } from "react";
-import { RESOURCE_LINKS, TOOL_LINKS } from "../footer";
 import SimpleLink from "../simple-link";
 import { Button } from "../ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "../ui/dialog";
 import QuerySearchNavbar from "./query-search-navbar";
-
-const TOOL_ICONS: Record<string, LucideIcon> = {
-  "/skins": ScanFaceIcon,
-  "/capes": ShirtIcon,
-  "/names": AtSignIcon,
-  "/players": TrophyIcon,
-  "/ip": GlobeIcon,
-  "/status": ActivityIcon,
-};
 
 function isActivePath(pathname: string, href: string) {
   return pathname === href || pathname.startsWith(`${href}/`);
@@ -71,20 +52,17 @@ export default function Navbar() {
 
               <nav className="flex flex-1 flex-col gap-6 overflow-y-auto p-4" aria-label="Mobile">
                 <MenuSection title="Tools">
-                  {TOOL_LINKS.map(link => {
-                    const Icon = TOOL_ICONS[link.href];
-                    return (
-                      <MenuLink
-                        key={link.href}
-                        href={link.href}
-                        active={isActivePath(path, link.href)}
-                        onNavigate={() => setMenuOpen(false)}
-                      >
-                        {Icon && <Icon className="size-4 shrink-0" aria-hidden />}
-                        {link.name}
-                      </MenuLink>
-                    );
-                  })}
+                  {TOOL_LINKS.map(link => (
+                    <MenuLink
+                      key={link.href}
+                      href={link.href}
+                      active={isActivePath(path, link.href)}
+                      onNavigate={() => setMenuOpen(false)}
+                    >
+                      <link.icon className="size-4 shrink-0" aria-hidden />
+                      {link.name}
+                    </MenuLink>
+                  ))}
                 </MenuSection>
 
                 <MenuSection title="Resources">

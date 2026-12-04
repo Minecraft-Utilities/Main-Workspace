@@ -1,5 +1,5 @@
 import { cn } from "@/common/utils";
-import type { CSSProperties, ReactNode } from "react";
+import type { CSSProperties, PointerEvent, ReactNode } from "react";
 
 /**
  * Floating label above the hovered cell of a strip of `count` equal-width cells. Near the edges
@@ -9,12 +9,10 @@ export function HoverReadout({
   index,
   count,
   children,
-  className,
 }: {
   index: number;
   count: number;
   children: ReactNode;
-  className?: string;
 }) {
   const center = (index + 0.5) / count;
   let style: CSSProperties;
@@ -35,8 +33,7 @@ export function HoverReadout({
       style={style}
       className={cn(
         "bg-popover border-border-strong text-popover-foreground pointer-events-none absolute bottom-full z-30 mb-2 flex flex-col gap-0.5 rounded-md border px-2.5 py-1.5 text-left text-xs leading-4 font-normal whitespace-nowrap shadow-lg",
-        alignClass,
-        className
+        alignClass
       )}
     >
       {children}
@@ -44,10 +41,6 @@ export function HoverReadout({
   );
 }
 
-/**
- * Thin footer under a strip: left and right labels with an optional centered one, joined by
- * hairlines in the classic status page style.
- */
 export function StripFooter({
   start,
   middle,
@@ -70,4 +63,13 @@ export function StripFooter({
       <span className="shrink-0">{end}</span>
     </span>
   );
+}
+
+/**
+ * Maps a pointer position over a strip of `count` equal-width cells to the cell under it.
+ */
+export function cellIndexFromPointer(event: PointerEvent<HTMLElement>, count: number): number {
+  const rect = event.currentTarget.getBoundingClientRect();
+  const ratio = rect.width === 0 ? 0 : (event.clientX - rect.left) / rect.width;
+  return Math.min(count - 1, Math.max(0, Math.floor(ratio * count)));
 }

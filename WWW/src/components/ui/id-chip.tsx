@@ -1,9 +1,8 @@
 "use client";
 
 import { cn } from "@/common/utils";
+import { copyLabelText, useCopyToClipboard } from "@/components/ui/use-copy-to-clipboard";
 import { CheckIcon, CopyIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
-import { toast } from "sonner";
 
 export interface IdChipProps {
   /** What the value is, used in the accessible name and the toast ("Copy UUID"). */
@@ -19,41 +18,17 @@ function shortenValue(value: string) {
   if (value.length <= 15) {
     return value;
   }
-  return `${value.slice(0, 8)}…${value.slice(-6)}`;
+  return value.slice(0, 8) + "…" + value.slice(-6);
 }
 
 export function IdChip({ label, value, className, shortenOnMobile = false }: IdChipProps) {
-  const [copied, setCopied] = useState(false);
-  const resetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (resetTimer.current) {
-        clearTimeout(resetTimer.current);
-      }
-    };
-  }, []);
-
-  async function handleCopy() {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(true);
-      if (resetTimer.current) {
-        clearTimeout(resetTimer.current);
-      }
-      resetTimer.current = setTimeout(() => setCopied(false), 1200);
-      toast.success(`Copied ${label}`);
-    } catch {
-      setCopied(false);
-      toast.error("Failed to copy");
-    }
-  }
+  const { copied, copy } = useCopyToClipboard();
 
   return (
     <button
       type="button"
-      onClick={handleCopy}
-      aria-label={`Copy ${label}`}
+      onClick={() => void copy(value, label)}
+      aria-label={copyLabelText(label)}
       className={cn(
         "bg-control border-border text-foreground hover:bg-control-hover focus-visible:outline-ring inline-flex h-7 max-w-full items-center gap-1.5 rounded-sm border px-2 font-mono text-xs transition-colors duration-[120ms] ease-out focus-visible:outline-2 focus-visible:outline-offset-2",
         className

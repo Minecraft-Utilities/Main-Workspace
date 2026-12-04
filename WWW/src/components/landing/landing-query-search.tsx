@@ -1,8 +1,9 @@
 "use client";
 
-import { env } from "@/common/env";
+import { skinHeadUrl } from "@/common/mc-utils";
+import { useClientValue } from "@/common/use-client-value";
 import Image from "next/image";
-import { useRef, useSyncExternalStore } from "react";
+import { useRef } from "react";
 import QuerySearch, { type QuerySearchHandle } from "../lookup/query-search";
 
 interface Example {
@@ -38,14 +39,10 @@ function getClientExamples(): Example[] {
   return clientExamples;
 }
 
-function subscribeToNothing(): () => void {
-  return () => {};
-}
-
 export default function LandingQuerySearch() {
   const searchRef = useRef<QuerySearchHandle>(null);
   // The server snapshot is used during hydration so markup matches, then React swaps in the random pick.
-  const visibleExamples = useSyncExternalStore(subscribeToNothing, getClientExamples, () => serverExamples);
+  const visibleExamples = useClientValue(getClientExamples, serverExamples);
 
   return (
     <div className="flex w-full max-w-xl flex-col items-center gap-3">
@@ -62,11 +59,11 @@ export default function LandingQuerySearch() {
             key={example.label}
             type="button"
             onClick={() => searchRef.current?.submit(example.query)}
-            className="border-border bg-control inline-flex items-center gap-1.5 text-muted-foreground hover:bg-control-hover hover:text-foreground focus-visible:outline-ring h-8 rounded-sm border px-2.5 text-[13px] font-medium transition-colors duration-[120ms] ease-out focus-visible:outline-2 focus-visible:outline-offset-2"
+            className="border-border bg-control text-muted-foreground hover:bg-control-hover hover:text-foreground focus-visible:outline-ring inline-flex h-8 items-center gap-1.5 rounded-sm border px-2.5 text-[13px] font-medium transition-colors duration-[120ms] ease-out focus-visible:outline-2 focus-visible:outline-offset-2"
           >
             {example.head && (
               <Image
-                src={`${env.NEXT_PUBLIC_API_URL}/skins/${encodeURIComponent(example.head)}/HEAD_ISO.png?size=64`}
+                src={skinHeadUrl(example.head, 64, "HEAD_ISO")}
                 alt=""
                 width={20}
                 height={20}

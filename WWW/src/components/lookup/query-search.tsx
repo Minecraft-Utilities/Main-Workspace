@@ -3,6 +3,9 @@
 import { bedrockPath, GAMERTAG_PATTERN, isBedrockQuery } from "@/common/bedrock";
 import { errorMessage } from "@/common/error-message";
 import { mcUtilsApi } from "@/common/mc-utils";
+import { playerPath, serverPath } from "@/common/routes";
+import { useClientValue } from "@/common/use-client-value";
+import { useLocalStorage } from "@/common/use-local-storage";
 import { cn, isIpOrDomain } from "@/common/utils";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
@@ -19,33 +22,24 @@ import {
 } from "mcutils-js-api";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import {
-  useCallback,
-  useEffect,
-  useId,
-  useImperativeHandle,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { useCallback, useEffect, useId, useImperativeHandle, useRef, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { Button } from "../ui/button";
-import { lookupRowClassName } from "./lookup-row";
 import ServerEditionDialog from "./server-edition-dialog";
 
-export const QUERY_SEARCH_PLACEHOLDER = "Search a player, gamertag, or server";
-export const QUERY_SEARCH_VALIDATION_MESSAGE =
-  "That's not a valid username, gamertag, UUID or server address";
+const QUERY_SEARCH_PLACEHOLDER = "Search a player, gamertag, or server";
+const QUERY_SEARCH_VALIDATION_MESSAGE = "That's not a valid username, gamertag, UUID or server address";
 
 const HISTORY_MAX = 10;
+const EMPTY_HISTORY: HistoryEntry[] = [];
+
+const LOOKUP_ROW_CLASS_NAME =
+  "border-border/60 bg-muted/30 flex w-full items-center gap-3 rounded-md border px-3 py-2.5 text-left text-sm transition-colors outline-none hover:border-border hover:bg-accent focus-visible:border-border focus-visible:bg-accent focus-visible:ring-ring/50 focus-visible:ring-2";
 
 function detectShortcutLabel(): string {
-  const applePlatform = /Mac|iPhone|iPad|iPod/.test(navigator.platform);
-  return applePlatform || navigator.userAgent.includes("Mac OS X") ? "⌘ K" : "Ctrl + K";
+  return /Mac|iPhone|iPad|iPod/.test(navigator.userAgent) ? "⌘ K" : "Ctrl + K";
 }
-
-const subscribeToNothing = () => () => {};
 
 const PLAYER_NAME_PATTERN = /^[A-Za-z0-9_]{1,32}$/;
 const UUID_PATTERN = /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i;
@@ -57,44 +51,6 @@ function isLookupQuery(value: string): boolean {
     GAMERTAG_PATTERN.test(value) ||
     isIpOrDomain(value)
   );
-}
-
-function useLocalStorage<T>(key: string, initialValue: T): [T, (value: T | ((prev: T) => T)) => void] {
-  const [storedValue, setStoredValue] = useState<T>(() => {
-    if (typeof window === "undefined") return initialValue;
-    try {
-      const item = window.localStorage.getItem(key);
-      return item !== null ? (JSON.parse(item) as T) : initialValue;
-    } catch {
-      return initialValue;
-    }
-  });
-
-  const setValue = useCallback(
-    (value: T | ((prev: T) => T)) => {
-      setStoredValue(prev => {
-        const next = typeof value === "function" ? (value as (prev: T) => T)(prev) : value;
-        try {
-          window.localStorage.setItem(key, JSON.stringify(next));
-        } catch {}
-        return next;
-      });
-    },
-    [key]
-  );
-
-  useEffect(() => {
-    const handler = (e: StorageEvent) => {
-      if (e.key !== key) return;
-      try {
-        setStoredValue(e.newValue !== null ? (JSON.parse(e.newValue) as T) : initialValue);
-      } catch {}
-    };
-    window.addEventListener("storage", handler);
-    return () => window.removeEventListener("storage", handler);
-  }, [key, initialValue]);
-
-  return [storedValue, setValue];
 }
 
 type HistoryEntry = { query: string; path: string };
@@ -121,15 +77,9 @@ export interface QuerySearchProps {
   showSubmit?: boolean;
   className?: string;
   placeholder?: string;
-  ariaLabel?: string;
   /** Renders a platform-aware badge for the focus shortcut in an empty field. */
   shortcutHint?: boolean;
   autoFocus?: boolean;
-  /**
-   * Notification hook for callers that mirror the lookup error elsewhere.
-   * The error is always rendered inline under the input, so do not render it twice.
-   */
-  setQueryError?: (invalid: ErrorResponse | undefined) => void;
   ref?: React.Ref<QuerySearchHandle>;
 }
 
@@ -137,10 +87,8 @@ export default function QuerySearch({
   showSubmit = false,
   className,
   placeholder = QUERY_SEARCH_PLACEHOLDER,
-  ariaLabel = QUERY_SEARCH_PLACEHOLDER,
   shortcutHint = false,
   autoFocus,
-  setQueryError,
   ref,
 }: QuerySearchProps) {
   const router = useRouter();
@@ -150,12 +98,8 @@ export default function QuerySearch({
   const [lookupError, setLookupError] = useState<ErrorResponse | undefined>(undefined);
   const [serverPopoverOpen, setServerPopoverOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
-  const [history, setHistory] = useLocalStorage<HistoryEntry[]>("search-history", []);
-  const shortcutLabel = useSyncExternalStore(
-    subscribeToNothing,
-    () => (shortcutHint ? detectShortcutLabel() : null),
-    () => null
-  );
+  const [history, setHistory] = useLocalStorage<HistoryEntry[]>("search-history", EMPTY_HISTORY);
+  const shortcutLabel = useClientValue(() => (shortcutHint ? detectShortcutLabel() : null), null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const errorId = useId();
   const listboxId = useId();
@@ -163,7 +107,7 @@ export default function QuerySearch({
   const addEntry = useCallback(
     (entry: HistoryEntry) => {
       setHistory(prev => {
-        const filtered = (prev ?? []).filter(h => h.path !== entry.path);
+        const filtered = prev.filter(historyEntry => historyEntry.path !== entry.path);
         return [entry, ...filtered].slice(0, HISTORY_MAX);
       });
     },
@@ -296,8 +240,7 @@ export default function QuerySearch({
 
   const clearError = useCallback(() => {
     setLookupError(undefined);
-    setQueryError?.(undefined);
-  }, [setQueryError]);
+  }, []);
 
   const onSubmit = useCallback(
     async (data: QuerySearchValues) => {
@@ -307,7 +250,6 @@ export default function QuerySearch({
       }
 
       setLookupError(undefined);
-      setQueryError?.(undefined);
       setIsLookupLoading(true);
 
       if (isIpOrDomain(trimmed)) {
@@ -321,8 +263,7 @@ export default function QuerySearch({
           setServerPopoverOpen(false);
 
           if (javaOnline !== bedrockOnline) {
-            const edition = javaOnline ? "java" : "bedrock";
-            const path = `/server/${edition}/${encodeURIComponent(trimmed)}`;
+            const path = serverPath(javaOnline ? "JAVA" : "BEDROCK", trimmed);
             addEntry({ query: trimmed, path });
             router.push(path);
             form.reset();
@@ -355,7 +296,6 @@ export default function QuerySearch({
           const bedrockError = await submitBedrock(trimmed);
           if (bedrockError) {
             setLookupError(bedrockError);
-            setQueryError?.(bedrockError);
           }
           return;
         }
@@ -363,10 +303,9 @@ export default function QuerySearch({
         const result = await mcUtilsApi.player().fetch(trimmed);
         if (result.error) {
           setLookupError(result.error);
-          setQueryError?.(result.error);
           return;
         }
-        const path = `/player/${encodeURIComponent(trimmed)}`;
+        const path = playerPath(trimmed);
         addEntry({ query: trimmed, path });
         router.push(path);
         form.reset();
@@ -375,13 +314,13 @@ export default function QuerySearch({
         setIsLookupLoading(false);
       }
     },
-    [router, form, setQueryError, addEntry]
+    [router, form, addEntry]
   );
 
   const handleServerEdition = useCallback(
     (edition: Platform) => {
       if (!pendingServer) return;
-      const path = `/server/${edition.toLowerCase()}/${encodeURIComponent(pendingServer)}`;
+      const path = serverPath(edition, pendingServer);
       addEntry({ query: pendingServer, path });
       router.push(path);
       form.reset();
@@ -393,7 +332,7 @@ export default function QuerySearch({
 
   const handlePlayerEntryClick = useCallback(
     (entry: BasicPlayer) => {
-      const path = `/player/${encodeURIComponent(entry.username)}`;
+      const path = playerPath(entry.username);
       addEntry({ query: entry.username, path });
       router.push(path);
       form.reset();
@@ -406,7 +345,7 @@ export default function QuerySearch({
     (entry: ServerRegistryEntry) => {
       const hostname = entry.hostnames[0];
       if (!hostname) return;
-      const path = `/server/${entry.platform.toLowerCase()}/${encodeURIComponent(hostname)}`;
+      const path = serverPath(entry.platform, hostname);
       addEntry({ query: hostname, path });
       router.push(path);
       form.reset();
@@ -488,7 +427,7 @@ export default function QuerySearch({
   const inlineError = fieldError ?? (lookupError ? errorMessage(lookupError) : undefined);
 
   const optionClassName = (index: number) =>
-    cn(lookupRowClassName, "cursor-pointer", index === highlightedIndex && "border-border bg-accent");
+    cn(LOOKUP_ROW_CLASS_NAME, "cursor-pointer", index === highlightedIndex && "border-border bg-accent");
 
   return (
     <Popover
@@ -527,7 +466,7 @@ export default function QuerySearch({
                     }
                     aria-busy={isSearching}
                     placeholder={placeholder}
-                    aria-label={ariaLabel}
+                    aria-label={QUERY_SEARCH_PLACEHOLDER}
                     className="text-base md:text-sm"
                     aria-invalid={!!inlineError}
                     aria-describedby={inlineError ? errorId : undefined}

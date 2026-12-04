@@ -1,19 +1,23 @@
 import type { ServiceStatusState, StatusPoint } from "mcutils-js-api";
-import type { PointerEvent } from "react";
 
 /**
  * A service, day or hour state. The backend omits null fields, so an unknown state arrives as
  * either `null` or `undefined`; always compare with `== null`.
  */
-export type ServiceStatusValue = ServiceStatusState | null | undefined;
+type ServiceStatusValue = ServiceStatusState | null | undefined;
 
 export type OverallStatus = "OPERATIONAL" | "DEGRADED" | "OUTAGE" | "UNKNOWN";
 
 export const HISTORY_DAYS = 30;
-export const HISTORY_HOURS = HISTORY_DAYS * 24;
-export const HOUR_MS = 60 * 60 * 1000;
+const HISTORY_HOURS = HISTORY_DAYS * 24;
+const HOUR_MS = 60 * 60 * 1000;
 
-export const STATUS_LABELS: Record<ServiceStatusState, string> = {
+export const HISTORY_START_LABEL = `${HISTORY_DAYS} days ago`;
+export const DAILY_END_LABEL = "Today";
+export const HOURLY_END_LABEL = "Now";
+export const TIME_ZONE_LABEL = "UTC";
+
+const STATUS_LABELS: Record<ServiceStatusState, string> = {
   online: "Operational",
   degraded: "Degraded",
   offline: "Outage",
@@ -34,9 +38,6 @@ const STATUS_TEXT_CLASSES: Record<ServiceStatusState, string> = {
 const UNKNOWN_FILL_CLASS = "bg-muted-foreground/20";
 const UNKNOWN_TEXT_CLASS = "text-muted-foreground";
 
-/**
- * Fills a bar or dot for a status, with a muted treatment when nothing was recorded.
- */
 export function statusFillClass(status: ServiceStatusValue): string {
   if (status == null) {
     return UNKNOWN_FILL_CLASS;
@@ -76,13 +77,9 @@ export function overallStatus(services: { status?: ServiceStatusValue }[]): Over
   return "UNKNOWN";
 }
 
-/**
- * End of the 30 day chart window: the snapshot hour, or the newest point when the history was
- * fetched later and already reaches past the page's snapshot.
- */
-export function historyWindowEnd(updatedAt: string, points: StatusPoint[]): number {
-  const snapshotHour = Math.floor(new Date(updatedAt).getTime() / HOUR_MS) * HOUR_MS;
-  return points.reduce((latest, point) => Math.max(latest, new Date(point.time).getTime()), snapshotHour);
+/** End of the chart window: the hour of the newest reported point. */
+export function historyWindowEnd(points: StatusPoint[]): number {
+  return points.reduce((latest, point) => Math.max(latest, new Date(point.time).getTime()), 0);
 }
 
 export type HourSlot = {
@@ -101,15 +98,6 @@ export function buildHourSlots(points: StatusPoint[], endHour: number): HourSlot
     const time = startHour + index * HOUR_MS;
     return { time, point: byTime.get(time) ?? null };
   });
-}
-
-/**
- * Maps a pointer position over a strip of `count` equal-width cells to the cell under it.
- */
-export function cellIndexFromPointer(event: PointerEvent<HTMLElement>, count: number): number {
-  const rect = event.currentTarget.getBoundingClientRect();
-  const ratio = rect.width === 0 ? 0 : (event.clientX - rect.left) / rect.width;
-  return Math.min(count - 1, Math.max(0, Math.floor(ratio * count)));
 }
 
 export function formatLatency(pingMs: number | null | undefined): string {

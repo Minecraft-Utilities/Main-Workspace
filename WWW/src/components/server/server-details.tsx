@@ -1,13 +1,8 @@
 import { cn } from "@/common/utils";
-import SimpleTooltip from "@/components/simple-tooltip";
 import { Panel } from "@/components/ui/panel";
+import SimpleTooltip from "@/components/ui/simple-tooltip";
 import { Info } from "lucide-react";
-import type { BedrockServer, JavaServer, Platform } from "mcutils-js-api";
-
-export interface ServerDetailsProps {
-  server: JavaServer | BedrockServer;
-  edition: Platform;
-}
+import type { JavaServer } from "mcutils-js-api";
 
 interface StatusFlag {
   label: string;
@@ -30,47 +25,43 @@ function StatusPill({ flag }: { flag: StatusFlag }) {
           flag.enabled ? "bg-emerald-500/15 text-emerald-300" : "bg-muted text-muted-foreground"
         )}
       >
-        <span className={cn("size-1.5 rounded-full", flag.enabled ? "bg-emerald-400" : "bg-muted-foreground/60")} />
+        <span
+          className={cn("size-1.5 rounded-full", flag.enabled ? "bg-emerald-400" : "bg-muted-foreground/60")}
+        />
         {flag.enabled ? "Yes" : "No"}
       </span>
     </li>
   );
 }
 
-/** Chat policy and status flags rendered as a grid of status pills. */
-export function ServerDetails({ server, edition }: ServerDetailsProps) {
-  if (edition !== "JAVA") {
-    return null;
-  }
-
-  const javaServer = server as JavaServer;
+export function ServerDetails({ server }: { server: JavaServer }) {
   const flags: StatusFlag[] = [
     {
       label: "Chat reports blocked",
-      enabled: Boolean(javaServer.preventsChatReports),
+      enabled: Boolean(server.preventsChatReports),
       tooltip:
         "When enabled, the server hides the report option for players by declaring that chat cannot be reported to Mojang.",
     },
     {
       label: "Secure chat",
-      enabled: Boolean(javaServer.enforcesSecureChat),
+      enabled: Boolean(server.enforcesSecureChat),
       tooltip:
         "When enabled, the server only accepts clients that support signed chat, so other players can verify who sent each message.",
     },
     {
       label: "Chat previews",
-      enabled: Boolean(javaServer.previewsChat),
+      enabled: Boolean(server.previewsChat),
       tooltip:
         "When enabled, the server receives chat messages as they are typed and sends back a styled preview. Messages are transmitted to the server before being sent.",
     },
     {
       label: "Mojang blocked",
-      enabled: Boolean(javaServer.mojangBlocked),
+      enabled: Boolean(server.mojangBlocked),
       tooltip: "When enabled, Mojang services cannot reach this server address.",
     },
     {
       label: "Modded",
-      enabled: Boolean(javaServer.modded),
+      enabled: Boolean(server.modded),
       tooltip: "When enabled, the server advertises Forge or NeoForge data when players connect.",
     },
   ];
