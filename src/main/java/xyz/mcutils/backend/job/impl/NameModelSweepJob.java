@@ -3,6 +3,7 @@ package xyz.mcutils.backend.job.impl;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
+import xyz.mcutils.backend.Main;
 import xyz.mcutils.backend.common.AdaptiveRateLimiter;
 import xyz.mcutils.backend.common.NameModel;
 import xyz.mcutils.backend.common.NameRanking;
@@ -17,6 +18,9 @@ import xyz.mcutils.backend.service.NameResolveService;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
+import java.util.stream.Collectors;
 
 /**
  * Sweeps the usernames of the configured lengths from most to least likely according to a
@@ -86,7 +90,9 @@ public class NameModelSweepJob implements JobProvider {
     }
 
     /**
-     * Sweeps every configured length in turn, one batch per length each cycle.
+     * Sweeps every configured length concurrently, one batch per length each cycle. Running them
+     * together keeps enough requests in flight to saturate the shared rate limiter; a serial loop
+     * is bound by the latency of each batch instead.
      */
     private class ModelSweep implements Job {
         private final List<LengthSweep> sweeps = lengths.stream().map(LengthSweep::new).toList();
@@ -108,13 +114,27 @@ public class NameModelSweepJob implements JobProvider {
 
         @Override
         public JobResult run(JobContext context) {
-            for (LengthSweep sweep : this.sweeps) {
-                sweep.runBatch(context);
-                if (!context.isRunning()) {
+            List<Future<?>> batches = this.sweeps.stream()
+                    .map((sweep) -> Main.EXECUTOR.submit(() -> sweep.runBatch(context)))
+                    .collect(Collectors.toList());
+            RuntimeException failure = null;
+            for (Future<?> batch : batches) {
+                try {
+                    batch.get();
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                    batches.forEach((pending) -> pending.cancel(true));
                     return JobResult.IDLE;
+                } catch (ExecutionException exception) {
+                    if (failure == null) {
+                        failure = new IllegalStateException("Name model sweep batch failed", exception.getCause());
+                    }
                 }
             }
-            return JobResult.WORKED;
+            if (failure != null) {
+                throw failure;
+            }
+            return context.isRunning() ? JobResult.WORKED : JobResult.IDLE;
         }
     }
 
