@@ -22,6 +22,7 @@ const SKIN_PART_LABELS: Record<SkinPart, string> = {
   FULLBODY_ISO_FRONT: "Front",
   FULLBODY_ISO_BACK: "Back",
   HEAD_ISO: "Head",
+  BUST_ISO: "Bust",
   BACK: "Back (flat)",
   FACE: "Face",
   BODY: "Body",
