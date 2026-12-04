@@ -4,6 +4,11 @@ import com.clickhouse.client.api.Client;
 import io.prometheus.metrics.model.registry.PrometheusRegistry;
 import org.flywaydb.core.Flyway;
 import org.postgresql.ds.PGSimpleDataSource;
+import org.springframework.data.redis.connection.RedisStandaloneConfiguration;
+import org.springframework.data.redis.core.RedisCallback;
+import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
+import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.data.redis.serializer.StringRedisSerializer;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -13,7 +18,9 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.json.JsonMapper;
 import xyz.mcutils.backend.common.clickhouse.ClickHouseMigrator;
 import xyz.mcutils.backend.metric.impl.event.EventStoreMetrics;
+import xyz.mcutils.backend.repository.clickhouse.RankingSourceRepository;
 import xyz.mcutils.backend.repository.clickhouse.RelayStateRepository;
+import xyz.mcutils.backend.repository.redis.RankingRepository;
 
 import java.sql.SQLException;
 import java.time.Clock;
@@ -23,7 +30,7 @@ import java.util.UUID;
 import java.util.function.Consumer;
 
 /**
- * A fully migrated Postgres and ClickHouse pair shared by every test that seeds events through the real
+ * A fully migrated Postgres and ClickHouse pair, plus a Dragonfly for the Redis rankings, shared by every test that seeds events through the real
  * outbox and relay. The containers start on first use and live until the JVM exits.
  */
 public final class EventStoreFixture {
@@ -42,6 +49,9 @@ public final class EventStoreFixture {
     private final TransactionTemplate transaction;
     private final EventOutboxRepository outbox;
     private final RelayStateRepository relayState;
+    private final RedisTemplate<String, String> redis;
+    private final RankingRepository rankings;
+    private final RankingRebuilder rankingRebuilder;
     private final EventRelay relay;
 
     private EventStoreFixture() throws Exception {
@@ -52,8 +62,12 @@ public final class EventStoreFixture {
                 .withExposedPorts(8123)
                 .waitingFor(Wait.forHttp("/ping").forPort(8123));
         PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:18-alpine");
+        GenericContainer<?> dragonfly = new GenericContainer<>("docker.dragonflydb.io/dragonflydb/dragonfly")
+                .withExposedPorts(6379)
+                .waitingFor(Wait.forListeningPort());
         clickhouse.start();
         postgres.start();
+        dragonfly.start();
 
         this.clickhouseUrl = "http://" + clickhouse.getHost() + ":" + clickhouse.getMappedPort(8123);
         this.client = new Client.Builder()
@@ -80,6 +94,15 @@ public final class EventStoreFixture {
         this.transaction = new TransactionTemplate(this.transactionManager);
         this.outbox = new EventOutboxRepository(this.jdbc, this.transactionManager, JsonMapper.builder().build());
         this.relayState = new RelayStateRepository(this.client);
+        LettuceConnectionFactory redisFactory = new LettuceConnectionFactory(new RedisStandaloneConfiguration(dragonfly.getHost(), dragonfly.getMappedPort(6379)));
+        redisFactory.afterPropertiesSet();
+        this.redis = new RedisTemplate<>();
+        this.redis.setConnectionFactory(redisFactory);
+        this.redis.setKeySerializer(new StringRedisSerializer());
+        this.redis.setValueSerializer(new StringRedisSerializer());
+        this.redis.afterPropertiesSet();
+        this.rankings = new RankingRepository(this.redis);
+        this.rankingRebuilder = new RankingRebuilder(new RankingSourceRepository(this.client, LONG_QUERY_TIMEOUT_MILLIS), this.rankings);
         this.relay = relay(1000);
     }
 
@@ -126,6 +149,18 @@ public final class EventStoreFixture {
         return this.relayState;
     }
 
+    public RedisTemplate<String, String> redis() {
+        return this.redis;
+    }
+
+    public RankingRepository rankings() {
+        return this.rankings;
+    }
+
+    public RankingRebuilder rankingRebuilder() {
+        return this.rankingRebuilder;
+    }
+
     /**
      * A lock whose connections come straight from the data source, so a test can look at them.
      */
@@ -147,7 +182,7 @@ public final class EventStoreFixture {
 
     public EventRelay relay(int batchSize, EventOutboxRepository repository, RelayLock lock) {
         return new EventRelay(repository, this.relayState, this.client, batchSize, LONG_QUERY_TIMEOUT_MILLIS, lock,
-                new EventStoreMetrics(new PrometheusRegistry(), Clock.systemUTC()));
+                new EventStoreMetrics(new PrometheusRegistry(), Clock.systemUTC()), this.rankings, this.rankingRebuilder);
     }
 
     /**
@@ -155,7 +190,7 @@ public final class EventStoreFixture {
      */
     public EventRelay relayFailingAfter(int batchSize, Consumer<String> afterInsert) {
         return new EventRelay(this.outbox, this.relayState, this.client, batchSize, LONG_QUERY_TIMEOUT_MILLIS, lock(),
-                new EventStoreMetrics(new PrometheusRegistry(), Clock.systemUTC())) {
+                new EventStoreMetrics(new PrometheusRegistry(), Clock.systemUTC()), this.rankings, this.rankingRebuilder) {
             @Override
             void send(long batch, String table, List<String> columns, xyz.mcutils.backend.common.clickhouse.RowBinaryWriter body) {
                 super.send(batch, table, columns, body);
@@ -168,10 +203,19 @@ public final class EventStoreFixture {
         this.transaction.executeWithoutResult((status) -> this.outbox.append(events));
     }
 
+    public void flushRedis() {
+        this.redis.execute((RedisCallback<Void>) (connection) -> {
+            connection.serverCommands().flushAll();
+            return null;
+        });
+    }
+
     /**
-     * Empties every table a test can seed, in both stores.
+     * Empties every table a test can seed, in all three stores. Redis is left without its sentinel, so
+     * the first relayed batch rebuilds the rankings.
      */
     public void reset() {
+        flushRedis();
         this.jdbc.execute("TRUNCATE players, refresh_hot, event_outbox, skins, capes RESTART IDENTITY CASCADE");
         this.jdbc.execute("ALTER SEQUENCE event_relay_batch_seq RESTART");
         for (String table : CLICKHOUSE_TABLES) {

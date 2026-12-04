@@ -26,6 +26,7 @@ public class RedisConfig {
     public static final String QUEUE_CONSUMER_FACTORY = "queueConsumerConnectionFactory";
     public static final String QUEUE_CONSUMER_TEMPLATE = "queueConsumerRedisTemplate";
     public static final String QUEUE_PRODUCER_TEMPLATE = "queueProducerRedisTemplate";
+    public static final String RANKING_TEMPLATE = "rankingRedisTemplate";
 
     @Value("${mc-utils.redis.host}")
     private String host;
@@ -72,6 +73,11 @@ public class RedisConfig {
 
     @Bean(name = QUEUE_PRODUCER_TEMPLATE)
     public RedisTemplate<String, String> queueProducerRedisTemplate(RedisConnectionFactory connectionFactory) {
+        return stringTemplate(connectionFactory);
+    }
+
+    @Bean(name = RANKING_TEMPLATE)
+    public RedisTemplate<String, String> rankingRedisTemplate(RedisConnectionFactory connectionFactory) {
         return stringTemplate(connectionFactory);
     }
 

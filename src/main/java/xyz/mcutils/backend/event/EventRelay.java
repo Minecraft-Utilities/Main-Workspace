@@ -20,6 +20,8 @@ import xyz.mcutils.backend.repository.clickhouse.CosmeticFamily;
 import xyz.mcutils.backend.repository.clickhouse.RelayStateRepository;
 import xyz.mcutils.backend.repository.clickhouse.RelayStateRepository.OwnerPair;
 import xyz.mcutils.backend.repository.clickhouse.RelayStateRepository.StoredPosition;
+import xyz.mcutils.backend.repository.redis.RankingRepository;
+import xyz.mcutils.backend.repository.redis.RankingRepository.ApplyOutcome;
 
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -36,7 +38,9 @@ import java.util.function.BooleanSupplier;
  * Moves the outbox into ClickHouse, one claimed batch at a time. A batch is sent under a dedup
  * token derived from its number, so a batch that was inserted but not yet deleted is dropped by
  * ClickHouse when the retry sends the same rows again. The derived tables are computed by
- * {@link RelayBatchBuilder} and written in the same batch.
+ * {@link RelayBatchBuilder} and written in the same batch. Once a batch is in ClickHouse its ranking
+ * deltas go to Redis, and only then is the batch deleted, so a failure in either store replays it. The
+ * Redis side is made idempotent by a per-batch marker.
  *
  * <p>Only one relay may run at a time, enforced by {@link RelayLock}.
  */
@@ -61,6 +65,8 @@ public class EventRelay {
     private final long insertTimeoutMillis;
     private final RelayLock lock;
     private final EventStoreMetrics metrics;
+    private final RankingRepository rankings;
+    private final RankingRebuilder rankingRebuilder;
     private volatile boolean positionChecked;
 
     @Autowired
@@ -71,7 +77,9 @@ public class EventRelay {
             @Value("${mc-utils.event-relay.batch-size}") int batchSize,
             @Value("${mc-utils.clickhouse.long-query-timeout-ms}") long insertTimeoutMillis,
             RelayLock lock,
-            EventStoreMetrics metrics
+            EventStoreMetrics metrics,
+            RankingRepository rankings,
+            RankingRebuilder rankingRebuilder
     ) {
         this.outbox = outbox;
         this.state = state;
@@ -80,6 +88,8 @@ public class EventRelay {
         this.insertTimeoutMillis = insertTimeoutMillis;
         this.lock = lock;
         this.metrics = metrics;
+        this.rankings = rankings;
+        this.rankingRebuilder = rankingRebuilder;
     }
 
     /**
@@ -126,11 +136,25 @@ public class EventRelay {
                 lookup(CosmeticFamily.SKIN, batch, skinPairs(events)),
                 lookup(CosmeticFamily.CAPE, batch, capePairs(events)));
         insert(lockConnection, batch, events, rows);
+        updateRankings(lockConnection, batch, rows);
         this.outbox.deleteBatch(batch);
         double seconds = (System.nanoTime() - start) / 1_000_000_000.0;
         this.metrics.recordBatch(events.size(), seconds);
         LOGGER.debug("Relayed batch {} with {} events in {} s", batch, events.size(), seconds);
         return events.size();
+    }
+
+    /**
+     * Applies the batch to the Redis rankings. When Redis has no sentinel the batch is not applied and
+     * the rankings are rebuilt instead, right here: the batch is fully in ClickHouse and no later batch
+     * is, so the rebuild holds exactly the batches up to this one, however many replays led here.
+     */
+    private void updateRankings(Connection lockConnection, long batch, RelayRows rows) throws SQLException {
+        ApplyOutcome outcome = this.rankings.apply(batch, RankingDeltas.from(rows));
+        if (outcome == ApplyOutcome.NOT_BUILT) {
+            LOGGER.warn("The Redis rankings are missing, rebuilding them from ClickHouse after batch {}", batch);
+            this.rankingRebuilder.rebuild(batch, () -> this.lock.isHeld(lockConnection));
+        }
     }
 
     /**

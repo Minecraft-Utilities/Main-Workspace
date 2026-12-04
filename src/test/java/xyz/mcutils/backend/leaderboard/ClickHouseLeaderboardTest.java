@@ -8,10 +8,7 @@ import xyz.mcutils.backend.common.Pagination;
 import xyz.mcutils.backend.event.EventStoreFixture;
 import xyz.mcutils.backend.leaderboard.Leaderboard.Ranked;
 import xyz.mcutils.backend.leaderboard.impl.player.submitteduuids.SubmittedUuidsLeaderboard;
-import xyz.mcutils.backend.leaderboard.impl.cape.top.TopCapesLeaderboard;
 import xyz.mcutils.backend.leaderboard.impl.skin.VanillaSkinSeeder;
-import xyz.mcutils.backend.leaderboard.impl.skin.latest.LatestSkinsLeaderboard;
-import xyz.mcutils.backend.leaderboard.impl.skin.top.TopSkinsLeaderboard;
 import xyz.mcutils.backend.leaderboard.impl.skin.trending.TrendingSkinsLeaderboard;
 import xyz.mcutils.backend.model.persistence.postgres.SkinRow;
 import xyz.mcutils.backend.repository.postgres.SkinRepository;
@@ -27,8 +24,7 @@ import static org.mockito.Mockito.when;
 
 class ClickHouseLeaderboardTest {
     private static final List<String> TABLES = List.of(
-            "skin_totals", "cape_totals", "skin_firsts", "player_name_changes", "skin_equips_window", "vanilla_skins",
-            "skin_ranking", "cape_ranking", "latest_skin_ranking", "name_change_ranking", "skin_trending_ranking");
+            "skin_equips_window", "vanilla_skins", "skin_trending_ranking");
 
     private static final Client client = EventStoreFixture.get().client();
 
@@ -37,43 +33,6 @@ class ClickHouseLeaderboardTest {
         for (String table : TABLES) {
             execute("TRUNCATE TABLE " + table);
         }
-    }
-
-    @Test
-    void topSkinsSumUnmergedRowsLeaveOutSingleOwnerSkinsAndBreakTiesByLowerId() {
-        execute("INSERT INTO skin_totals (id, unique_owners, current_owners) VALUES "
-                + "(3, 4, 0), (3, 5, 0), (2, 5, 0), (1, 5, 0), (4, 1, 0)");
-        refresh("skin_ranking");
-
-        TopSkinsLeaderboard leaderboard = new TopSkinsLeaderboard(client);
-
-        assertEquals(List.of(new Ranked<>(3L, 9L), new Ranked<>(1L, 5L), new Ranked<>(2L, 5L)), leaderboard.page(10, 0));
-        assertEquals(3, leaderboard.count(Integer.MAX_VALUE));
-    }
-
-    @Test
-    void topCapesRankEveryCape() {
-        execute("INSERT INTO cape_totals (id, unique_owners, current_owners) VALUES (10, 3, 0), (11, 7, 0), (12, 3, 0), (13, 1, 0)");
-        refresh("cape_ranking");
-
-        TopCapesLeaderboard leaderboard = new TopCapesLeaderboard(client);
-
-        assertEquals(List.of(11L, 10L, 12L, 13L), leaderboard.page(10, 0).stream().map(Ranked::id).toList());
-        assertEquals(4, leaderboard.count(Integer.MAX_VALUE));
-    }
-
-    @Test
-    void latestSkinsRankNewestFirstWithEpochMillisValues() {
-        execute("INSERT INTO skin_firsts (id, pid, at) VALUES "
-                + "(1, 1, '2026-01-01 00:00:00.000'), (2, 1, '2026-03-01 00:00:00.500'), (3, 1, '2026-02-01 00:00:00.000')");
-        refresh("latest_skin_ranking");
-
-        LatestSkinsLeaderboard leaderboard = new LatestSkinsLeaderboard(client);
-
-        assertEquals(List.of(
-                new Ranked<>(2L, 1772323200500L),
-                new Ranked<>(3L, 1769904000000L),
-                new Ranked<>(1L, 1767225600000L)), leaderboard.page(10, 0));
     }
 
     @Test
@@ -94,25 +53,17 @@ class ClickHouseLeaderboardTest {
     }
 
     @Test
-    void nameChangeRankingSumsChangesPerPlayer() {
-        execute("INSERT INTO player_name_changes (pid, changes) VALUES (100, 2), (100, 1), (101, 3), (102, 1)");
-        refresh("name_change_ranking");
-
-        ClickHouseLeaderboard leaderboard = new ClickHouseLeaderboard(client, "NAME_CHANGES", "name_change_ranking") {};
-
-        assertEquals(List.of(new Ranked<>(100L, 3L), new Ranked<>(101L, 3L), new Ranked<>(102L, 1L)), leaderboard.page(10, 0));
-    }
-
-    @Test
     void pagesCountsAndRankLookups() {
         StringBuilder values = new StringBuilder();
         for (int id = 1; id <= 25; id++) {
-            values.append(id == 1 ? "" : ", ").append("(").append(id).append(", ").append(1000 - id).append(", 0)");
+            for (int pid = 1; pid <= 26 - id; pid++) {
+                values.append(values.isEmpty() ? "" : ", ").append("(").append(id).append(", ").append(pid).append(", now())");
+            }
         }
-        execute("INSERT INTO skin_totals (id, unique_owners, current_owners) VALUES " + values);
-        refresh("skin_ranking");
+        execute("INSERT INTO skin_equips_window (skin_id, pid, at) VALUES " + values);
+        refresh("skin_trending_ranking");
 
-        TopSkinsLeaderboard leaderboard = new TopSkinsLeaderboard(client);
+        TrendingSkinsLeaderboard leaderboard = new TrendingSkinsLeaderboard(client);
 
         assertEquals(List.of(6L, 7L, 8L), leaderboard.page(3, 5).stream().map(Ranked::id).toList());
         assertEquals(List.of(25L), leaderboard.page(20, 24).stream().map(Ranked::id).toList());
@@ -124,9 +75,9 @@ class ClickHouseLeaderboardTest {
 
     @Test
     void emptyRankingHasNoPagesAndZeroTotal() {
-        refresh("skin_ranking");
+        refresh("skin_trending_ranking");
 
-        TopSkinsLeaderboard leaderboard = new TopSkinsLeaderboard(client);
+        TrendingSkinsLeaderboard leaderboard = new TrendingSkinsLeaderboard(client);
 
         assertTrue(leaderboard.page(10, 0).isEmpty());
         assertEquals(0, leaderboard.count(Integer.MAX_VALUE));
@@ -156,12 +107,13 @@ class ClickHouseLeaderboardTest {
 
     @Test
     void refreshReplacesTheRankingInsteadOfAppending() {
-        execute("INSERT INTO skin_totals (id, unique_owners, current_owners) VALUES (1, 5, 0), (2, 6, 0)");
-        refresh("skin_ranking");
-        execute("INSERT INTO skin_totals (id, unique_owners, current_owners) VALUES (1, 5, 0)");
-        refresh("skin_ranking");
+        execute("INSERT INTO skin_equips_window (skin_id, pid, at) VALUES "
+                + "(1, 1, now()), (1, 2, now()), (1, 3, now()), (2, 1, now()), (2, 2, now())");
+        refresh("skin_trending_ranking");
+        execute("INSERT INTO skin_equips_window (skin_id, pid, at) VALUES (2, 3, now()), (2, 4, now())");
+        refresh("skin_trending_ranking");
 
-        assertEquals(List.of(new Ranked<>(1L, 10L), new Ranked<>(2L, 6L)), new TopSkinsLeaderboard(client).page(10, 0));
+        assertEquals(List.of(new Ranked<>(2L, 4L), new Ranked<>(1L, 3L)), new TrendingSkinsLeaderboard(client).page(10, 0));
     }
 
     @Test

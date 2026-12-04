@@ -291,20 +291,21 @@ All written by the relay, in the same batch as `events`.
 
 ### Rankings
 
-Refreshable materialized views, each `(rank UInt32, id, value)` ordered by `rank`, with a projection by id. A refresh
-replaces the table atomically.
+Top skins, top capes, name changes and latest skins are Redis sorted sets (`ranking:skins`, `ranking:capes`,
+`ranking:name-changes`, `ranking:latest-skins`) that the relay updates per batch with one Lua script. A per-batch
+marker makes a replay a no-op, and a missing `ranking:built` sentinel triggers a one-time rebuild from ClickHouse.
+`RedisLeaderboard` serves them.
+
+Trending is a refreshable materialized view, `(rank UInt32, id, value)` ordered by `rank`. A refresh replaces the
+table atomically.
 
 | Table | Refresh | Source |
 |---|---|---|
-| `skin_ranking` | 1 min | `skin_totals`, skins with more than one owner |
-| `cape_ranking` | 1 min | `cape_totals` |
-| `latest_skin_ranking` | 1 min | `skin_firsts` by time |
-| `name_change_ranking` | 1 min | `player_name_changes` |
 | `skin_trending_ranking` | 5 min | `skin_equips_window`, last 7 days, `uniqExact(pid)`, excluding `vanilla_skins` |
 
 - `rank = row_number() OVER (ORDER BY value DESC, id)`, so ties have a fixed order and pages don't shuffle.
 - A page is `rank BETWEEN :from AND :to`, the total is `max(rank)`, and a rank lookup uses the projection.
-  `ClickHouseLeaderboard` serves all five.
+  `ClickHouseLeaderboard` serves trending.
 - Each refresh must finish in under a quarter of its interval at prod scale on the bench.
 - `vanilla_skins` is a small table seeded by migration.
 

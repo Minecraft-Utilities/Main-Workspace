@@ -7,7 +7,7 @@ import xyz.mcutils.backend.common.clickhouse.ClickHouseQueryTimer;
 import java.util.List;
 
 /**
- * The state of the refreshable materialized views that rebuild the rankings, read from
+ * The state of the refreshable materialized views that rebuild the ClickHouse rankings, read from
  * {@code system.view_refreshes}. A refresh that fails leaves the previous ranking in place, so this
  * is the only place the failure shows.
  */

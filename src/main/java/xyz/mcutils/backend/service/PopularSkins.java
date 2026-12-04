@@ -3,7 +3,7 @@ package xyz.mcutils.backend.service;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
-import xyz.mcutils.backend.repository.clickhouse.SkinRankingRepository;
+import xyz.mcutils.backend.repository.redis.RankingRepository;
 
 import java.util.Set;
 
@@ -14,15 +14,15 @@ import java.util.Set;
 @Service
 @Slf4j
 public class PopularSkins {
-    private final SkinRankingRepository skinRankingRepository;
+    private final RankingRepository rankingRepository;
     private final long minimumUniqueOwners;
     private volatile Set<Long> skinIds = Set.of();
 
     public PopularSkins(
-            SkinRankingRepository skinRankingRepository,
+            RankingRepository rankingRepository,
             @Value("${mc-utils.player-refresh.popular-skins.min-unique-owners:10000}") long minimumUniqueOwners
     ) {
-        this.skinRankingRepository = skinRankingRepository;
+        this.rankingRepository = rankingRepository;
         this.minimumUniqueOwners = minimumUniqueOwners;
     }
 
@@ -31,12 +31,12 @@ public class PopularSkins {
     }
 
     /**
-     * Replaces the set from ClickHouse. When ClickHouse cannot answer, the previous set stays, so the prior
+     * Replaces the set from the Redis skin ranking. When Redis cannot answer, the previous set stays, so the prior
      * degrades to slightly stale rather than to none.
      */
     public void reload() {
         try {
-            this.skinIds = Set.copyOf(this.skinRankingRepository.skinIdsWithUniqueOwners(this.minimumUniqueOwners));
+            this.skinIds = Set.copyOf(this.rankingRepository.skinIdsWithAtLeastOwners(this.minimumUniqueOwners));
         } catch (RuntimeException exception) {
             log.warn("Keeping {} popular skins, reload failed: {}", this.skinIds.size(), exception.toString());
         }

@@ -237,14 +237,13 @@ class ClickHouseRepositoriesTest {
     }
 
     @Test
-    void rankingRefreshesListEveryRankingView() {
+    void rankingRefreshesListOnlyTheTrendingView() {
         List<String> views = new RankingRefreshRepository(client).refreshes().stream()
                 .map(RankingRefreshRepository.RefreshState::view)
                 .sorted()
                 .toList();
 
-        assertEquals(List.of("cape_ranking_refresh", "latest_skin_ranking_refresh", "name_change_ranking_refresh",
-                "skin_ranking_refresh", "skin_trending_ranking_refresh"), views);
+        assertEquals(List.of("skin_trending_ranking_refresh"), views);
     }
 
     @Test

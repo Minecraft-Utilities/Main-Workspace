@@ -1,19 +1,20 @@
 package xyz.mcutils.backend.leaderboard.impl.skin.latest;
 
-import com.clickhouse.client.api.Client;
 import org.springframework.stereotype.Component;
-import xyz.mcutils.backend.leaderboard.ClickHouseLeaderboard;
+import xyz.mcutils.backend.leaderboard.RedisLeaderboard;
 import xyz.mcutils.backend.leaderboard.impl.skin.SkinLeaderboard;
+import xyz.mcutils.backend.repository.redis.RankingRepository;
+import xyz.mcutils.backend.repository.redis.RankingRepository.Ranking;
 
 /**
  * Ranks skins by when they were first seen, newest first. The value is epoch milliseconds.
  */
 @Component
-public class LatestSkinsLeaderboard extends ClickHouseLeaderboard
+public class LatestSkinsLeaderboard extends RedisLeaderboard
         implements SkinLeaderboard {
     public static final String KEY = "LATEST";
 
-    public LatestSkinsLeaderboard(Client client) {
-        super(client, KEY, "latest_skin_ranking");
+    public LatestSkinsLeaderboard(RankingRepository rankings) {
+        super(rankings, KEY, Ranking.LATEST_SKINS);
     }
 }

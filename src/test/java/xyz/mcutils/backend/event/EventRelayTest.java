@@ -11,6 +11,8 @@ import org.junit.jupiter.params.provider.MethodSource;
 import tools.jackson.databind.json.JsonMapper;
 import xyz.mcutils.backend.metric.impl.event.EventStoreMetrics;
 import xyz.mcutils.backend.repository.clickhouse.RelayStateRepository;
+import xyz.mcutils.backend.repository.redis.RankingRepository;
+import xyz.mcutils.backend.repository.redis.RankingRepository.Ranking;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -298,6 +300,119 @@ class EventRelayTest {
     }
 
     @Test
+    void redisRankingsFollowTheRelayedBatches() throws Exception {
+        append(derivedScenario());
+
+        FIXTURE.relay(7).relay(() -> true);
+
+        assertEquals(clickHouseRanking("skin_totals", "unique_owners", "id", 2), redisRanking(Ranking.SKINS));
+        assertEquals(Map.of(10L, 3L), redisRanking(Ranking.SKINS));
+        assertEquals(Map.of(20L, 2L, 21L, 1L), redisRanking(Ranking.CAPES));
+        assertEquals(Map.of(1L, 1L, 2L, 1L), redisRanking(Ranking.NAME_CHANGES));
+        assertEquals(Map.of(10L, MINUTE_START.plusSeconds(3).toEpochMilli(), 11L, MINUTE_START.plusSeconds(6).toEpochMilli(),
+                12L, MINUTE_START.plusSeconds(71).toEpochMilli()), redisRanking(Ranking.LATEST_SKINS));
+        assertTrue(FIXTURE.rankings().isBuilt());
+    }
+
+    @Test
+    void aSkinReachesTheRankingWhenItsSecondOwnerArrivesInALaterRun() throws Exception {
+        append(List.of(new OutboxEvent(1, new EventPayload.SkinPayload(30, null), MINUTE_START)));
+        FIXTURE.relay(10).relay(() -> true);
+        assertEquals(Map.of(), redisRanking(Ranking.SKINS));
+
+        append(List.of(new OutboxEvent(2, new EventPayload.SkinPayload(30, null), MINUTE_START.plusSeconds(1))));
+        FIXTURE.relay(10).relay(() -> true);
+        assertEquals(Map.of(30L, 2L), redisRanking(Ranking.SKINS));
+
+        append(List.of(
+                new OutboxEvent(3, new EventPayload.SkinPayload(30, null), MINUTE_START.plusSeconds(2)),
+                new OutboxEvent(2, new EventPayload.SkinPayload(31, 30L), MINUTE_START.plusSeconds(3))));
+        FIXTURE.relay(10).relay(() -> true);
+
+        assertEquals(clickHouseRanking("skin_totals", "unique_owners", "id", 2), redisRanking(Ranking.SKINS));
+        assertEquals(Map.of(30L, 3L), redisRanking(Ranking.SKINS));
+    }
+
+    @Test
+    void crashAfterTheRankingsWereAppliedDoesNotCountTheBatchTwice() throws Exception {
+        append(derivedScenario());
+        AtomicBoolean failDelete = new AtomicBoolean(true);
+        EventOutboxRepository crashing = new EventOutboxRepository(FIXTURE.jdbc(), FIXTURE.transactionManager(), JsonMapper.builder().build()) {
+            @Override
+            public void deleteBatch(long batch) {
+                if (failDelete.getAndSet(false)) {
+                    throw new IllegalStateException("crash before delete");
+                }
+                super.deleteBatch(batch);
+            }
+        };
+
+        assertThrows(IllegalStateException.class, () -> FIXTURE.relay(7, crashing, FIXTURE.lock()).relay(() -> true));
+        FIXTURE.relay(7).relay(() -> true);
+
+        assertEquals(0, outboxSize());
+        assertEquals(Map.of(10L, 3L), redisRanking(Ranking.SKINS));
+        assertEquals(Map.of(20L, 2L, 21L, 1L), redisRanking(Ranking.CAPES));
+        assertEquals(Map.of(1L, 1L, 2L, 1L), redisRanking(Ranking.NAME_CHANGES));
+    }
+
+    @Test
+    void redisFailureKeepsTheBatchAndALaterRunAppliesIt() throws Exception {
+        append(derivedScenario());
+        RankingRepository broken = new RankingRepository(FIXTURE.redis()) {
+            @Override
+            public ApplyOutcome apply(long batch, RankingDeltas deltas) {
+                throw new IllegalStateException("redis down");
+            }
+        };
+        EventRelay relay = new EventRelay(FIXTURE.outbox(), FIXTURE.relayState(), CLICKHOUSE, 7, EventStoreFixture.LONG_QUERY_TIMEOUT_MILLIS,
+                FIXTURE.lock(), new EventStoreMetrics(new PrometheusRegistry(), Clock.systemUTC()), broken, FIXTURE.rankingRebuilder());
+
+        assertThrows(IllegalStateException.class, () -> relay.relay(() -> true));
+        assertEquals(14, outboxSize());
+
+        FIXTURE.relay(7).relay(() -> true);
+
+        assertEquals(0, outboxSize());
+        assertEquals(Map.of(10L, 3L), redisRanking(Ranking.SKINS));
+        assertEquals(clickHouseRanking("cape_totals", "unique_owners", "id", 1), redisRanking(Ranking.CAPES));
+    }
+
+    @Test
+    void lostRankingsAreRebuiltFromClickHouseAndLaterBatchesApplyOnTop() throws Exception {
+        append(derivedScenario());
+        FIXTURE.relay(7).relay(() -> true);
+        FIXTURE.flushRedis();
+        append(List.of(
+                new OutboxEvent(4, new EventPayload.SkinPayload(10, null), MINUTE_START.plusSeconds(200)),
+                new OutboxEvent(4, new EventPayload.CapePayload(21L, null), MINUTE_START.plusSeconds(201)),
+                new OutboxEvent(4, new EventPayload.NamePayload("E", false), MINUTE_START.plusSeconds(202))));
+
+        FIXTURE.relay(7).relay(() -> true);
+
+        assertTrue(FIXTURE.rankings().isBuilt());
+        assertEquals(Map.of(10L, 4L), redisRanking(Ranking.SKINS));
+        assertEquals(Map.of(20L, 2L, 21L, 2L), redisRanking(Ranking.CAPES));
+        assertEquals(Map.of(1L, 1L, 2L, 1L, 4L, 1L), redisRanking(Ranking.NAME_CHANGES));
+        assertEquals(clickHouseRanking("skin_totals", "unique_owners", "id", 2), redisRanking(Ranking.SKINS));
+    }
+
+    @Test
+    void rebuildingAfterACrashedBatchDoesNotCountItTwice() throws Exception {
+        append(derivedScenario());
+        EventRelay crashing = FIXTURE.relayFailingAfter(7, crashAfter("cape_totals", 2));
+        assertThrows(IllegalStateException.class, () -> crashing.relay(() -> true));
+        FIXTURE.flushRedis();
+
+        FIXTURE.relay(7).relay(() -> true);
+
+        assertEquals(0, outboxSize());
+        assertEquals(Map.of(10L, 3L), redisRanking(Ranking.SKINS));
+        assertEquals(Map.of(20L, 2L, 21L, 1L), redisRanking(Ranking.CAPES));
+        assertEquals(Map.of(1L, 1L, 2L, 1L), redisRanking(Ranking.NAME_CHANGES));
+    }
+
+    @Test
     void clickHouseOutageLetsTheOutboxGrowAndTheNextRunDrainsIt() throws Exception {
         append(sampleEvents(5));
         Client unreachable = new Client.Builder()
@@ -308,7 +423,8 @@ class EventRelayTest {
                 .setMaxRetries(0)
                 .build();
         EventRelay broken = new EventRelay(FIXTURE.outbox(), new RelayStateRepository(unreachable), unreachable, 10,
-                EventStoreFixture.LONG_QUERY_TIMEOUT_MILLIS, FIXTURE.lock(), new EventStoreMetrics(new PrometheusRegistry(), Clock.systemUTC()));
+                EventStoreFixture.LONG_QUERY_TIMEOUT_MILLIS, FIXTURE.lock(), new EventStoreMetrics(new PrometheusRegistry(), Clock.systemUTC()),
+                FIXTURE.rankings(), FIXTURE.rankingRebuilder());
 
         assertThrows(Exception.class, () -> broken.relay(() -> true));
         append(sampleEvents(3));
@@ -426,6 +542,19 @@ class EventRelayTest {
 
     private static List<String> lines(String query) {
         return CLICKHOUSE.queryAll(query).stream().map((row) -> row.getString("line")).toList();
+    }
+
+    private static Map<Long, Long> redisRanking(Ranking ranking) {
+        Map<Long, Long> entries = new java.util.TreeMap<>();
+        FIXTURE.rankings().page(ranking, Integer.MAX_VALUE, 0).forEach((entry) -> entries.put(entry.id(), entry.value()));
+        return entries;
+    }
+
+    private static Map<Long, Long> clickHouseRanking(String table, String column, String idColumn, long minimum) {
+        Map<Long, Long> entries = new java.util.TreeMap<>();
+        CLICKHOUSE.queryAll("SELECT " + idColumn + " AS id, toInt64(sum(" + column + ")) AS value FROM " + table
+                + " GROUP BY id HAVING value >= " + minimum).forEach((row) -> entries.put(row.getLong("id"), row.getLong("value")));
+        return entries;
     }
 
     private static long eventCountOf(String table) {

@@ -89,10 +89,6 @@ FROM (
              + toUInt64(abs(toInt64(sum(name_changes)) - (SELECT toInt64(sum(name_changes)) FROM stats_totals)))
         FROM stats_minutely
     ))
-    UNION ALL SELECT 'rankings: skins', toInt64((SELECT ranked_skins FROM source_counts)), toInt64((SELECT count() FROM skin_ranking))
-    UNION ALL SELECT 'rankings: capes', toInt64((SELECT capes_with_owner FROM source_counts)), toInt64((SELECT count() FROM cape_ranking))
-    UNION ALL SELECT 'rankings: latest skins', toInt64((SELECT skin_firsts FROM source_counts)), toInt64((SELECT count() FROM latest_skin_ranking))
-    UNION ALL SELECT 'rankings: name changes', toInt64((SELECT ranked_name_changers FROM source_counts)), toInt64((SELECT count() FROM name_change_ranking))
     UNION ALL SELECT 'vanilla skins', toInt64((SELECT vanilla_skins FROM source_counts)), toInt64((SELECT count() FROM vanilla_skins))
 )
 ORDER BY label
