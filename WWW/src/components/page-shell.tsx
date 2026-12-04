@@ -17,7 +17,7 @@ export function PageShell({ children, breadcrumbs, className }: PageShellProps) 
   return (
     <div
       className={cn(
-        "mx-auto mt-10 flex w-full max-w-[1200px] flex-col items-center justify-center gap-10",
+        "mx-auto flex w-full max-w-[1200px] flex-col items-center justify-center gap-10",
         className
       )}
     >
