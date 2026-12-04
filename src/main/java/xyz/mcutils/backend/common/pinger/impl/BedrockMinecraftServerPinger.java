@@ -12,6 +12,7 @@ import java.io.IOException;
 import java.net.DatagramSocket;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.PortUnreachableException;
 import java.net.SocketTimeoutException;
 import java.net.UnknownHostException;
 
@@ -58,7 +59,7 @@ public final class BedrockMinecraftServerPinger implements MinecraftServerPinger
             if (ex instanceof UnknownHostException) {
                 throw new BadRequestException("Unknown hostname '%s'".formatted(hostname));
             }
-            else if (ex instanceof SocketTimeoutException) {
+            else if (ex instanceof SocketTimeoutException || ex instanceof PortUnreachableException) {
                 throw new BadRequestException("Server '%s' did not respond to ping".formatted(hostname));
             }
             else {
