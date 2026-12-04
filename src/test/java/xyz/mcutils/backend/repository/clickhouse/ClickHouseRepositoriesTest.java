@@ -243,7 +243,7 @@ class ClickHouseRepositoriesTest {
                 .sorted()
                 .toList();
 
-        assertEquals(List.of("skin_trending_ranking_refresh"), views);
+        assertEquals(List.of("skin_trending_24h_ranking_refresh", "skin_trending_7d_ranking_refresh"), views);
     }
 
     @Test

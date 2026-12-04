@@ -46,16 +46,16 @@ class EventStoreMetricsTest {
     @Test
     void rankingAgeIsMeasuredFromTheLastSuccessAndNeverRefreshedIsMinusOne() {
         this.metrics.recordRankings(List.of(
-                new RefreshState("skin_trending_ranking_refresh", NOW.getEpochSecond() - 90, 2500, false),
+                new RefreshState("skin_trending_7d_ranking_refresh", NOW.getEpochSecond() - 90, 2500, false),
                 new RefreshState("unrefreshed_ranking_refresh", 0, 0, true)));
 
         GaugeSnapshot age = snapshot("ranking_refresh_age_seconds", GaugeSnapshot.class);
-        assertEquals(90.0, value(age, "skin_trending_ranking_refresh"));
+        assertEquals(90.0, value(age, "skin_trending_7d_ranking_refresh"));
         assertEquals(-1.0, value(age, "unrefreshed_ranking_refresh"));
         GaugeSnapshot failing = snapshot("ranking_refresh_failing", GaugeSnapshot.class);
-        assertEquals(0.0, value(failing, "skin_trending_ranking_refresh"));
+        assertEquals(0.0, value(failing, "skin_trending_7d_ranking_refresh"));
         assertEquals(1.0, value(failing, "unrefreshed_ranking_refresh"));
-        assertEquals(2.5, value(snapshot("ranking_refresh_duration_seconds", GaugeSnapshot.class), "skin_trending_ranking_refresh"));
+        assertEquals(2.5, value(snapshot("ranking_refresh_duration_seconds", GaugeSnapshot.class), "skin_trending_7d_ranking_refresh"));
     }
 
     private static double value(GaugeSnapshot gauge, String ranking) {

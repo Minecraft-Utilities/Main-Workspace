@@ -49,7 +49,7 @@ public class SkinController {
     @GetMapping(value = "", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<Pagination.Page<Skin>> getSkins(
             @Parameter(description = "The page of skins to get", example = "1") @RequestParam(required = false, defaultValue = "1") int page,
-            @Parameter(description = "The sort order", schema = @Schema(allowableValues = {"TRENDING", "LATEST", "TOP"})) @RequestParam(required = false, defaultValue = "TRENDING") String sort) {
+            @Parameter(description = "The sort order", schema = @Schema(allowableValues = {"TRENDING_24H", "TRENDING_7D", "LATEST", "TOP"})) @RequestParam(required = false, defaultValue = "TRENDING_7D") String sort) {
         return ResponseEntity.ok().body(this.skinService.getPaginatedSkins(page, this.skinLeaderboards.get(sort.toUpperCase())));
     }
 

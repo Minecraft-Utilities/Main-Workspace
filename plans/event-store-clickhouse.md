@@ -301,7 +301,8 @@ table atomically.
 
 | Table | Refresh | Source |
 |---|---|---|
-| `skin_trending_ranking` | 5 min | `skin_equips_window`, last 7 days, `uniqExact(pid)`, excluding `vanilla_skins` |
+| `skin_trending_24h_ranking` | 1 hour | `skin_equips_window`, last 24 hours, `uniqExact(pid)`, excluding `vanilla_skins`, top 10000 |
+| `skin_trending_7d_ranking` | 1 hour | same, last 7 days |
 
 - `rank = row_number() OVER (ORDER BY value DESC, id)`, so ties have a fixed order and pages don't shuffle.
 - A page is `rank BETWEEN :from AND :to`, the total is `max(rank)`, and a rank lookup uses the projection.

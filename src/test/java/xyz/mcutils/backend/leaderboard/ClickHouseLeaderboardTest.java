@@ -9,7 +9,8 @@ import xyz.mcutils.backend.event.EventStoreFixture;
 import xyz.mcutils.backend.leaderboard.Leaderboard.Ranked;
 import xyz.mcutils.backend.leaderboard.impl.player.submitteduuids.SubmittedUuidsLeaderboard;
 import xyz.mcutils.backend.leaderboard.impl.skin.VanillaSkinSeeder;
-import xyz.mcutils.backend.leaderboard.impl.skin.trending.TrendingSkinsLeaderboard;
+import xyz.mcutils.backend.leaderboard.impl.skin.trending.Trending24hSkinsLeaderboard;
+import xyz.mcutils.backend.leaderboard.impl.skin.trending.Trending7dSkinsLeaderboard;
 import xyz.mcutils.backend.model.persistence.postgres.SkinRow;
 import xyz.mcutils.backend.repository.postgres.SkinRepository;
 
@@ -24,7 +25,7 @@ import static org.mockito.Mockito.when;
 
 class ClickHouseLeaderboardTest {
     private static final List<String> TABLES = List.of(
-            "skin_equips_window", "vanilla_skins", "skin_trending_ranking");
+            "skin_equips_window", "vanilla_skins", "skin_trending_7d_ranking", "skin_trending_24h_ranking");
 
     private static final Client client = EventStoreFixture.get().client();
 
@@ -44,12 +45,22 @@ class ClickHouseLeaderboardTest {
                 + "(63, 1, now()), (63, 2, now()), "
                 + "(61, 1, now()), (61, 2, now()), "
                 + "(62, 1, now() - INTERVAL 10 DAY), (62, 2, now() - INTERVAL 10 DAY)");
-        refresh("skin_trending_ranking");
+        refresh("skin_trending_7d_ranking");
 
-        TrendingSkinsLeaderboard leaderboard = new TrendingSkinsLeaderboard(client);
+        Trending7dSkinsLeaderboard leaderboard = new Trending7dSkinsLeaderboard(client);
 
         assertEquals(List.of(new Ranked<>(60L, 3L), new Ranked<>(61L, 2L), new Ranked<>(63L, 2L)), leaderboard.page(10, 0));
         assertEquals(3, leaderboard.count(Integer.MAX_VALUE));
+    }
+
+    @Test
+    void trending24hIgnoresEquipsOlderThanADay() {
+        execute("INSERT INTO skin_equips_window (skin_id, pid, at) VALUES "
+                + "(70, 1, now()), (70, 2, now() - INTERVAL 2 DAY), (70, 3, now() - INTERVAL 3 DAY), "
+                + "(71, 1, now()), (71, 2, now() - INTERVAL 1 HOUR)");
+        refresh("skin_trending_24h_ranking");
+
+        assertEquals(List.of(new Ranked<>(71L, 2L), new Ranked<>(70L, 1L)), new Trending24hSkinsLeaderboard(client).page(10, 0));
     }
 
     @Test
@@ -61,9 +72,9 @@ class ClickHouseLeaderboardTest {
             }
         }
         execute("INSERT INTO skin_equips_window (skin_id, pid, at) VALUES " + values);
-        refresh("skin_trending_ranking");
+        refresh("skin_trending_7d_ranking");
 
-        TrendingSkinsLeaderboard leaderboard = new TrendingSkinsLeaderboard(client);
+        Trending7dSkinsLeaderboard leaderboard = new Trending7dSkinsLeaderboard(client);
 
         assertEquals(List.of(6L, 7L, 8L), leaderboard.page(3, 5).stream().map(Ranked::id).toList());
         assertEquals(List.of(25L), leaderboard.page(20, 24).stream().map(Ranked::id).toList());
@@ -75,9 +86,9 @@ class ClickHouseLeaderboardTest {
 
     @Test
     void emptyRankingHasNoPagesAndZeroTotal() {
-        refresh("skin_trending_ranking");
+        refresh("skin_trending_7d_ranking");
 
-        TrendingSkinsLeaderboard leaderboard = new TrendingSkinsLeaderboard(client);
+        Trending7dSkinsLeaderboard leaderboard = new Trending7dSkinsLeaderboard(client);
 
         assertTrue(leaderboard.page(10, 0).isEmpty());
         assertEquals(0, leaderboard.count(Integer.MAX_VALUE));
@@ -85,9 +96,9 @@ class ClickHouseLeaderboardTest {
 
     @Test
     void pageOneOfAnEmptyClickHouseLeaderboardIsAnEmptyPage() {
-        refresh("skin_trending_ranking");
+        refresh("skin_trending_7d_ranking");
 
-        Pagination.Page<Ranked<Long>> page = firstPage(new TrendingSkinsLeaderboard(client));
+        Pagination.Page<Ranked<Long>> page = firstPage(new Trending7dSkinsLeaderboard(client));
 
         assertTrue(page.getItems().isEmpty());
         assertEquals(0, page.getTotalItems());
@@ -109,11 +120,11 @@ class ClickHouseLeaderboardTest {
     void refreshReplacesTheRankingInsteadOfAppending() {
         execute("INSERT INTO skin_equips_window (skin_id, pid, at) VALUES "
                 + "(1, 1, now()), (1, 2, now()), (1, 3, now()), (2, 1, now()), (2, 2, now())");
-        refresh("skin_trending_ranking");
+        refresh("skin_trending_7d_ranking");
         execute("INSERT INTO skin_equips_window (skin_id, pid, at) VALUES (2, 3, now()), (2, 4, now())");
-        refresh("skin_trending_ranking");
+        refresh("skin_trending_7d_ranking");
 
-        assertEquals(List.of(new Ranked<>(2L, 4L), new Ranked<>(1L, 3L)), new TrendingSkinsLeaderboard(client).page(10, 0));
+        assertEquals(List.of(new Ranked<>(2L, 4L), new Ranked<>(1L, 3L)), new Trending7dSkinsLeaderboard(client).page(10, 0));
     }
 
     @Test
