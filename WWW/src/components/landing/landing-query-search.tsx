@@ -2,7 +2,7 @@
 
 import { env } from "@/common/env";
 import Image from "next/image";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useSyncExternalStore } from "react";
 import QuerySearch, { type QuerySearchHandle } from "../lookup/query-search";
 
 interface Example {
@@ -29,14 +29,23 @@ function pickRandomExamples(): Example[] {
   return [...examples].sort(() => Math.random() - 0.5).slice(0, VISIBLE_EXAMPLES);
 }
 
+const serverExamples = examples.slice(0, VISIBLE_EXAMPLES);
+let clientExamples: Example[] | undefined;
+
+/** Picks once per page load so repeated snapshot reads stay referentially stable. */
+function getClientExamples(): Example[] {
+  clientExamples ??= pickRandomExamples();
+  return clientExamples;
+}
+
+function subscribeToNothing(): () => void {
+  return () => {};
+}
+
 export default function LandingQuerySearch() {
   const searchRef = useRef<QuerySearchHandle>(null);
-  // Randomised after mount so server and client markup match.
-  const [visibleExamples, setVisibleExamples] = useState<Example[]>(examples.slice(0, VISIBLE_EXAMPLES));
-
-  useEffect(() => {
-    setVisibleExamples(pickRandomExamples());
-  }, []);
+  // The server snapshot is used during hydration so markup matches, then React swaps in the random pick.
+  const visibleExamples = useSyncExternalStore(subscribeToNothing, getClientExamples, () => serverExamples);
 
   return (
     <div className="flex w-full max-w-xl flex-col items-center gap-3">
