@@ -5,6 +5,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
+import xyz.mcutils.backend.common.AdaptiveRateLimiter;
 import xyz.mcutils.backend.common.WebRequest;
 import xyz.mcutils.backend.model.token.turnstile.TurnstileResponse;
 
@@ -13,12 +14,14 @@ public class TurnstileService {
     private static final String API_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 
     private final WebRequest webRequest;
+    private final AdaptiveRateLimiter rateLimiter;
 
     @Value("${mc-utils.turnstile-key}")
     private String secretKey;
 
-    public TurnstileService(WebRequest webRequest) {
+    public TurnstileService(WebRequest webRequest, @Value("${mc-utils.request-limits.turnstile:20}") double requestsPerSecond) {
         this.webRequest = webRequest;
+        this.rateLimiter = new AdaptiveRateLimiter("turnstile", requestsPerSecond);
     }
 
     public TurnstileResponse validateToken(String token, String remoteIp) {
@@ -32,7 +35,7 @@ public class TurnstileService {
         if (remoteIp != null) {
             params.add("remoteip", remoteIp);
         }
-        ResponseEntity<TurnstileResponse> response = webRequest.request(API_URL).post(params).asResponse(TurnstileResponse.class);
+        ResponseEntity<TurnstileResponse> response = webRequest.request(API_URL, this.rateLimiter).post(params).asResponse(TurnstileResponse.class);
         return response.getBody();
     }
 }

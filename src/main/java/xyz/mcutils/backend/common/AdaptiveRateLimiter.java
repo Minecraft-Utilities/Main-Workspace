@@ -7,16 +7,16 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * A request rate that drops by a fifth when the upstream pushes back and creeps back up to a
- * ceiling while requests succeed. Shared by every caller of one upstream pool so a burst of
- * rejections slows them all down together.
+ * A request rate that starts at its ceiling, drops by a fifth when the upstream pushes back and
+ * recovers by 1% of the ceiling per success. One limiter belongs to one caller or feature, so
+ * a burst of rejections slows down everything that feature sends together.
  *
  * <p>Every limiter registers under its name so its current rate can be exported.
  */
 @SuppressWarnings("UnstableApiUsage")
 public class AdaptiveRateLimiter {
     private static final double MIN_REQUESTS_PER_SECOND = 1;
-    private static final double RATE_INCREMENT = 0.05;
+    private static final double RECOVERY_FRACTION = 0.01;
     private static final double SLOW_DOWN_FACTOR = 0.8;
     private static final Map<String, AdaptiveRateLimiter> REGISTERED = new ConcurrentHashMap<>();
     private static final long SLOW_DOWN_COOLDOWN_NANOS = Duration.ofSeconds(2).toNanos();
@@ -28,7 +28,7 @@ public class AdaptiveRateLimiter {
 
     public AdaptiveRateLimiter(String name, double maxRequestsPerSecond) {
         this.maxRequestsPerSecond = maxRequestsPerSecond;
-        this.limiter = RateLimiter.create(Math.max(MIN_REQUESTS_PER_SECOND, maxRequestsPerSecond / 4));
+        this.limiter = RateLimiter.create(Math.max(MIN_REQUESTS_PER_SECOND, maxRequestsPerSecond));
         REGISTERED.put(name, this);
     }
 
@@ -64,7 +64,7 @@ public class AdaptiveRateLimiter {
 
     public void speedUp() {
         synchronized (this.rateLock) {
-            this.limiter.setRate(Math.min(this.maxRequestsPerSecond, this.limiter.getRate() + RATE_INCREMENT));
+            this.limiter.setRate(Math.min(this.maxRequestsPerSecond, this.limiter.getRate() + this.maxRequestsPerSecond * RECOVERY_FRACTION));
         }
     }
 }

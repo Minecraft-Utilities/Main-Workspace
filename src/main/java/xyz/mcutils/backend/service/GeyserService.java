@@ -4,6 +4,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
+import xyz.mcutils.backend.common.AdaptiveRateLimiter;
 import xyz.mcutils.backend.common.WebRequest;
 import xyz.mcutils.backend.metric.impl.api.ExternalApiRequestsMetric;
 import xyz.mcutils.backend.model.token.geyser.GeyserGamertagToken;
@@ -24,11 +25,14 @@ public class GeyserService {
 
     private final WebRequest webRequest;
     private final String apiUrl;
+    private final AdaptiveRateLimiter rateLimiter;
 
     public GeyserService(
             WebRequest webRequest,
-            @Value("${mc-utils.geyser.api-url:https://api.geysermc.org}") String apiUrl
+            @Value("${mc-utils.geyser.api-url:https://api.geysermc.org}") String apiUrl,
+            @Value("${mc-utils.request-limits.geyser:10}") double requestsPerSecond
     ) {
+        this.rateLimiter = new AdaptiveRateLimiter("geyser", requestsPerSecond);
         this.webRequest = webRequest;
         this.apiUrl = apiUrl.endsWith("/") ? apiUrl.substring(0, apiUrl.length() - 1) : apiUrl;
     }
@@ -45,7 +49,7 @@ public class GeyserService {
         boolean success = false;
         try {
             GeyserXuidToken result = this.webRequest
-                    .request(this.apiUrl + "/v2/xbox/xuid/" + encodePathSegment(gamertag))
+                    .request(this.apiUrl + "/v2/xbox/xuid/" + encodePathSegment(gamertag), this.rateLimiter)
                     .as(GeyserXuidToken.class);
             success = result != null;
             return result == null ? null : result.xuid();
@@ -66,7 +70,7 @@ public class GeyserService {
         boolean success = false;
         try {
             GeyserGamertagToken result = this.webRequest
-                    .request(this.apiUrl + "/v2/xbox/gamertag/" + xuid)
+                    .request(this.apiUrl + "/v2/xbox/gamertag/" + xuid, this.rateLimiter)
                     .as(GeyserGamertagToken.class);
             success = result != null;
             return result == null ? null : result.gamertag();
@@ -87,7 +91,7 @@ public class GeyserService {
         boolean success = false;
         try {
             GeyserSkinToken result = this.webRequest
-                    .request(this.apiUrl + "/v2/skin/" + xuid)
+                    .request(this.apiUrl + "/v2/skin/" + xuid, this.rateLimiter)
                     .as(GeyserSkinToken.class);
             if (result == null || result.textureId() == null || result.textureId().isBlank()) {
                 return null;

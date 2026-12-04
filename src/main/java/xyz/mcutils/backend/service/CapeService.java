@@ -58,6 +58,7 @@ public class CapeService {
     private final OwnerPages ownerPages;
     private final TopCapesLeaderboard topCapesLeaderboard;
     private final WebRequest webRequest;
+    private final AdaptiveRateLimiter textureRateLimiter;
     private final CoalescingLoader<String, byte[]> textureLoader = new CoalescingLoader<>(Main.EXECUTOR);
     private final CoalescingLoader<String, CapeRow> capeCreationLoader = new CoalescingLoader<>(Runnable::run);
     private final com.google.common.cache.Cache<String, byte[]> renderedCapeCache;
@@ -81,7 +82,9 @@ public class CapeService {
                        OwnerRepository ownerRepository, PlayerIdRepository playerIdRepository, OwnerPages ownerPages,
                        TopCapesLeaderboard topCapesLeaderboard, WebRequest webRequest,
                        PlatformTransactionManager transactionManager, CacheProperties cacheProperties,
-                       @Value("${mc-utils.renderer.cape.cache}") boolean renderCacheFlag) {
+                       @Value("${mc-utils.renderer.cape.cache}") boolean renderCacheFlag,
+                       @Value("${mc-utils.request-limits.cape-texture:200}") double textureRequestsPerSecond) {
+        this.textureRateLimiter = new AdaptiveRateLimiter("cape-texture", textureRequestsPerSecond);
         this.cacheEnabled = cacheProperties.allows(renderCacheFlag);
         this.renderedCapeCache = com.google.common.cache.CacheBuilder.newBuilder()
                 .expireAfterAccess(6, java.util.concurrent.TimeUnit.HOURS)
@@ -265,7 +268,7 @@ public class CapeService {
                 return stored;
             }
             log.debug("Downloading cape image for cape {}", cape.getTextureId());
-            byte[] bytes = webRequest.request(cape.getRawTextureUrl()).asBytes();
+            byte[] bytes = webRequest.request(cape.getRawTextureUrl(), this.textureRateLimiter).asBytes();
             if (bytes == null) {
                 throw new IllegalStateException("Cape image for cape '%s' was not found".formatted(cape.getTextureId()));
             }

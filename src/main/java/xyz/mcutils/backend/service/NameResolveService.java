@@ -93,9 +93,7 @@ public class NameResolveService {
 
     private boolean resolveChunk(NameSweepChecksMetric.Source source, int length, List<String> chunk, AdaptiveRateLimiter rateLimiter) {
         try {
-            rateLimiter.acquire();
-            List<MojangUsernameToUuidToken> tokens = this.mojangService.getUuidsFromUsernames(chunk);
-            rateLimiter.speedUp();
+            List<MojangUsernameToUuidToken> tokens = this.mojangService.getUuidsFromUsernames(chunk, rateLimiter);
 
             Map<String, UUID> resolved = new LinkedHashMap<>();
             for (MojangUsernameToUuidToken token : tokens) {
@@ -114,7 +112,6 @@ public class NameResolveService {
             record(source, length, NameSweepChecksMetric.Outcome.ALREADY_QUEUED, newPlayers.size() - enqueued);
             return true;
         } catch (RateLimitException exception) {
-            rateLimiter.slowDown();
             return false;
         }
     }

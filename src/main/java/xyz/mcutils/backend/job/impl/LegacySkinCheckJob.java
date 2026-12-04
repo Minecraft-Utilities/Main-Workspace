@@ -114,7 +114,6 @@ public class LegacySkinCheckJob implements Job {
             if (!context.isRunning()) {
                 break;
             }
-            rateLimiter.acquire();
             futures.add(Main.EXECUTOR.submit(() -> {
                 results.add(checkLegacy(textureId));
                 return null;
@@ -155,8 +154,7 @@ public class LegacySkinCheckJob implements Job {
     private CheckResult checkLegacy(String textureId) {
         try {
             String textureUrl = texturesEndpoint + "/texture/" + textureId;
-            byte[] bytes = webRequest.request(textureUrl).asBytes();
-            rateLimiter.speedUp();
+            byte[] bytes = webRequest.request(textureUrl, rateLimiter).asBytes();
             if (bytes == null) {
                 log.debug("No response fetching skin texture {}", textureId);
             }
@@ -168,7 +166,6 @@ public class LegacySkinCheckJob implements Job {
             }
             return CheckResult.success(textureId, legacy);
         } catch (RateLimitException e) {
-            rateLimiter.slowDown();
             log.debug("Rate limited checking legacy status for {}, will retry", textureId);
             return CheckResult.retry(textureId);
         } catch (ResourceAccessException e) {

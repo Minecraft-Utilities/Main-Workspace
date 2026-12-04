@@ -3,8 +3,6 @@ package xyz.mcutils.backend.model.domain.skin;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import lombok.*;
 import lombok.extern.slf4j.Slf4j;
-import xyz.mcutils.backend.common.ImageUtils;
-import xyz.mcutils.backend.common.WebRequest;
 import xyz.mcutils.backend.common.renderer.PartRenderable;
 import xyz.mcutils.backend.common.renderer.RenderOptions;
 import xyz.mcutils.backend.common.renderer.SkinRenderer;
@@ -130,22 +128,6 @@ public class Skin extends Texture implements PartRenderable<Skin, Skin.SkinPart>
             name.append(Character.toUpperCase(token.charAt(0))).append(token.substring(1).toLowerCase());
         }
         return name.toString();
-    }
-
-    /**
-     * Checks if a skin is a legacy skin.
-     *
-     * @param textureUrl the texture url of the skin
-     * @return true if the skin is a legacy skin, false otherwise
-     */
-    public static boolean isLegacySkin(String textureUrl, WebRequest webRequest) {
-        try {
-            BufferedImage image = ImageUtils.decodeImage(webRequest.request(textureUrl).asBytes());
-            return image.getWidth() == 64 && image.getHeight() == 32;
-        } catch (IllegalStateException exception) {
-            log.debug("Failed to determine legacy skin status for texture URL: {}", textureUrl, exception);
-            return false;
-        }
     }
 
     @Override

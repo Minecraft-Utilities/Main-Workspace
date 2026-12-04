@@ -115,12 +115,10 @@ public class PreviousUsernameResolveJob implements Job {
             futures.add(Main.EXECUTOR.submit(() -> {
                 try {
                     Totals chunkTotals = resolveChunk(chunk, now);
-                    this.requestRateLimiter.speedUp();
                     return chunkTotals;
                 } catch (RateLimitException e) {
                     log.debug("Previous username chunk rate limited for {} names, postponing", chunk.size());
                     postpone(chunk, now);
-                    this.requestRateLimiter.slowDown();
                     return new Totals(0, 0, 0, 0, chunk.size(), chunk.size());
                 } catch (Exception e) {
                     log.warn("Previous username chunk failed for {} names, postponing: {}", chunk.size(), e.toString());
@@ -138,8 +136,7 @@ public class PreviousUsernameResolveJob implements Job {
     }
 
     private Totals resolveChunk(List<String> chunk, Instant now) {
-        this.requestRateLimiter.acquire();
-        List<MojangUsernameToUuidToken> tokens = this.mojangService.getUuidsFromUsernames(chunk);
+        List<MojangUsernameToUuidToken> tokens = this.mojangService.getUuidsFromUsernames(chunk, this.requestRateLimiter);
 
         Map<String, UUID> resolved = new LinkedHashMap<>();
         for (MojangUsernameToUuidToken token : tokens) {

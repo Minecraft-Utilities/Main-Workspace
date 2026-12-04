@@ -59,12 +59,6 @@ public class WebRequest {
     @Value("${mc-utils.http-proxy:}")
     private String httpProxy;
 
-    private final HostRateLimiters hostRateLimiters;
-
-    public WebRequest(HostRateLimiters hostRateLimiters) {
-        this.hostRateLimiters = hostRateLimiters;
-    }
-
     private RestClient client;
     private RestClient mojangProfileClient;
 
@@ -117,12 +111,22 @@ public class WebRequest {
                 .build();
     }
 
-    public RequestBuilder request(String url) {
-        return new RequestBuilder(url, client);
+    /**
+     * Starts a request on the shared connection pool.
+     *
+     * @param rateLimiter the caller's limiter; it paces this request and learns from its outcome
+     */
+    public RequestBuilder request(String url, AdaptiveRateLimiter rateLimiter) {
+        return new RequestBuilder(url, client, rateLimiter);
     }
 
-    public RequestBuilder mojangProfileRequest(String url) {
-        return new RequestBuilder(url, mojangProfileClient);
+    /**
+     * Starts a request on the dedicated Mojang profile connection pool.
+     *
+     * @param rateLimiter the caller's limiter; it paces this request and learns from its outcome
+     */
+    public RequestBuilder mojangProfileRequest(String url, AdaptiveRateLimiter rateLimiter) {
+        return new RequestBuilder(url, mojangProfileClient, rateLimiter);
     }
 
     private static final int MAX_ERROR_BODY_LENGTH = 200;
@@ -138,16 +142,16 @@ public class WebRequest {
         private boolean useProxy;
         private final AdaptiveRateLimiter rateLimiter;
 
-        private RequestBuilder(String url, RestClient restClient) {
+        private RequestBuilder(String url, RestClient restClient, AdaptiveRateLimiter rateLimiter) {
             this.url = url;
             this.restClient = restClient;
-            this.rateLimiter = hostRateLimiters.forUrl(url);
+            this.rateLimiter = rateLimiter;
         }
 
         /**
-         * Waits for the host's rate limiter, runs the request and feeds the outcome back: 2xx
-         * speeds the host up; 429, 5xx and transport failures slow it down; other statuses (404
-         * and friends) say nothing about the host's load.
+         * Waits for the caller's rate limiter, runs the request and feeds the outcome back: 2xx
+         * speeds it up; 429, 5xx and transport failures slow it down; other statuses (404
+         * and friends) say nothing about the upstream's load.
          */
         private <R> R paced(Supplier<R> call) {
             this.rateLimiter.acquire();

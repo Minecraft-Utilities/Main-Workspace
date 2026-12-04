@@ -90,15 +90,17 @@ mc-utils:
     connection-request-timeout-ms: 60000
     socket-timeout-ms: 10000
     connection-time-to-live-seconds: 60
-    # Ceiling in requests per second for each upstream host; every outbound request is paced by
-    # its host's adaptive limiter, which backs off on 429, 5xx and IO errors. Hosts not listed
-    # use default-rate-limit.
-    default-rate-limit: 20
-    rate-limits:
-      "[sessionserver.mojang.com]": 240
-      "[api.mojang.com]": 120
-      "[textures.minecraft.net]": 200
-      "[api.geysermc.org]": 10
+
+  # Ceiling in requests per second of each caller's adaptive limiter. A limiter starts at its
+  # ceiling and backs off on 429, 5xx and IO errors, so these only cap the best case.
+  request-limits:
+    skin-texture: 200
+    cape-texture: 200
+    turnstile: 20
+    server-registry: 20
+    geyser: 10
+    mojang-profile: 240
+    mojang-username: 120
 
   # Dedicated pool for Mojang profile/username lookups (refresh + submit queues).
   mojang-profile:
