@@ -24,11 +24,11 @@ import xyz.mcutils.backend.service.StorageService;
 import java.awt.image.BufferedImage;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Queue;
-import java.util.Set;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Future;
 
@@ -78,7 +78,7 @@ public class LegacySkinCheckJob implements Job {
 
     @Override
     public JobResult run(JobContext context) {
-        Optional<List<String>> batch = checkQueue.blockingTakeBatch(BATCH_SIZE, EMPTY_QUEUE_BLOCK);
+        Optional<List<RedisQueue.Delivery>> batch = checkQueue.blockingTakeBatch(BATCH_SIZE, EMPTY_QUEUE_BLOCK);
         if (batch.isEmpty()) {
             return JobResult.IDLE;
         }
@@ -87,33 +87,24 @@ public class LegacySkinCheckJob implements Job {
     }
 
     /**
-     * Checks the batch. Anything popped that is not settled when this returns, whether by shutdown or a failure,
-     * goes back on the queue with its dedupe key intact.
+     * Checks the batch and acks what was settled. Retryable or unreached deliveries stay unacked, so the queue
+     * redelivers them once the visibility timeout passes.
      */
-    private void processBatch(List<String> batch, JobContext context) {
-        List<String> textureIds = batch.stream()
-                .filter(id -> id != null && !id.isBlank())
-                .map(String::trim)
-                .toList();
-        Set<String> settled = new HashSet<>();
-        try {
-            checkBatch(textureIds, context, settled);
-        } finally {
-            List<String> unsettled = textureIds.stream().filter(id -> !settled.contains(id)).toList();
-            if (!unsettled.isEmpty()) {
-                checkQueue.requeue(unsettled);
-            }
-        }
-    }
-
-    private void checkBatch(List<String> textureIds, JobContext context, Set<String> settled) {
+    private void processBatch(List<RedisQueue.Delivery> batch, JobContext context) {
         Queue<CheckResult> results = new ConcurrentLinkedQueue<>();
         List<Future<Void>> futures = new ArrayList<>();
+        Map<String, RedisQueue.Delivery> deliveries = new HashMap<>();
 
-        for (String textureId : textureIds) {
+        for (RedisQueue.Delivery delivery : batch) {
+            String textureId = delivery.payload() == null ? "" : delivery.payload().trim();
+            if (textureId.isEmpty()) {
+                checkQueue.ack(List.of(delivery));
+                continue;
+            }
             if (!context.isRunning()) {
                 break;
             }
+            deliveries.put(textureId, delivery);
             futures.add(Main.EXECUTOR.submit(() -> {
                 results.add(checkLegacy(textureId));
                 return null;
@@ -122,19 +113,19 @@ public class LegacySkinCheckJob implements Job {
 
         FutureUtils.awaitAll(futures, "legacy-skin-check");
 
-        List<String> completed = new ArrayList<>();
+        List<RedisQueue.Delivery> completed = new ArrayList<>();
         List<String> legacyIds = new ArrayList<>();
         List<String> modernIds = new ArrayList<>();
 
         for (CheckResult result : results) {
             switch (result.outcome()) {
                 case RETRY -> {
-                    // Not completed: it stays unsettled so processBatch requeues it.
+                    // Left unacked for redelivery.
                 }
-                case DROP -> completed.add(result.textureId());
+                case DROP -> completed.add(deliveries.get(result.textureId()));
                 case SUCCESS -> {
                     (result.legacy() ? legacyIds : modernIds).add(result.textureId());
-                    completed.add(result.textureId());
+                    completed.add(deliveries.get(result.textureId()));
                 }
             }
         }
@@ -144,11 +135,7 @@ public class LegacySkinCheckJob implements Job {
         if (!modernIds.isEmpty()) {
             skinRepository.updateLegacyByTextureIds(modernIds, false);
         }
-
-        settled.addAll(completed);
-        if (!completed.isEmpty()) {
-            checkQueue.removeDedupeKeys(completed);
-        }
+        checkQueue.ack(completed);
     }
 
     private CheckResult checkLegacy(String textureId) {

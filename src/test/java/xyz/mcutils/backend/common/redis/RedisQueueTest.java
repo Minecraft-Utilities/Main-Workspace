@@ -60,7 +60,11 @@ class RedisQueueTest {
     @AfterEach
     void cleanup() {
         if (producer != null && name != null) {
-            producer.delete(List.of(name, name + "-ids"));
+            List<String> keys = new ArrayList<>(List.of(name));
+            for (String dedupeKey : List.of("a", "b", "c", "k", "same")) {
+                keys.add(name + "-ids:" + dedupeKey);
+            }
+            producer.delete(keys);
         }
         if (producerFactory != null) {
             producerFactory.destroy();
@@ -75,16 +79,16 @@ class RedisQueueTest {
         assertEquals(new RedisQueue.EnqueueResult(2, 0), queue.enqueue(List.of(RedisQueue.QueueItem.of("a"), RedisQueue.QueueItem.of("b"))));
         assertEquals(new RedisQueue.EnqueueResult(1, 1), queue.enqueue(List.of(RedisQueue.QueueItem.of("a"), RedisQueue.QueueItem.of("c"))));
 
-        assertEquals(List.of("a", "b", "c"), producer.opsForList().range(name, 0, -1));
         assertEquals(3, queue.size());
+        assertEquals(List.of("a", "b", "c"), payloads(queue.blockingTakeBatch(10, Duration.ofSeconds(1)).orElseThrow()));
     }
 
     @Test
-    void duplicateKeysInOneBatchPushOnce() {
+    void duplicateKeysInOneBatchEnqueueOnce() {
         RedisQueue.EnqueueResult result = queue.enqueue(List.of(new RedisQueue.QueueItem("first", "k"), new RedisQueue.QueueItem("second", "k")));
 
         assertEquals(new RedisQueue.EnqueueResult(1, 1), result);
-        assertEquals(List.of("first"), producer.opsForList().range(name, 0, -1));
+        assertEquals(List.of("first"), payloads(queue.blockingTakeBatch(10, Duration.ofSeconds(1)).orElseThrow()));
     }
 
     @Test
@@ -115,49 +119,53 @@ class RedisQueueTest {
     }
 
     @Test
-    void dedupeSetExpiresAndIsRefreshedOnEveryEnqueue() {
+    void everyDedupeKeyHasItsOwnTtl() {
         queue.enqueue(List.of(RedisQueue.QueueItem.of("a")));
-        Long first = producer.getExpire(name + "-ids");
-        assertTrue(first != null && first > 0 && first <= 86400, "ttl was " + first);
-
-        producer.expire(name + "-ids", Duration.ofSeconds(10));
-        queue.enqueue(List.of(RedisQueue.QueueItem.of("b")));
-        Long refreshed = producer.getExpire(name + "-ids");
-        assertTrue(refreshed != null && refreshed > 86000, "ttl was " + refreshed);
+        Long ttl = producer.getExpire(name + "-ids:a");
+        assertTrue(ttl != null && ttl > 0 && ttl <= 86400, "ttl was " + ttl);
     }
 
     @Test
-    void removedDedupeKeyCanBeQueuedAgain() {
+    void ackReleasesTheDedupeKeyAndRemovesTheEntry() {
         queue.enqueue(List.of(RedisQueue.QueueItem.of("a")));
-        queue.removeDedupeKeys(List.of("a"));
+        List<RedisQueue.Delivery> batch = queue.blockingTakeBatch(10, Duration.ofSeconds(1)).orElseThrow();
 
+        assertEquals(0, queue.enqueue(List.of(RedisQueue.QueueItem.of("a"))).enqueued());
+
+        queue.ack(batch);
+
+        assertEquals(0, queue.size());
         assertEquals(1, queue.enqueue(List.of(RedisQueue.QueueItem.of("a"))).enqueued());
     }
 
     @Test
-    void requeueKeepsTheDedupeKeyOfAnInFlightItem() {
-        queue.enqueue(List.of(RedisQueue.QueueItem.of("a")));
-        Optional<List<String>> batch = queue.blockingTakeBatch(10, Duration.ofSeconds(1));
-        assertEquals(List.of("a"), batch.orElseThrow());
+    void unackedBatchIsRedeliveredAfterItsConsumerDies() throws Exception {
+        RedisQueue dying = new RedisQueue(producer, consumer, name, "dying", Duration.ofMillis(200));
+        RedisQueue survivor = new RedisQueue(producer, consumer, name, "survivor", Duration.ofMillis(200));
+        dying.enqueue(List.of(RedisQueue.QueueItem.of("a"), RedisQueue.QueueItem.of("b")));
+        assertEquals(List.of("a", "b"), payloads(dying.blockingTakeBatch(10, Duration.ofSeconds(1)).orElseThrow()));
 
-        queue.requeue(batch.get());
+        Thread.sleep(400);
 
-        assertEquals(1, queue.size());
-        assertEquals(0, queue.enqueue(List.of(RedisQueue.QueueItem.of("a"))).enqueued());
+        List<RedisQueue.Delivery> redelivered = survivor.blockingTakeBatch(10, Duration.ofSeconds(1)).orElseThrow();
+        assertEquals(List.of("a", "b"), payloads(redelivered));
+        assertEquals(0, survivor.enqueue(List.of(RedisQueue.QueueItem.of("a"))).enqueued());
+        survivor.ack(redelivered);
+        assertEquals(0, queue.size());
     }
 
     @Test
     void takeBatchDrainsUpToBatchSizeAndTimesOutWhenEmpty() {
         queue.enqueue(List.of(RedisQueue.QueueItem.of("a"), RedisQueue.QueueItem.of("b"), RedisQueue.QueueItem.of("c")));
 
-        assertEquals(List.of("a", "b"), queue.blockingTakeBatch(2, Duration.ofSeconds(1)).orElseThrow());
-        assertEquals(List.of("c"), queue.blockingTakeBatch(2, Duration.ofSeconds(1)).orElseThrow());
+        assertEquals(List.of("a", "b"), payloads(queue.blockingTakeBatch(2, Duration.ofSeconds(1)).orElseThrow()));
+        assertEquals(List.of("c"), payloads(queue.blockingTakeBatch(2, Duration.ofSeconds(1)).orElseThrow()));
         assertTrue(queue.blockingTakeBatch(2, Duration.ofSeconds(1)).isEmpty());
     }
 
     @Test
     void blockedConsumerDoesNotDelayProducers() throws Exception {
-        CompletableFuture<Optional<List<String>>> blocked = CompletableFuture.supplyAsync(() -> queue.blockingTakeBatch(10, Duration.ofSeconds(2)));
+        CompletableFuture<Optional<List<RedisQueue.Delivery>>> blocked = CompletableFuture.supplyAsync(() -> queue.blockingTakeBatch(10, Duration.ofSeconds(2)));
         Thread.sleep(300);
 
         long start = System.nanoTime();
@@ -165,8 +173,12 @@ class RedisQueueTest {
         queue.enqueue(List.of(RedisQueue.QueueItem.of("late")));
         long elapsedMs = (System.nanoTime() - start) / 1_000_000;
 
-        assertEquals(List.of("late"), blocked.get().orElseThrow());
+        assertEquals(List.of("late"), payloads(blocked.get().orElseThrow()));
         assertTrue(elapsedMs < 500, "producer waited " + elapsedMs + "ms behind the blocking consumer");
+    }
+
+    private static List<String> payloads(List<RedisQueue.Delivery> deliveries) {
+        return deliveries.stream().map(RedisQueue.Delivery::payload).toList();
     }
 
     private static RedisTemplate<String, String> template(LettuceConnectionFactory factory) {

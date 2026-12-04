@@ -25,7 +25,6 @@ import xyz.mcutils.backend.service.PlayerSubmitService.QueueEntry;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -69,7 +68,7 @@ public class PlayerSubmitJob implements Job {
 
     @Override
     public JobResult run(JobContext context) {
-        Optional<List<String>> batch = submitQueue.blockingTakeBatch(BATCH_SIZE, EMPTY_QUEUE_BLOCK);
+        Optional<List<RedisQueue.Delivery>> batch = submitQueue.blockingTakeBatch(BATCH_SIZE, EMPTY_QUEUE_BLOCK);
         if (batch.isEmpty()) {
             return JobResult.IDLE;
         }
@@ -77,137 +76,122 @@ public class PlayerSubmitJob implements Job {
         return JobResult.WORKED;
     }
 
-    private void processBatch(List<String> batch, JobContext context) {
-        List<QueueEntry> entries = parseEntries(batch);
-        if (entries.isEmpty()) {
+    private void processBatch(List<RedisQueue.Delivery> batch, JobContext context) {
+        List<Submission> submissions = parseSubmissions(batch);
+        if (submissions.isEmpty()) {
             return;
         }
-        List<QueueEntry> toProcess = filterExisting(entries);
-        Map<UUID, Long> submitterCounts = processEntries(toProcess, context);
+        List<Submission> toProcess = filterExisting(submissions);
+        Map<UUID, Long> submitterCounts = fetchAndStore(toProcess, context);
         playerService.incrementSubmittedUuids(submitterCounts);
     }
 
-    private List<QueueEntry> parseEntries(List<String> batch) {
-        return batch.stream()
-                .map(QueueEntry::fromRedisValue)
-                .filter(Optional::isPresent)
-                .map(Optional::get)
-                .toList();
+    /**
+     * Unparseable deliveries are acked: retrying cannot make them valid.
+     */
+    private List<Submission> parseSubmissions(List<RedisQueue.Delivery> batch) {
+        List<Submission> submissions = new ArrayList<>();
+        List<RedisQueue.Delivery> unparseable = new ArrayList<>();
+        for (RedisQueue.Delivery delivery : batch) {
+            Optional<QueueEntry> entry = QueueEntry.fromRedisValue(delivery.payload());
+            if (entry.isPresent()) {
+                submissions.add(new Submission(delivery, entry.get()));
+            } else {
+                unparseable.add(delivery);
+            }
+        }
+        submitQueue.ack(unparseable);
+        return submissions;
     }
 
-    private List<QueueEntry> filterExisting(List<QueueEntry> entries) {
-        Set<UUID> existingIds = playerService.getExistingPlayerIds(entries.stream().map(QueueEntry::playerId).toList());
+    private List<Submission> filterExisting(List<Submission> submissions) {
+        Set<UUID> existingIds = playerService.getExistingPlayerIds(submissions.stream().map(submission -> submission.entry().playerId()).toList());
         if (!existingIds.isEmpty()) {
-            List<String> duplicateIds = entries.stream()
-                    .filter(e -> existingIds.contains(e.playerId()))
-                    .map(e -> e.playerId().toString())
-                    .toList();
-            submitQueue.removeDedupeKeys(duplicateIds);
+            submitQueue.ack(submissions.stream()
+                    .filter(submission -> existingIds.contains(submission.entry().playerId()))
+                    .map(Submission::delivery)
+                    .toList());
         }
-        return entries.stream().filter(e -> !existingIds.contains(e.playerId())).toList();
+        return submissions.stream().filter(submission -> !existingIds.contains(submission.entry().playerId())).toList();
     }
 
     /**
-     * Fetches and stores the entries. Anything popped from the queue that is not settled when this returns, whether
-     * by shutdown or a failure, goes back on the queue with its dedupe key intact.
+     * Fetches and stores the entries, then acks the settled ones. Rate-limited or timed-out fetches and anything
+     * not reached on shutdown stay unacked, so the queue redelivers them after the visibility timeout.
      */
-    private Map<UUID, Long> processEntries(List<QueueEntry> toProcess, JobContext context) {
-        Set<UUID> settled = new HashSet<>();
-        try {
-            return fetchAndStore(toProcess, context, settled);
-        } finally {
-            List<String> unsettled = toProcess.stream()
-                    .filter(entry -> !settled.contains(entry.playerId()))
-                    .map(QueueEntry::toRedisValue)
-                    .toList();
-            if (!unsettled.isEmpty()) {
-                submitQueue.requeue(unsettled);
-            }
-        }
-    }
-
-    private Map<UUID, Long> fetchAndStore(List<QueueEntry> toProcess, JobContext context, Set<UUID> settled) {
+    private Map<UUID, Long> fetchAndStore(List<Submission> toProcess, JobContext context) {
         Queue<FetchResult> fetchResults = new ConcurrentLinkedQueue<>();
-        Set<String> idsToRemoveFromQueue = new HashSet<>();
         Map<UUID, Long> submitterCounts = new HashMap<>();
         List<MojangProfileToken> tokensToSave = new ArrayList<>();
         List<FetchResult> successResults = new ArrayList<>();
+        List<RedisQueue.Delivery> settled = new ArrayList<>();
 
         for (int offset = 0; offset < toProcess.size(); offset += CONCURRENT_FETCHES) {
             if (!context.isRunning()) {
                 break;
             }
             int end = Math.min(offset + CONCURRENT_FETCHES, toProcess.size());
-            List<QueueEntry> slice = toProcess.subList(offset, end);
+            List<Submission> slice = toProcess.subList(offset, end);
             List<Future<Void>> futures = new ArrayList<>();
-            for (QueueEntry entry : slice) {
+            for (Submission submission : slice) {
                 futures.add(Main.EXECUTOR.submit(() -> {
-                    fetchResults.add(fetchProfile(entry));
+                    fetchResults.add(fetchProfile(submission));
                     return null;
                 }));
             }
             FutureUtils.awaitAll(futures, "submit");
         }
 
-        Set<UUID> retryable = new HashSet<>();
         for (FetchResult result : fetchResults) {
             if (result.outcome() == PlayerSubmitProcessingMetric.Outcome.RATE_LIMITED
                     || result.outcome() == PlayerSubmitProcessingMetric.Outcome.TIMED_OUT) {
-                retryable.add(result.entry().playerId());
-            } else {
-                idsToRemoveFromQueue.add(result.entry().playerId().toString());
-                if (result.token() != null) {
-                    tokensToSave.add(result.token());
-                    successResults.add(result);
-                }
+                continue;
+            }
+            settled.add(result.submission().delivery());
+            if (result.token() != null) {
+                tokensToSave.add(result.token());
+                successResults.add(result);
             }
         }
 
         if (!tokensToSave.isEmpty()) {
             playerService.createPlayers(tokensToSave);
             for (FetchResult result : successResults) {
-                if (result.entry().submittedBy() != null) {
-                    submitterCounts.merge(result.entry().submittedBy(), 1L, Long::sum);
+                UUID submittedBy = result.submission().entry().submittedBy();
+                if (submittedBy != null) {
+                    submitterCounts.merge(submittedBy, 1L, Long::sum);
                 }
             }
         }
 
-        // Retryable entries stay unsettled so the caller requeues them with everything that was never fetched.
-        for (FetchResult result : fetchResults) {
-            if (!retryable.contains(result.entry().playerId())) {
-                settled.add(result.entry().playerId());
-            }
-        }
-        submitQueue.removeDedupeKeys(idsToRemoveFromQueue);
+        submitQueue.ack(settled);
         return submitterCounts;
     }
 
-    private FetchResult fetchProfile(QueueEntry entry) {
+    private FetchResult fetchProfile(Submission submission) {
+        QueueEntry entry = submission.entry();
         long processStart = System.currentTimeMillis();
         try {
             MojangProfileToken token = mojangService.getProfile(entry.playerId().toString());
             if (token == null) {
                 log.warn("Player with uuid '{}' was not found", entry.playerId());
                 recordOutcome(PlayerSubmitProcessingMetric.Outcome.NOT_FOUND, processStart);
-                return new FetchResult(entry, null, PlayerSubmitProcessingMetric.Outcome.NOT_FOUND, processStart);
+                return new FetchResult(submission, null, PlayerSubmitProcessingMetric.Outcome.NOT_FOUND, processStart);
             }
             recordOutcome(PlayerSubmitProcessingMetric.Outcome.CREATED, processStart);
-            return new FetchResult(entry, token, PlayerSubmitProcessingMetric.Outcome.CREATED, processStart);
+            return new FetchResult(submission, token, PlayerSubmitProcessingMetric.Outcome.CREATED, processStart);
         } catch (NotFoundException e) {
             log.debug("Player {} not found on Mojang, removing from queue", entry.playerId(), e);
             recordOutcome(PlayerSubmitProcessingMetric.Outcome.NOT_FOUND, processStart);
-            return new FetchResult(entry, null, PlayerSubmitProcessingMetric.Outcome.NOT_FOUND, processStart);
+            return new FetchResult(submission, null, PlayerSubmitProcessingMetric.Outcome.NOT_FOUND, processStart);
         } catch (RateLimitException e) {
-            // The HTTP layer throws the plain RateLimitException (not the never-thrown
-            // MojangAPIRateLimitException subclass); without this catch the popped entry
-            // was silently dropped: never requeued, and its dedupe key stayed in the set,
-            // permanently blocking future enqueues of that player.
+            // The HTTP layer throws the plain RateLimitException, not the never-thrown MojangAPIRateLimitException subclass.
             recordOutcome(PlayerSubmitProcessingMetric.Outcome.RATE_LIMITED, processStart);
-            return new FetchResult(entry, null, PlayerSubmitProcessingMetric.Outcome.RATE_LIMITED, processStart);
+            return new FetchResult(submission, null, PlayerSubmitProcessingMetric.Outcome.RATE_LIMITED, processStart);
         } catch (ResourceAccessException e) {
-            log.debug("Timed out fetching profile for {}, re-queuing", entry.playerId());
+            log.debug("Timed out fetching profile for {}, leaving it for redelivery", entry.playerId());
             recordOutcome(PlayerSubmitProcessingMetric.Outcome.TIMED_OUT, processStart);
-            return new FetchResult(entry, null, PlayerSubmitProcessingMetric.Outcome.TIMED_OUT, processStart);
+            return new FetchResult(submission, null, PlayerSubmitProcessingMetric.Outcome.TIMED_OUT, processStart);
         }
     }
 
@@ -215,5 +199,7 @@ public class PlayerSubmitJob implements Job {
         MetricService.getMetric(PlayerSubmitProcessingMetric.class).record(outcome, System.currentTimeMillis() - startMs);
     }
 
-    private record FetchResult(QueueEntry entry, MojangProfileToken token, PlayerSubmitProcessingMetric.Outcome outcome, long processStart) {}
+    private record Submission(RedisQueue.Delivery delivery, QueueEntry entry) {}
+
+    private record FetchResult(Submission submission, MojangProfileToken token, PlayerSubmitProcessingMetric.Outcome outcome, long processStart) {}
 }
