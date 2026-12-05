@@ -25,6 +25,12 @@ export const TOOLS = {
 /** Every tool in navigation order. */
 export const TOOL_LINKS: ToolLink[] = Object.values(TOOLS);
 
+/** Tools shown directly in the desktop navbar. */
+export const NAV_LINKS: ToolLink[] = [TOOLS.skins, TOOLS.capes, TOOLS.names, TOOLS.players, TOOLS.status];
+
+/** Tools grouped under the navbar "Tools" dropdown, which sits after `NAV_LINKS`. */
+export const NAV_DROPDOWN_LINKS: ToolLink[] = [TOOLS.ip];
+
 export const RESOURCE_LINKS = [
   { name: "Source Code", href: "https://github.com/Minecraft-Utilities" },
   { name: "Documentation", href: "https://mc.fascinated.cc/api/swagger-ui/index.html" },

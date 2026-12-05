@@ -1,7 +1,7 @@
 "use client";
 
-import { RESOURCE_LINKS, TOOL_LINKS } from "@/components/tool-links";
 import { cn } from "@/common/utils";
+import { NAV_DROPDOWN_LINKS, NAV_LINKS, RESOURCE_LINKS, TOOL_LINKS } from "@/components/tool-links";
 import { ExternalLink, MenuIcon } from "lucide-react";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
@@ -9,6 +9,14 @@ import { type ReactNode, useState } from "react";
 import SimpleLink from "../simple-link";
 import { Button } from "../ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "../ui/dialog";
+import {
+  NavigationMenu,
+  NavigationMenuContent,
+  NavigationMenuItem,
+  NavigationMenuLink,
+  NavigationMenuList,
+  NavigationMenuTrigger,
+} from "../ui/navigation-menu";
 import QuerySearchNavbar from "./query-search-navbar";
 
 function isActivePath(pathname: string, href: string) {
@@ -29,9 +37,10 @@ export default function Navbar() {
           </SimpleLink>
 
           <div className="hidden items-center gap-1 md:flex">
-            {TOOL_LINKS.map(link => (
+            {NAV_LINKS.map(link => (
               <NavLink key={link.href} name={link.name} href={link.href} />
             ))}
+            <ToolsMenu />
           </div>
         </div>
 
@@ -97,6 +106,42 @@ function NavLink({ name, href }: { name: string; href: string }) {
     >
       {name}
     </SimpleLink>
+  );
+}
+
+function ToolsMenu() {
+  const pathname = usePathname();
+  const active = NAV_DROPDOWN_LINKS.some(link => isActivePath(pathname, link.href));
+
+  return (
+    <NavigationMenu viewport={false}>
+      <NavigationMenuList>
+        <NavigationMenuItem>
+          <NavigationMenuTrigger
+            className={cn(
+              "hover:text-foreground data-[state=open]:text-foreground h-14 rounded-none bg-transparent px-3 hover:bg-transparent focus:bg-transparent data-[state=open]:bg-transparent data-[state=open]:hover:bg-transparent data-[state=open]:focus:bg-transparent",
+              active ? "text-foreground shadow-[inset_0_-2px_0_var(--ring)]" : "text-muted-foreground"
+            )}
+          >
+            Tools
+          </NavigationMenuTrigger>
+          <NavigationMenuContent className="border-border-strong shadow-overlay md:w-48">
+            {NAV_DROPDOWN_LINKS.map(link => (
+              <NavigationMenuLink key={link.href} asChild>
+                <SimpleLink
+                  href={link.href}
+                  draggable={false}
+                  className="hover:bg-control flex-row items-center gap-2 px-3 py-2 whitespace-nowrap"
+                >
+                  <link.icon aria-hidden />
+                  {link.name}
+                </SimpleLink>
+              </NavigationMenuLink>
+            ))}
+          </NavigationMenuContent>
+        </NavigationMenuItem>
+      </NavigationMenuList>
+    </NavigationMenu>
   );
 }
 

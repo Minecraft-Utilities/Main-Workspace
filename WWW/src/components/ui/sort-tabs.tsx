@@ -94,7 +94,7 @@ export function SortTabs({ items, value, label, className }: SortTabsProps) {
     <nav
       aria-label={label}
       className={cn(
-        "border-border flex w-full [scrollbar-width:none] items-end overflow-x-auto border-b [&::-webkit-scrollbar]:hidden",
+        "border-border -mt-4 flex w-full [scrollbar-width:none] items-end overflow-x-auto border-b [&::-webkit-scrollbar]:hidden",
         className
       )}
     >

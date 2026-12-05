@@ -39,7 +39,7 @@ export function PageHeader({ children, actions, className }: PageHeaderProps) {
   return (
     <header
       className={cn(
-        "flex w-full flex-col items-center gap-3 text-center sm:items-stretch sm:text-left",
+        "-mb-4 flex w-full flex-col items-center gap-3 text-center sm:items-stretch sm:text-left",
         className
       )}
     >
@@ -60,7 +60,7 @@ export interface PageTitleProps {
 
 export function PageTitle({ children, className }: PageTitleProps) {
   return (
-    <header className={cn("w-full text-center sm:text-left", className)}>
+    <header className={cn("-mb-4 w-full text-center sm:text-left", className)}>
       <h1 className={PAGE_TITLE_CLASS}>{children}</h1>
     </header>
   );
