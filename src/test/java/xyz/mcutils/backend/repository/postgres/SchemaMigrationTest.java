@@ -53,7 +53,21 @@ class SchemaMigrationTest {
 
         flyway("72").migrate();
         seedOldSchema();
+        flyway("74").migrate();
+        seedEventStoreStage();
         flyway(null).migrate();
+    }
+
+    private static void seedEventStoreStage() {
+        jdbc.update("INSERT INTO skin_trending (skin_id, heat) VALUES ((SELECT id FROM skins LIMIT 1), 5)");
+        jdbc.update("INSERT INTO skin_current_owners (skin_id, owners) VALUES ((SELECT id FROM skins LIMIT 1), 3)");
+        jdbc.update("INSERT INTO username_change_events (player_id, new_username, previous_username, timestamp) "
+                + "VALUES (?, 'TopSubmitter', 'OldName', now())", TOP_SUBMITTER);
+        jdbc.update("INSERT INTO player_refresh_state (player_id, next_refresh_at, last_updated) VALUES (?, now(), now())",
+                TOP_SUBMITTER);
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM player_monthly_views_old", Integer.class));
+        assertTrue(columnExists("skins", "first_seen_using_player_id"));
+        assertTrue(columnExists("capes", "first_seen_using_player_id"));
     }
 
     @AfterAll
@@ -143,7 +157,6 @@ class SchemaMigrationTest {
     @Test
     void sweepIsSeededAndTheOldViewsAreCopied() {
         assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM refresh_sweep WHERE id = 1 AND pass = 1 AND cursor_pid = 0", Integer.class));
-        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM player_monthly_views_old", Integer.class));
         assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM player_monthly_views", Integer.class));
     }
 
@@ -152,13 +165,30 @@ class SchemaMigrationTest {
         assertFalse(columnExists("skins", "unique_owners"));
         assertFalse(columnExists("capes", "unique_owners"));
         assertFalse(columnExists("capes", "current_owners"));
-        assertTrue(columnExists("skins", "first_seen_using_player_id"));
 
         assertEquals(0, jdbc.queryForObject(
                 "SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal AND tgrelid::regclass::text IN ('players')",
                 Integer.class));
         assertEquals(0, jdbc.queryForObject(
                 "SELECT count(*) FROM pg_proc WHERE proname LIKE 'fn\\_%' ESCAPE '\\'", Integer.class));
+    }
+
+    @Test
+    void preEventStoreTablesAreDroppedAndCoreRowsSurvive() {
+        for (String table : List.of("player_skin_adoptions", "player_cape_adoptions", "skin_current_owners",
+                "username_change_events", "player_name_change_counts", "player_refresh_state", "skin_trending",
+                "counter_deltas", "player_view_events", "player_monthly_views_old")) {
+            assertFalse(tableExists(table), table);
+        }
+        assertFalse(jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'owner_counter')", Boolean.class));
+        assertFalse(jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM pg_class WHERE relname = 'username_change_events_seq')", Boolean.class));
+        assertFalse(columnExists("skins", "first_seen_using_player_id"));
+        assertFalse(columnExists("capes", "first_seen_using_player_id"));
+
+        assertEquals(3, jdbc.queryForObject("SELECT count(*) FROM players WHERE uuid IN (?, ?, ?)", Integer.class,
+                TOP_SUBMITTER, SECOND_SUBMITTER, NON_SUBMITTER));
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM skins", Integer.class));
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM capes", Integer.class));
     }
 
     @Test
@@ -297,5 +327,10 @@ class SchemaMigrationTest {
         return jdbc.queryForObject(
                 "SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = ? AND column_name = ?)",
                 Boolean.class, table, column);
+    }
+
+    private static boolean tableExists(String table) {
+        return jdbc.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = ?)", Boolean.class, table);
     }
 }
