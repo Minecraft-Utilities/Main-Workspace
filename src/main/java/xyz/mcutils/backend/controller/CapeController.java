@@ -33,12 +33,12 @@ public class CapeController {
 
     @GetMapping(value = "", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<List<VanillaCape>> getCapes() {
-        return ResponseEntity.ok().body(this.capeService.getCapes());
+        return ResponseEntity.ok().cacheControl(CacheControl.maxAge(2, TimeUnit.HOURS).cachePublic()).body(this.capeService.getCapes());
     }
 
     @GetMapping(value = "/{id}", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<VanillaCape> getCape(@Parameter(description = "The cape ID, texture ID, or the UUID or username of a player", example = "ImFascinated") @PathVariable String id) {
-        return ResponseEntity.ok().body(this.capeService.getCape(id));
+        return ResponseEntity.ok().cacheControl(CacheControl.maxAge(1, TimeUnit.MINUTES).cachePublic()).body(this.capeService.getCape(id));
     }
 
     @GetMapping(value = "/{id}/owners", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -55,7 +55,7 @@ public class CapeController {
     public ResponseEntity<byte[]> getCapeTexture(@Parameter(description = "The UUID or Username of the player or the capes's texture id", example = "dbc21e222528e30dc88445314f7be6ff12d3aeebc3c192054fba7e3b3f8c77b1") @PathVariable String query, WebRequest webRequest) {
         Cape<?> cape = this.capeService.getCapeForRender(query);
         String etag = ETags.of(cape.getTextureId());
-        CacheControl cacheControl = ConditionalResponses.IMMUTABLE;
+        CacheControl cacheControl = ConditionalResponses.IDENTITY_KEYED;
         ResponseEntity<byte[]> notModified = ConditionalResponses.notModified(webRequest, etag, cacheControl);
         if (notModified != null) {
             return notModified;
@@ -69,7 +69,7 @@ public class CapeController {
         Cape<?> cape = this.capeService.getCapeForRender(query);
         this.capeService.validateRenderRequest(cape, part, size);
         String etag = ETags.of(cape.getTextureId(), part, size);
-        CacheControl cacheControl = ConditionalResponses.IMMUTABLE;
+        CacheControl cacheControl = ConditionalResponses.IDENTITY_KEYED;
         ResponseEntity<byte[]> notModified = ConditionalResponses.notModified(webRequest, etag, cacheControl);
         if (notModified != null) {
             return notModified;

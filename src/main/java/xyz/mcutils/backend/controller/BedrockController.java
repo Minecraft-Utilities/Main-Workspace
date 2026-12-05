@@ -52,7 +52,7 @@ public class BedrockController {
         Skin skin = this.bedrockPlayerService.getSkin(query);
         this.skinService.validateRenderRequest(skin, type, size);
         String etag = ETags.of(skin.getTextureId(), type, overlays, size);
-        CacheControl cacheControl = CacheControl.maxAge(1, TimeUnit.DAYS).cachePublic();
+        CacheControl cacheControl = ConditionalResponses.IDENTITY_KEYED;
         ResponseEntity<byte[]> notModified = ConditionalResponses.notModified(webRequest, etag, cacheControl);
         if (notModified != null) {
             return notModified;
@@ -71,7 +71,7 @@ public class BedrockController {
             WebRequest webRequest) {
         Skin skin = this.bedrockPlayerService.getSkin(query);
         String etag = ETags.of(skin.getTextureId());
-        CacheControl cacheControl = ConditionalResponses.IMMUTABLE;
+        CacheControl cacheControl = ConditionalResponses.IDENTITY_KEYED;
         ResponseEntity<byte[]> notModified = ConditionalResponses.notModified(webRequest, etag, cacheControl);
         if (notModified != null) {
             return notModified;

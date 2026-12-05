@@ -15,10 +15,13 @@ import java.util.concurrent.TimeUnit;
 @UtilityClass
 public class ConditionalResponses {
     /**
-     * The policy for representations addressed by content, whose bytes never change for a given ETag,
-     * so clients may keep them for a year without revalidating.
+     * The policy for representations whose URL is keyed by an identity (UUID or username) that may
+     * later resolve to different content, so freshness stays short while stale copies remain
+     * servable for a day to absorb load while revalidating.
      */
-    public static final CacheControl IMMUTABLE = CacheControl.maxAge(365, TimeUnit.DAYS).cachePublic().immutable();
+    public static final CacheControl IDENTITY_KEYED = CacheControl.maxAge(60, TimeUnit.SECONDS)
+            .cachePublic()
+            .staleWhileRevalidate(86400, TimeUnit.SECONDS);
 
     /**
      * Checks the request against the ETag of the representation the caller would return.

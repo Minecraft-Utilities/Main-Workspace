@@ -50,12 +50,12 @@ public class SkinController {
     public ResponseEntity<Pagination.Page<Skin>> getSkins(
             @Parameter(description = "The page of skins to get", example = "1") @RequestParam(required = false, defaultValue = "1") int page,
             @Parameter(description = "The sort order", schema = @Schema(allowableValues = {"TRENDING_24H", "TRENDING_7D", "LATEST", "TOP"})) @RequestParam(required = false, defaultValue = "TRENDING_7D") String sort) {
-        return ResponseEntity.ok().body(this.skinService.getPaginatedSkins(page, this.skinLeaderboards.get(sort.toUpperCase())));
+        return ResponseEntity.ok().cacheControl(CacheControl.maxAge(1, TimeUnit.MINUTES).cachePublic()).body(this.skinService.getPaginatedSkins(page, this.skinLeaderboards.get(sort.toUpperCase())));
     }
 
     @GetMapping(value = "/{id}", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<Skin> getSkin(@Parameter(description = "The skin ID, texture ID, or the UUID or username of a player", example = "ImFascinated") @PathVariable String id) {
-        return ResponseEntity.ok().body(skinService.getSkin(id));
+        return ResponseEntity.ok().cacheControl(CacheControl.maxAge(1, TimeUnit.MINUTES).cachePublic()).body(skinService.getSkin(id));
     }
 
     @GetMapping(value = "/{id}/owners", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -72,7 +72,7 @@ public class SkinController {
     public ResponseEntity<byte[]> getPlayerSkinTexture(@Parameter(description = "The UUID or Username of the player or the skin's texture id", example = "ImFascinated") @PathVariable String query, @Parameter(description = "Whether to upgrade the skin to the modern format", example = "true") @RequestParam(required = false, defaultValue = "true") boolean upgrade, WebRequest webRequest) {
         Skin skin = this.skinService.getSkinForRender(query);
         String etag = ETags.of(skin.getTextureId(), upgrade);
-        CacheControl cacheControl = ConditionalResponses.IMMUTABLE;
+        CacheControl cacheControl = ConditionalResponses.IDENTITY_KEYED;
         ResponseEntity<byte[]> notModified = ConditionalResponses.notModified(webRequest, etag, cacheControl);
         if (notModified != null) {
             return notModified;
@@ -87,7 +87,7 @@ public class SkinController {
         VanillaCape cape = (capeId != null && !capeId.trim().isEmpty()) ? this.capeService.getCapeForRender(capeId) : null;
         this.skinService.validateRenderRequest(skin, type, size);
         String etag = ETags.of(skin.getTextureId(), skin.getModel(), type, overlays, size, cape == null ? null : cape.getTextureId());
-        CacheControl cacheControl = ConditionalResponses.IMMUTABLE;
+        CacheControl cacheControl = ConditionalResponses.IDENTITY_KEYED;
         ResponseEntity<byte[]> notModified = ConditionalResponses.notModified(webRequest, etag, cacheControl);
         if (notModified != null) {
             return notModified;

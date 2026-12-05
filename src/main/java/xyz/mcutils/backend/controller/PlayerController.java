@@ -51,7 +51,7 @@ public class PlayerController {
             @Parameter(description = "The type of player data to return", example = "basic") @RequestParam(defaultValue = "BASIC") PlayerType type) {
         List<PlayerRow> players = this.playerService.searchPlayers(query);
         List<BasicPlayer> entries = type == PlayerType.FULL ? List.copyOf(this.playerService.toFullPlayers(players)) : this.playerService.toBasicPlayers(players);
-        return ResponseEntity.ok().body(entries);
+        return ResponseEntity.ok().cacheControl(CacheControl.maxAge(1, TimeUnit.MINUTES).cachePublic()).body(entries);
     }
 
     @GetMapping(value = "/{id}", produces = MediaType.APPLICATION_JSON_VALUE)

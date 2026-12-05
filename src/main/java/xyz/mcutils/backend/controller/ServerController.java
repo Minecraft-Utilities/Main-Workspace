@@ -43,7 +43,7 @@ public class ServerController {
     @GetMapping(value = "", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<List<ServerRegistryEntry>> getServers(@Parameter(description = "The query to search for", example = "WildNetwork") @RequestParam String query) {
         List<ServerRegistryEntry> entries = this.serverRegistryService.searchEntries(query);
-        return ResponseEntity.ok().body(entries);
+        return ResponseEntity.ok().cacheControl(CacheControl.maxAge(1, TimeUnit.MINUTES).cachePublic()).body(entries);
     }
 
     @GetMapping(value = "/{platform}/{hostname}", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -82,6 +82,6 @@ public class ServerController {
 
     @GetMapping(value = "/blocked/{hostname}", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<ServerBlockedResponse> getServerBlockedStatus(@Parameter(description = "The hostname of the server", example = "aetheria.cc") @PathVariable String hostname) {
-        return ResponseEntity.ok().body(new ServerBlockedResponse(this.mojangService.isServerBlocked(hostname)));
+        return ResponseEntity.ok().cacheControl(CacheControl.maxAge(1, TimeUnit.MINUTES).cachePublic()).body(new ServerBlockedResponse(this.mojangService.isServerBlocked(hostname)));
     }
 }
