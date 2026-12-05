@@ -8,10 +8,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AdaptiveRateLimiterTest {
     @Test
-    void startsAtAQuarterOfTheCeiling() {
+    void startsAtTheCeiling() {
         AdaptiveRateLimiter limiter = new AdaptiveRateLimiter("test-start", 100);
 
-        assertEquals(25, limiter.getRate(), 1e-6);
+        assertEquals(100, limiter.getRate(), 1e-6);
     }
 
     @Test
@@ -21,7 +21,7 @@ class AdaptiveRateLimiterTest {
         limiter.slowDown();
         limiter.slowDown();
 
-        assertEquals(20, limiter.getRate(), 1e-6);
+        assertEquals(80, limiter.getRate(), 1e-6);
     }
 
     @Test

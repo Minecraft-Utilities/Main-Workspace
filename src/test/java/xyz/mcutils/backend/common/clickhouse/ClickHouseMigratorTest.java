@@ -63,9 +63,10 @@ class ClickHouseMigratorTest {
     }
 
     @BeforeEach
-    void dropTables() throws Exception {
-        client.execute("DROP TABLE IF EXISTS events").get();
-        client.execute("DROP TABLE IF EXISTS schema_migrations").get();
+    void dropAllTables() throws Exception {
+        for (GenericRecord table : client.queryAll("SELECT name FROM system.tables WHERE database = 'mcutils'")) {
+            client.execute("DROP TABLE IF EXISTS mcutils." + table.getString("name") + " SYNC").get();
+        }
     }
 
     @Test
