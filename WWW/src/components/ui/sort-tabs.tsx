@@ -5,7 +5,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { DROPDOWN_ROW_CLASS, SELECTED_ROW_HOVER_CLASS } from "@/components/ui/styles";
 import { Check, ChevronDown } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 
 const SORT_TAB_CLASS =
   "focus-visible:outline-ring inline-flex h-11 shrink-0 items-center gap-1.5 border-b-2 px-3 text-[13px] font-medium whitespace-nowrap transition-colors duration-[120ms] ease-out focus-visible:outline-2 focus-visible:-outline-offset-2 [&_svg:not([class*='size-'])]:size-4 sm:gap-2 sm:px-4";
@@ -55,20 +55,26 @@ interface SortTabMenuProps {
  * defaulting to the first) and only the chevron opens the dropdown. The dropdown closes itself on
  * selection, since a client-side navigation keeps this component mounted.
  */
+function subscribeToStorageChanges(onStoreChange: () => void) {
+  window.addEventListener("storage", onStoreChange);
+  return () => {
+    window.removeEventListener("storage", onStoreChange);
+  };
+}
+
 function SortTabMenu({ label, icon, options, selected }: SortTabMenuProps) {
   const [open, setOpen] = useState(false);
-  const [rememberedValue, setRememberedValue] = useState<string | null>(null);
   const storageKey = `sort-tab:${label}`;
-
-  // Read after mount so server and client markup match on first render.
-  useEffect(() => {
-    setRememberedValue(localStorage.getItem(storageKey));
-  }, [storageKey]);
+  // The server snapshot keeps hydration markup stable; the client snapshot reads the stored pick.
+  const rememberedValue = useSyncExternalStore(
+    subscribeToStorageChanges,
+    () => localStorage.getItem(storageKey),
+    () => null
+  );
 
   useEffect(() => {
     if (selected) {
       localStorage.setItem(storageKey, selected.value);
-      setRememberedValue(selected.value);
     }
   }, [selected, storageKey]);
 
