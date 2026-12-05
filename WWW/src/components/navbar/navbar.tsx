@@ -6,6 +6,7 @@ import { ExternalLink, MenuIcon } from "lucide-react";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { type ReactNode, useState } from "react";
+import { useHeroSearchPastNavbar } from "../landing/hero-search-visibility";
 import SimpleLink from "../simple-link";
 import { Button } from "../ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "../ui/dialog";
@@ -45,7 +46,7 @@ export default function Navbar() {
         </div>
 
         <div className="flex items-center gap-1">
-          {path !== "/" && <QuerySearchNavbar />}
+          <NavbarSearch />
 
           <Dialog open={menuOpen} onOpenChange={setMenuOpen}>
             <DialogTrigger asChild>
@@ -88,6 +89,25 @@ export default function Navbar() {
         </div>
       </div>
     </nav>
+  );
+}
+
+function NavbarSearch() {
+  const pathname = usePathname();
+  const heroSearchPastNavbar = useHeroSearchPastNavbar();
+  const isLandingPage = pathname === "/";
+  const visible = !isLandingPage || heroSearchPastNavbar;
+
+  return (
+    <div
+      className={cn(
+        "min-w-0 origin-right",
+        visible ? "visible opacity-100" : "pointer-events-none invisible opacity-0",
+        isLandingPage && "transition-[opacity,visibility] duration-250 ease-out motion-reduce:transition-none"
+      )}
+    >
+      <QuerySearchNavbar />
+    </div>
   );
 }
 

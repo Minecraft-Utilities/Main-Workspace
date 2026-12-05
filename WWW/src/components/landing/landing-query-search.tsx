@@ -3,8 +3,9 @@
 import { skinHeadUrl } from "@/common/mc-utils";
 import { useClientValue } from "@/common/use-client-value";
 import Image from "next/image";
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import QuerySearch, { type QuerySearchHandle } from "../lookup/query-search";
+import { setHeroSearchPastNavbar } from "./hero-search-visibility";
 
 interface Example {
   label: string;
@@ -26,6 +27,9 @@ const examples: Example[] = [
 
 const VISIBLE_EXAMPLES = 3;
 
+// Matches the navbar height (h-14) so the flag flips exactly when the search slides under it.
+const NAVBAR_HEIGHT_PX = 56;
+
 function pickRandomExamples(): Example[] {
   return [...examples].sort(() => Math.random() - 0.5).slice(0, VISIBLE_EXAMPLES);
 }
@@ -41,11 +45,33 @@ function getClientExamples(): Example[] {
 
 export default function LandingQuerySearch() {
   const searchRef = useRef<QuerySearchHandle>(null);
+  const wrapperRef = useRef<HTMLDivElement>(null);
   // The server snapshot is used during hydration so markup matches, then React swaps in the random pick.
   const visibleExamples = useClientValue(getClientExamples, serverExamples);
 
+  useEffect(() => {
+    const wrapper = wrapperRef.current;
+    if (!wrapper) {
+      return;
+    }
+    const observer = new IntersectionObserver(
+      entries => {
+        const entry = entries[0];
+        if (entry) {
+          setHeroSearchPastNavbar(!entry.isIntersecting);
+        }
+      },
+      { rootMargin: `-${NAVBAR_HEIGHT_PX}px 0px 0px 0px` }
+    );
+    observer.observe(wrapper);
+    return () => {
+      observer.disconnect();
+      setHeroSearchPastNavbar(false);
+    };
+  }, []);
+
   return (
-    <div className="flex w-full max-w-xl flex-col items-center gap-3">
+    <div ref={wrapperRef} className="flex w-full max-w-xl flex-col items-center gap-3">
       <QuerySearch
         ref={searchRef}
         showSubmit
