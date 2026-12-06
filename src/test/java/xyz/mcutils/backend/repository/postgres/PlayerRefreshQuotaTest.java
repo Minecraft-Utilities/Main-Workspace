@@ -24,7 +24,7 @@ class PlayerRefreshQuotaTest {
     private final RefreshHotRepository hot = mock(RefreshHotRepository.class);
     private final RefreshSweepRepository sweep = mock(RefreshSweepRepository.class);
     private final PlayerRefreshRepository refresh =
-            new PlayerRefreshRepository(mock(JdbcClient.class, RETURNS_DEEP_STUBS), this.hot, this.sweep, 0.1, 0.4);
+            new PlayerRefreshRepository(mock(JdbcClient.class, RETURNS_DEEP_STUBS), this.hot, this.sweep, 0.1, 0.7);
 
     private static List<Long> pids(int count) {
         return LongStream.rangeClosed(1, count).boxed().toList();
@@ -40,8 +40,8 @@ class PlayerRefreshQuotaTest {
 
     @Test
     void hotFloorRoundsUpAndStaysInsideTheChunk() {
-        assertEquals(400, PlayerRefreshRepository.hotFloor(1000, 0.4));
-        assertEquals(2, PlayerRefreshRepository.hotFloor(3, 0.4));
+        assertEquals(700, PlayerRefreshRepository.hotFloor(1000, 0.7));
+        assertEquals(3, PlayerRefreshRepository.hotFloor(3, 0.7));
         assertEquals(0, PlayerRefreshRepository.hotFloor(1000, 0));
         assertEquals(10, PlayerRefreshRepository.hotFloor(10, 5));
     }
@@ -61,26 +61,26 @@ class PlayerRefreshQuotaTest {
     @Test
     void hotFloorIsFilledWithEarlyPlayersWhenFewAreDue() {
         when(this.hot.claimDue(NOW, 900)).thenReturn(pids(30));
-        when(this.hot.claimEarly(NOW, 370)).thenReturn(pids(370));
-        when(this.sweep.claim(NOW, 600)).thenReturn(new SweepBatch(pids(600), null));
+        when(this.hot.claimEarly(NOW, 670)).thenReturn(pids(670));
+        when(this.sweep.claim(NOW, 300)).thenReturn(new SweepBatch(pids(300), null));
 
         this.refresh.claimDue(NOW, 1000);
 
         var order = inOrder(this.hot, this.sweep);
         order.verify(this.hot).claimDue(NOW, 900);
-        order.verify(this.hot).claimEarly(NOW, 370);
-        order.verify(this.sweep).claim(NOW, 600);
+        order.verify(this.hot).claimEarly(NOW, 670);
+        order.verify(this.sweep).claim(NOW, 300);
     }
 
     @Test
     void noEarlyPlayersWhenDueHotMeetsTheFloor() {
-        when(this.hot.claimDue(NOW, 900)).thenReturn(pids(400));
-        when(this.sweep.claim(NOW, 600)).thenReturn(new SweepBatch(pids(600), null));
+        when(this.hot.claimDue(NOW, 900)).thenReturn(pids(700));
+        when(this.sweep.claim(NOW, 300)).thenReturn(new SweepBatch(pids(300), null));
 
         this.refresh.claimDue(NOW, 1000);
 
         verify(this.hot, never()).claimEarly(any(), anyInt());
-        verify(this.sweep).claim(NOW, 600);
+        verify(this.sweep).claim(NOW, 300);
     }
 
     @Test
@@ -101,7 +101,7 @@ class PlayerRefreshQuotaTest {
     @Test
     void sweepTakesAllRemainingWhenHotHasLittleToDo() {
         when(this.hot.claimDue(NOW, 900)).thenReturn(pids(10));
-        when(this.hot.claimEarly(NOW, 390)).thenReturn(List.of());
+        when(this.hot.claimEarly(NOW, 690)).thenReturn(List.of());
         when(this.sweep.claim(NOW, 990)).thenReturn(new SweepBatch(pids(990), null));
 
         this.refresh.claimDue(NOW, 1000);

@@ -53,7 +53,7 @@ public class PlayerRefreshRepository {
             RefreshHotRepository refreshHotRepository,
             RefreshSweepRepository refreshSweepRepository,
             @Value("${mc-utils.player-refresh.sweep-share:0.1}") double sweepShare,
-            @Value("${mc-utils.player-refresh.hot-share:0.4}") double hotShare
+            @Value("${mc-utils.player-refresh.hot-share:0.7}") double hotShare
     ) {
         this.jdbc = jdbc;
         this.refreshHotRepository = refreshHotRepository;

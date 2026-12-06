@@ -81,7 +81,7 @@ class RefreshSchedulingTest {
         JpaRepositories jpa = JpaRepositories.of(dataSource);
         hot = new RefreshHotRepository(client, jpa.get(RefreshHotRowRepository.class));
         sweep = new RefreshSweepRepository(client, jpa.get(RefreshSweepCheckpointRepository.class));
-        refresh = new PlayerRefreshRepository(client, hot, sweep, 0.1, 0.4);
+        refresh = new PlayerRefreshRepository(client, hot, sweep, 0.1, 0.7);
         EventOutboxRepository outbox = new EventOutboxRepository(jdbc, transactionManager, JsonMapper.builder().build());
         create = new PlayerCreateRepository(client, hot, outbox);
         skinId = jdbc.queryForObject(
@@ -151,18 +151,32 @@ class RefreshSchedulingTest {
     }
 
     @Test
-    void claimDueTakesDueHotPlayersFirstThenFillsFromTheSweep() {
+    void claimDueTakesDueHotPlayersThenEarlyHotPlayersThenFillsFromTheSweep() {
         List<Long> pids = insertPlayers(5);
         insertHot(pids.get(3), 2.0, 10, NOW.minus(Duration.ofHours(1)), null);
         insertHot(pids.get(4), 2.0, 10, NOW.minus(Duration.ofHours(2)), null);
         insertHot(pids.get(2), 2.0, 10, NOW.plus(Duration.ofHours(1)), null);
+        jdbc.update("UPDATE refresh_hot SET last_updated = ? WHERE pid = ?",
+                OffsetDateTime.ofInstant(NOW.minus(Duration.ofHours(1)), ZoneOffset.UTC), pids.get(2));
 
         List<DuePlayer> due = refresh.claimDue(NOW, 4);
 
-        assertEquals(List.of(pids.get(0), pids.get(1), pids.get(3), pids.get(4)), due.stream().map(DuePlayer::pid).toList());
-        assertEquals(List.of(false, false, true, true), due.stream().map(DuePlayer::hot).toList());
-        assertEquals(new Cursor(pids.get(1), 1), cursor());
+        assertEquals(List.of(pids.get(0), pids.get(2), pids.get(3), pids.get(4)), due.stream().map(DuePlayer::pid).toList());
+        assertEquals(List.of(false, true, true, true), due.stream().map(DuePlayer::hot).toList());
+        assertEquals(new Cursor(pids.get(0), 1), cursor());
         assertEquals(List.of(), hot.claimDue(NOW, 10));
+    }
+
+    @Test
+    void claimDueDoesNotClaimEarlyAHotPlayerThatIsNotPastMinInterval() {
+        List<Long> pids = insertPlayers(4);
+        insertHot(pids.get(1), 2.0, 10, NOW.plus(Duration.ofHours(1)), null);
+
+        List<DuePlayer> due = refresh.claimDue(NOW, 4);
+
+        assertEquals(List.of(pids.get(0), pids.get(2), pids.get(3)), due.stream().map(DuePlayer::pid).toList());
+        assertEquals(List.of(false, false, false), due.stream().map(DuePlayer::hot).toList());
+        assertEquals(NOW.plus(Duration.ofHours(1)), nextRefreshAt(pids.get(1)));
     }
 
     @Test
