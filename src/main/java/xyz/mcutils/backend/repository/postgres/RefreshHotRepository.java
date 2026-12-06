@@ -25,6 +25,18 @@ import java.util.Optional;
 public class RefreshHotRepository {
     private static final Duration CLAIM_LEASE = PlayerRefreshSchedule.FAILURE_BACKOFF;
 
+    private static final String CLAIM_SQL = """
+            UPDATE refresh_hot SET next_refresh_at = :lease
+            WHERE pid IN (
+                SELECT pid FROM refresh_hot
+                WHERE %s
+                ORDER BY next_refresh_at
+                LIMIT :limit
+                FOR UPDATE SKIP LOCKED
+            )
+            RETURNING pid
+            """;
+
     private final JdbcClient jdbc;
     private final RefreshHotRowRepository rowRepository;
 
@@ -59,18 +71,24 @@ public class RefreshHotRepository {
      */
     @Transactional
     public List<Long> claimDue(Instant now, int limit) {
-        return this.jdbc.sql("""
-                        UPDATE refresh_hot SET next_refresh_at = :lease
-                        WHERE pid IN (
-                            SELECT pid FROM refresh_hot
-                            WHERE next_refresh_at < :now
-                            ORDER BY next_refresh_at
-                            LIMIT :limit
-                            FOR UPDATE SKIP LOCKED
-                        )
-                        RETURNING pid
-                        """)
+        return this.jdbc.sql(CLAIM_SQL.formatted("next_refresh_at < :now"))
                 .param("now", toOffset(now))
+                .param("lease", toOffset(now.plus(CLAIM_LEASE)))
+                .param("limit", limit)
+                .query(Long.class)
+                .list();
+    }
+
+    /**
+     * Claims up to {@code limit} hot players that are not due yet but have gone at least
+     * {@link PlayerRefreshSchedule#MIN_INTERVAL} without a refresh, soonest scheduled first. Used to put spare
+     * capacity into hot players ahead of their schedule; the claim lease works exactly as in {@link #claimDue}.
+     */
+    @Transactional
+    public List<Long> claimEarly(Instant now, int limit) {
+        return this.jdbc.sql(CLAIM_SQL.formatted("next_refresh_at >= :now AND last_updated <= :earliest"))
+                .param("now", toOffset(now))
+                .param("earliest", toOffset(now.minus(PlayerRefreshSchedule.MIN_INTERVAL)))
                 .param("lease", toOffset(now.plus(CLAIM_LEASE)))
                 .param("limit", limit)
                 .query(Long.class)

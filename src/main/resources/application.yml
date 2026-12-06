@@ -234,7 +234,9 @@ mc-utils:
     concurrent-fetches: 80
     concurrent-persists: 100
     # Share of each claimed chunk reserved for the cold sweep; hot players take the rest.
-    sweep-share: 0.2
+    sweep-share: 0.1
+    # Minimum share of each chunk given to hot players, refreshed early when too few are due.
+    hot-share: 0.4
     check-log:
       flush-interval: 30s
     prior:

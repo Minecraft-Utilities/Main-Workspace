@@ -81,7 +81,7 @@ class RefreshSchedulingTest {
         JpaRepositories jpa = JpaRepositories.of(dataSource);
         hot = new RefreshHotRepository(client, jpa.get(RefreshHotRowRepository.class));
         sweep = new RefreshSweepRepository(client, jpa.get(RefreshSweepCheckpointRepository.class));
-        refresh = new PlayerRefreshRepository(client, hot, sweep, 0.2);
+        refresh = new PlayerRefreshRepository(client, hot, sweep, 0.1, 0.4);
         EventOutboxRepository outbox = new EventOutboxRepository(jdbc, transactionManager, JsonMapper.builder().build());
         create = new PlayerCreateRepository(client, hot, outbox);
         skinId = jdbc.queryForObject(

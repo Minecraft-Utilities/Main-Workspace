@@ -46,17 +46,20 @@ public class PlayerRefreshRepository {
     private final RefreshHotRepository refreshHotRepository;
     private final RefreshSweepRepository refreshSweepRepository;
     private final double sweepShare;
+    private final double hotShare;
 
     public PlayerRefreshRepository(
             JdbcClient jdbc,
             RefreshHotRepository refreshHotRepository,
             RefreshSweepRepository refreshSweepRepository,
-            @Value("${mc-utils.player-refresh.sweep-share:0.2}") double sweepShare
+            @Value("${mc-utils.player-refresh.sweep-share:0.1}") double sweepShare,
+            @Value("${mc-utils.player-refresh.hot-share:0.4}") double hotShare
     ) {
         this.jdbc = jdbc;
         this.refreshHotRepository = refreshHotRepository;
         this.refreshSweepRepository = refreshSweepRepository;
         this.sweepShare = sweepShare;
+        this.hotShare = hotShare;
     }
 
     /**
@@ -65,6 +68,14 @@ public class PlayerRefreshRepository {
      */
     static int sweepReserve(int limit, double sweepShare) {
         return Math.clamp((long) Math.ceil(limit * sweepShare), 0, limit);
+    }
+
+    /**
+     * The part of a {@code limit}-player chunk hot players are guaranteed, rounded up like
+     * {@link #sweepReserve}. Capped at {@code limit}; callers further cap it at the hot share left after the sweep.
+     */
+    static int hotFloor(int limit, double hotShare) {
+        return Math.clamp((long) Math.ceil(limit * hotShare), 0, limit);
     }
 
     /**
@@ -89,20 +100,27 @@ public class PlayerRefreshRepository {
     ) {}
 
     /**
-     * Claims up to {@code limit} players for one run. Hot players take at most the chunk minus the sweep's
-     * reserved share, so a backlog of due hot players cannot starve the sweep; whatever the sweep leaves
-     * unused goes back to hot players. Hot players are leased and the sweep cursor advances as
-     * part of the claim, so callers must either refresh every returned player or accept that a failed cold
-     * check waits for the next pass.
+     * Claims up to {@code limit} players for one run, hot players first, and the cold sweep takes the rest.
+     * <p>
+     * Hot players may take at most {@code limit} minus the sweep reserve, so a hot backlog cannot starve the
+     * sweep. They are guaranteed a minimum share of the chunk: due players first, then early ones (see
+     * {@link RefreshHotRepository#claimEarly}) when too few are due. The sweep claims whatever hot leaves. If
+     * the sweep comes up short and the due hot claim filled its cap, the leftover slots go to more due hot
+     * players. Hot players are leased and the sweep cursor advances as part of the claim, so callers must
+     * either refresh every returned player or accept that a failed cold check waits for the next pass.
      */
     @Transactional
     public List<DuePlayer> claimDue(Instant now, int limit) {
-        int hotLimit = limit - sweepReserve(limit, this.sweepShare);
-        List<Long> hotPids = this.refreshHotRepository.claimDue(now, hotLimit);
+        int hotCap = limit - sweepReserve(limit, this.sweepShare);
+        int hotFloor = Math.min(hotFloor(limit, this.hotShare), hotCap);
+        List<Long> dueHotPids = this.refreshHotRepository.claimDue(now, hotCap);
+        List<Long> hotPids = new ArrayList<>(dueHotPids);
+        if (hotPids.size() < hotFloor) {
+            hotPids.addAll(this.refreshHotRepository.claimEarly(now, hotFloor - hotPids.size()));
+        }
         SweepBatch sweep = this.refreshSweepRepository.claim(now, limit - hotPids.size());
         int unused = limit - hotPids.size() - sweep.pids().size();
-        if (hotPids.size() == hotLimit && unused > 0) {
-            hotPids = new ArrayList<>(hotPids);
+        if (dueHotPids.size() == hotCap && unused > 0) {
             hotPids.addAll(this.refreshHotRepository.claimDue(now, unused));
         }
         Set<Long> pids = new LinkedHashSet<>(hotPids);
