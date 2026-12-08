@@ -20,11 +20,11 @@ public final class ModelUtils {
 
     /**
      * Computes UV rects for a box per face (north, south, east, west, up, down).
-     * Order: north (-Z front), south (+Z back), east (+X), west (-X), up (+Y), down (-Y).
+     * Order: front (+Z), back (-Z), east (+X), west (-X), up (+Y), down (-Y).
      */
     public static double[][] boxUv(int x, int y, int sizeX, int sizeY, int sizeZ) {
-        return new double[][]{{x, y, x + sizeX, y + sizeY},                           // north (-Z front)
-                {x + sizeX + sizeZ, y, x + 2 * sizeX + sizeZ, y + sizeY}, // south (+Z back)
+        return new double[][]{{x, y, x + sizeX, y + sizeY},                           // front (+Z)
+                {x + sizeX + sizeZ, y, x + 2 * sizeX + sizeZ, y + sizeY}, // back (-Z)
                 {x - sizeZ, y, x, y + sizeY},                           // east (+X)
                 {x + sizeX, y, x + sizeX + sizeZ, y + sizeY},           // west (-X)
                 {x, y - sizeZ, x + sizeX, y},                           // up (+Y)

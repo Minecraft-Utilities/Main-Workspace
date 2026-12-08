@@ -16,10 +16,10 @@ public final class PlayerModelCoordinates {
         HEAD_OVERLAY_TOP(new Coordinates(40, 0, 8, 8)), HEAD_OVERLAY_FACE(new Coordinates(40, 8, 8, 8)), HEAD_OVERLAY_LEFT(new Coordinates(32, 8, 8, 8)), HEAD_OVERLAY_RIGHT(new Coordinates(48, 8, 8, 8)), HEAD_OVERLAY_BACK(new Coordinates(56, 8, 8, 8)), HEAD_OVERLAY_BOTTOM(new Coordinates(48, 0, 8, 8)),
 
         // Body overlays
-        BODY_OVERLAY_FRONT(new Coordinates(20, 36, 8, 12)), BODY_OVERLAY_TOP(new Coordinates(20, 32, 8, 4)), BODY_OVERLAY_LEFT(new Coordinates(36, 36, 4, 12)), BODY_OVERLAY_RIGHT(new Coordinates(28, 36, 4, 12)), BODY_OVERLAY_BACK(new Coordinates(32, 36, 8, 12)),
+        BODY_OVERLAY_FRONT(new Coordinates(20, 36, 8, 12)), BODY_OVERLAY_TOP(new Coordinates(20, 32, 8, 4)), BODY_OVERLAY_LEFT(new Coordinates(16, 36, 4, 12)), BODY_OVERLAY_RIGHT(new Coordinates(28, 36, 4, 12)), BODY_OVERLAY_BACK(new Coordinates(32, 36, 8, 12)),
 
         // Arm overlays
-        LEFT_ARM_OVERLAY_FRONT(new Coordinates(52, 52, 4, 12)), LEFT_ARM_OVERLAY_BACK(new Coordinates(60, 52, 4, 12)), LEFT_ARM_OVERLAY_TOP(new Coordinates(52, 48, 4, 4)), RIGHT_ARM_OVERLAY_FRONT(new Coordinates(44, 36, 4, 12)), RIGHT_ARM_OVERLAY_BACK(new Coordinates(52, 36, 4, 12)), RIGHT_ARM_OVERLAY_TOP(new Coordinates(44, 48, 4, 4)),
+        LEFT_ARM_OVERLAY_FRONT(new Coordinates(52, 52, 4, 12)), LEFT_ARM_OVERLAY_BACK(new Coordinates(60, 52, 4, 12)), LEFT_ARM_OVERLAY_TOP(new Coordinates(52, 48, 4, 4)), RIGHT_ARM_OVERLAY_FRONT(new Coordinates(44, 36, 4, 12)), RIGHT_ARM_OVERLAY_BACK(new Coordinates(52, 36, 4, 12)), RIGHT_ARM_OVERLAY_TOP(new Coordinates(44, 32, 4, 4)),
 
         // Leg overlays
         LEFT_LEG_OVERLAY_FRONT(new Coordinates(4, 52, 4, 12)), LEFT_LEG_OVERLAY_BACK(new Coordinates(12, 52, 4, 12)), LEFT_LEG_OVERLAY_TOP(new Coordinates(4, 48, 4, 4)), RIGHT_LEG_OVERLAY_FRONT(new Coordinates(4, 36, 4, 12)), RIGHT_LEG_OVERLAY_BACK(new Coordinates(12, 36, 4, 12)), RIGHT_LEG_OVERLAY_TOP(new Coordinates(4, 32, 4, 4)),
@@ -28,7 +28,7 @@ public final class PlayerModelCoordinates {
         HEAD_TOP(new Coordinates(8, 0, 8, 8), HEAD_OVERLAY_TOP), FACE(new Coordinates(8, 8, 8, 8), HEAD_OVERLAY_FACE), HEAD_LEFT(new Coordinates(0, 8, 8, 8), HEAD_OVERLAY_LEFT), HEAD_RIGHT(new Coordinates(16, 8, 8, 8), HEAD_OVERLAY_RIGHT), HEAD_BOTTOM(new Coordinates(16, 0, 8, 8), HEAD_OVERLAY_BOTTOM), HEAD_BACK(new Coordinates(24, 8, 8, 8), HEAD_OVERLAY_BACK),
 
         // Body
-        BODY_FRONT(new Coordinates(20, 20, 8, 12), BODY_OVERLAY_FRONT), BODY_TOP(new Coordinates(20, 16, 8, 4), BODY_OVERLAY_TOP), BODY_LEFT(new Coordinates(36, 20, 4, 12), BODY_OVERLAY_LEFT), BODY_RIGHT(new Coordinates(28, 20, 4, 12), BODY_OVERLAY_RIGHT), BODY_BACK(new Coordinates(32, 20, 8, 12), BODY_OVERLAY_BACK),
+        BODY_FRONT(new Coordinates(20, 20, 8, 12), BODY_OVERLAY_FRONT), BODY_TOP(new Coordinates(20, 16, 8, 4), BODY_OVERLAY_TOP), BODY_LEFT(new Coordinates(16, 20, 4, 12), BODY_OVERLAY_LEFT), BODY_RIGHT(new Coordinates(28, 20, 4, 12), BODY_OVERLAY_RIGHT), BODY_BACK(new Coordinates(32, 20, 8, 12), BODY_OVERLAY_BACK),
 
         // Arms
         LEFT_ARM_TOP(new Coordinates(36, 48, 4, 4), LEFT_ARM_OVERLAY_TOP), RIGHT_ARM_TOP(new Coordinates(44, 16, 4, 4), RIGHT_ARM_OVERLAY_TOP), LEFT_ARM_FRONT(new Coordinates(36, 52, 4, 12), LEFT_ARM_OVERLAY_FRONT), LEFT_ARM_BACK(new Coordinates(44, 52, 4, 12), LEFT_ARM_OVERLAY_BACK), RIGHT_ARM_FRONT(new Coordinates(44, 20, 4, 12), RIGHT_ARM_OVERLAY_FRONT), RIGHT_ARM_BACK(new Coordinates(52, 20, 4, 12), RIGHT_ARM_OVERLAY_BACK),

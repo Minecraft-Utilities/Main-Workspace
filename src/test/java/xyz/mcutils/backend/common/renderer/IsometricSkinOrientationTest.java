@@ -2,9 +2,13 @@ package xyz.mcutils.backend.common.renderer;
 
 import org.junit.jupiter.api.Test;
 import xyz.mcutils.backend.common.math.Vector3;
+import xyz.mcutils.backend.common.renderer.impl.skin.BackRenderer;
+import xyz.mcutils.backend.common.renderer.impl.skin.BodyRenderer;
 import xyz.mcutils.backend.common.renderer.model.impl.PlayerHeadModel;
 import xyz.mcutils.backend.common.renderer.model.impl.PlayerModel;
 import xyz.mcutils.backend.common.renderer.raster.Isometric3DRenderer;
+import xyz.mcutils.backend.common.renderer.texture.Coordinates;
+import xyz.mcutils.backend.common.renderer.texture.PlayerModelCoordinates;
 import xyz.mcutils.backend.model.domain.skin.Skin;
 
 import java.awt.Color;
@@ -31,6 +35,12 @@ class IsometricSkinOrientationTest {
     /** Left/right halves of the hat (second layer) face rect, which the front views show. */
     private static final Color HAT_LEFT = new Color(255, 0, 255);
     private static final Color HAT_RIGHT = new Color(0, 255, 255);
+    /** Halves of the model-left arm (LEFT_ARM_*), which the front view must show on screen-right. */
+    private static final Color LEFT_ARM_FIRST = new Color(255, 0, 0);
+    private static final Color LEFT_ARM_SECOND = new Color(0, 0, 255);
+    /** Halves of the model-right arm (RIGHT_ARM_*), which the front view must show on screen-left. */
+    private static final Color RIGHT_ARM_FIRST = new Color(0, 255, 0);
+    private static final Color RIGHT_ARM_SECOND = new Color(255, 255, 0);
 
     // Head view, mirroring HeadIsoRenderer's constants.
     private static final Vector3 HEAD_EYE = new Vector3(0, 28, -20);
@@ -71,6 +81,58 @@ class IsometricSkinOrientationTest {
         BufferedImage rendered = renderBody(syntheticSkin(), 45);
 
         assertLeftHalfLeftOfRightHalf(rendered, BACK_LEFT, BACK_RIGHT, "full body back");
+    }
+
+    @Test
+    void flatFrontBodyDrawsTheLeftArmOnScreenRight() {
+        BufferedImage rendered = BodyRenderer.INSTANCE.compose(armSkin(), false, false, 32);
+
+        assertArmSide(rendered, LEFT_ARM_FIRST, LEFT_ARM_SECOND, true, "flat front left arm");
+        assertArmSide(rendered, RIGHT_ARM_FIRST, RIGHT_ARM_SECOND, false, "flat front right arm");
+    }
+
+    @Test
+    void flatBackBodyDrawsTheLeftArmOnScreenLeft() {
+        BufferedImage rendered = BackRenderer.INSTANCE.compose(armSkin(), false, false, 32);
+
+        assertArmSide(rendered, LEFT_ARM_FIRST, LEFT_ARM_SECOND, false, "flat back left arm");
+        assertArmSide(rendered, RIGHT_ARM_FIRST, RIGHT_ARM_SECOND, true, "flat back right arm");
+    }
+
+    /**
+     * Asserts an arm's two colour halves are unmirrored and that the arm sits in the requested output
+     * column. The arm's mean x is compared to the image centre, since the flat views put the model's
+     * left arm on screen-right in the front view and on screen-left in the back view.
+     */
+    private static void assertArmSide(BufferedImage rendered, Color firstHalf, Color secondHalf, boolean onScreenRight, String view) {
+        assertLeftHalfLeftOfRightHalf(rendered, firstHalf, secondHalf, view);
+        double armMeanX = (meanX(rendered, firstHalf)[0] + meanX(rendered, secondHalf)[0]) / 2;
+        double centre = rendered.getWidth() / 2.0;
+        assertTrue(onScreenRight ? armMeanX > centre : armMeanX < centre,
+                "%s: arm drawn on the wrong side (mean x %.1f, centre %.1f)".formatted(view, armMeanX, centre));
+    }
+
+    /**
+     * Skin with all four arm regions (front and back) painted, each split into a first and second
+     * half. Each arm keeps the same colours in both layouts so the test reads the same region either way.
+     */
+    private static BufferedImage armSkin() {
+        BufferedImage image = new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D graphics = image.createGraphics();
+        graphics.setColor(new Color(0, 0, 0, 0));
+        graphics.fillRect(0, 0, 64, 64);
+        paintArm(graphics, PlayerModelCoordinates.Skin.LEFT_ARM_FRONT, LEFT_ARM_FIRST, LEFT_ARM_SECOND);
+        paintArm(graphics, PlayerModelCoordinates.Skin.LEFT_ARM_BACK, LEFT_ARM_FIRST, LEFT_ARM_SECOND);
+        paintArm(graphics, PlayerModelCoordinates.Skin.RIGHT_ARM_FRONT, RIGHT_ARM_FIRST, RIGHT_ARM_SECOND);
+        paintArm(graphics, PlayerModelCoordinates.Skin.RIGHT_ARM_BACK, RIGHT_ARM_FIRST, RIGHT_ARM_SECOND);
+        graphics.dispose();
+        return image;
+    }
+
+    private static void paintArm(Graphics2D graphics, PlayerModelCoordinates.Skin arm, Color firstHalf, Color secondHalf) {
+        Coordinates region = arm.getCoordinates();
+        fill(graphics, region.x(), region.y(), 2, region.height(), firstHalf);
+        fill(graphics, region.x() + 2, region.y(), 2, region.height(), secondHalf);
     }
 
     private static BufferedImage renderHead(BufferedImage skinImage, boolean renderOverlays) throws Exception {
