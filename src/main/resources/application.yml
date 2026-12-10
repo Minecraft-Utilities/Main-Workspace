@@ -112,6 +112,9 @@ mc-utils:
 
   event-relay:
     batch-size: 50000
+    # Every drain writes a part per ClickHouse table, so wait for this many events or for the oldest to be this old
+    min-batch-size: 5000
+    max-age-seconds: 20
 
   # Redis - This is used for caching
   redis:

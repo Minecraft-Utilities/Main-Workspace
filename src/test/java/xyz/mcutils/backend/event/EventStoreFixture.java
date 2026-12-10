@@ -181,7 +181,7 @@ public final class EventStoreFixture {
     }
 
     public EventRelay relay(int batchSize, EventOutboxRepository repository, RelayLock lock) {
-        return new EventRelay(repository, this.relayState, this.client, batchSize, LONG_QUERY_TIMEOUT_MILLIS, lock,
+        return new EventRelay(repository, this.relayState, this.client, batchSize, 1, 0, LONG_QUERY_TIMEOUT_MILLIS, lock,
                 new EventStoreMetrics(new PrometheusRegistry(), Clock.systemUTC()), this.rankings, this.rankingRebuilder);
     }
 
@@ -189,7 +189,7 @@ public final class EventStoreFixture {
      * A relay that reports every table it has just written, so a test can fail it between two inserts.
      */
     public EventRelay relayFailingAfter(int batchSize, Consumer<String> afterInsert) {
-        return new EventRelay(this.outbox, this.relayState, this.client, batchSize, LONG_QUERY_TIMEOUT_MILLIS, lock(),
+        return new EventRelay(this.outbox, this.relayState, this.client, batchSize, 1, 0, LONG_QUERY_TIMEOUT_MILLIS, lock(),
                 new EventStoreMetrics(new PrometheusRegistry(), Clock.systemUTC()), this.rankings, this.rankingRebuilder) {
             @Override
             void send(long batch, String table, List<String> columns, xyz.mcutils.backend.common.clickhouse.RowBinaryWriter body) {

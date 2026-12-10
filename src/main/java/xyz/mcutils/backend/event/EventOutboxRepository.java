@@ -86,10 +86,17 @@ public class EventOutboxRepository {
     }
 
     /**
-     * A cheap check on the pooled connections, so an idle relay never opens its lock connection.
+     * A cheap check on the pooled connections, so an idle relay never opens its lock connection. The
+     * count stops at {@code minBatchSize}, so the check stays cheap however deep the outbox is.
+     *
+     * @return true if the outbox holds at least {@code minBatchSize} rows, or its oldest row is at
+     * least {@code maxAgeSeconds} old
      */
-    public boolean hasPending() {
-        return Boolean.TRUE.equals(this.jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM event_outbox)", Boolean.class));
+    public boolean isDrainDue(int minBatchSize, long maxAgeSeconds) {
+        return Boolean.TRUE.equals(this.jdbc.queryForObject("""
+                SELECT (SELECT count(*) FROM (SELECT 1 FROM event_outbox LIMIT ?) capped) >= ?
+                    OR coalesce((SELECT EXTRACT(EPOCH FROM now() - at) FROM event_outbox ORDER BY id LIMIT 1), 0) >= ?
+                """, Boolean.class, minBatchSize, minBatchSize, maxAgeSeconds));
     }
 
     /**

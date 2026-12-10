@@ -62,6 +62,8 @@ public class EventRelay {
     private final RelayStateRepository state;
     private final Client client;
     private final int batchSize;
+    private final int minBatchSize;
+    private final long maxAgeSeconds;
     private final long insertTimeoutMillis;
     private final RelayLock lock;
     private final EventStoreMetrics metrics;
@@ -75,6 +77,8 @@ public class EventRelay {
             RelayStateRepository state,
             Client client,
             @Value("${mc-utils.event-relay.batch-size}") int batchSize,
+            @Value("${mc-utils.event-relay.min-batch-size}") int minBatchSize,
+            @Value("${mc-utils.event-relay.max-age-seconds}") long maxAgeSeconds,
             @Value("${mc-utils.clickhouse.long-query-timeout-ms}") long insertTimeoutMillis,
             RelayLock lock,
             EventStoreMetrics metrics,
@@ -85,6 +89,8 @@ public class EventRelay {
         this.state = state;
         this.client = client;
         this.batchSize = batchSize;
+        this.minBatchSize = minBatchSize;
+        this.maxAgeSeconds = maxAgeSeconds;
         this.insertTimeoutMillis = insertTimeoutMillis;
         this.lock = lock;
         this.metrics = metrics;
@@ -94,14 +100,15 @@ public class EventRelay {
 
     /**
      * Relays batches until the outbox is drained, a batch comes back short, or {@code running}
-     * turns false. An empty outbox is detected on the pooled connections, so an idle relay never
-     * opens the lock connection.
+     * turns false. Every drain writes a part per ClickHouse table, so it only starts once the outbox
+     * holds the minimum batch size or its oldest event has waited the maximum age. That check runs on
+     * the pooled connections, so an idle relay never opens the lock connection.
      *
-     * @return true if at least one batch was relayed, false if there was nothing to do or another
-     * relay holds the lock
+     * @return true if at least one batch was relayed, false if the outbox wasn't due, was empty, or
+     * another relay holds the lock
      */
     public boolean relay(BooleanSupplier running) throws SQLException {
-        if (!this.outbox.hasPending()) {
+        if (!this.outbox.isDrainDue(this.minBatchSize, this.maxAgeSeconds)) {
             return false;
         }
         try {

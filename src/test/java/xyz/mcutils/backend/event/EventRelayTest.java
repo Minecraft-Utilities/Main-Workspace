@@ -365,7 +365,7 @@ class EventRelayTest {
                 throw new IllegalStateException("redis down");
             }
         };
-        EventRelay relay = new EventRelay(FIXTURE.outbox(), FIXTURE.relayState(), CLICKHOUSE, 7, EventStoreFixture.LONG_QUERY_TIMEOUT_MILLIS,
+        EventRelay relay = new EventRelay(FIXTURE.outbox(), FIXTURE.relayState(), CLICKHOUSE, 7, 1, 0, EventStoreFixture.LONG_QUERY_TIMEOUT_MILLIS,
                 FIXTURE.lock(), new EventStoreMetrics(new PrometheusRegistry(), Clock.systemUTC()), broken, FIXTURE.rankingRebuilder());
 
         assertThrows(IllegalStateException.class, () -> relay.relay(() -> true));
@@ -422,7 +422,7 @@ class EventRelayTest {
                 .setConnectTimeout(500, ChronoUnit.MILLIS)
                 .setMaxRetries(0)
                 .build();
-        EventRelay broken = new EventRelay(FIXTURE.outbox(), new RelayStateRepository(unreachable), unreachable, 10,
+        EventRelay broken = new EventRelay(FIXTURE.outbox(), new RelayStateRepository(unreachable), unreachable, 10, 1, 0,
                 EventStoreFixture.LONG_QUERY_TIMEOUT_MILLIS, FIXTURE.lock(), new EventStoreMetrics(new PrometheusRegistry(), Clock.systemUTC()),
                 FIXTURE.rankings(), FIXTURE.rankingRebuilder());
 
