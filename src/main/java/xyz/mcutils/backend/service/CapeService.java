@@ -31,7 +31,7 @@ import xyz.mcutils.backend.model.token.mojang.CapeTextureToken;
 import xyz.mcutils.backend.common.OwnerPages;
 import xyz.mcutils.backend.model.domain.cape.CapeOwnerEntry;
 import xyz.mcutils.backend.repository.clickhouse.CosmeticFamily;
-import xyz.mcutils.backend.repository.clickhouse.OwnerRepository;
+import xyz.mcutils.backend.repository.postgres.CosmeticReadRepository;
 import xyz.mcutils.backend.repository.postgres.CapeRepository;
 import xyz.mcutils.backend.repository.postgres.PlayerIdRepository;
 import xyz.mcutils.backend.repository.postgres.PlayerRepository;
@@ -56,7 +56,7 @@ public class CapeService {
     private final PlayerService playerService;
     private final CapeRepository capeRepository;
     private final PlayerRepository playerRepository;
-    private final OwnerRepository ownerRepository;
+	private final CosmeticReadRepository cosmeticReadRepository;
     private final PlayerIdRepository playerIdRepository;
     private final OwnerPages ownerPages;
     private final TopCapesLeaderboard topCapesLeaderboard;
@@ -81,7 +81,7 @@ public class CapeService {
 
     public CapeService(StorageService storageService, @Lazy PlayerService playerService,
                        CapeRepository capeRepository, PlayerRepository playerRepository,
-                       OwnerRepository ownerRepository, PlayerIdRepository playerIdRepository, OwnerPages ownerPages,
+					   CosmeticReadRepository cosmeticReadRepository, PlayerIdRepository playerIdRepository, OwnerPages ownerPages,
                        TopCapesLeaderboard topCapesLeaderboard, WebRequest webRequest,
                        PlatformTransactionManager transactionManager, CacheProperties cacheProperties,
                        @Value("${mc-utils.renderer.cape.cache}") boolean renderCacheFlag) {
@@ -99,7 +99,7 @@ public class CapeService {
         this.playerService = playerService;
         this.capeRepository = capeRepository;
         this.playerRepository = playerRepository;
-        this.ownerRepository = ownerRepository;
+		this.cosmeticReadRepository = cosmeticReadRepository;
         this.playerIdRepository = playerIdRepository;
         this.ownerPages = ownerPages;
         this.topCapesLeaderboard = topCapesLeaderboard;
@@ -114,10 +114,10 @@ public class CapeService {
 
     public VanillaCape getCape(String query) {
         CapeRow capeRow = this.getCapeByQuery(query);
-        OwnerRepository.Counts counts = this.ownerRepository.counts(CosmeticFamily.CAPE, capeRow.getId());
+		CosmeticReadRepository.Counts counts = this.cosmeticReadRepository.counts(CosmeticFamily.CAPE, capeRow.getId());
         VanillaCape cape = VanillaCape.fromRow(capeRow, counts.uniqueOwners());
 
-        this.ownerRepository.firstOwner(CosmeticFamily.CAPE, capeRow.getId())
+		counts.firstOwner()
                 .map((firstOwner) -> this.playerIdRepository.findByPids(List.of(firstOwner.pid())).get(firstOwner.pid()))
                 .ifPresent((player) -> cape.setFirstSeenUsing(player.username()));
 
@@ -138,7 +138,8 @@ public class CapeService {
      */
     public Pagination.Page<CapeOwnerEntry> getPaginatedOwners(String query, int page, String sort) {
         CapeRow cape = this.getCapeByQuery(query);
-        return this.ownerPages.page(CosmeticFamily.CAPE, cape.getId(), page, sort, CapeOwnerEntry::new);
+		long uniqueOwners = this.cosmeticReadRepository.counts(CosmeticFamily.CAPE, cape.getId()).uniqueOwners();
+		return this.ownerPages.page(CosmeticFamily.CAPE, cape.getId(), uniqueOwners, page, sort, CapeOwnerEntry::new);
     }
 
     /**
@@ -249,7 +250,7 @@ public class CapeService {
                 .map(Leaderboard.Ranked::id)
                 .toList();
         Map<Long, CapeRow> capesById = this.getCapeRows(capeIds);
-        PlayerOwnerCounts ownerCounts = new PlayerOwnerCounts(Map.of(), this.ownerRepository.uniqueOwners(CosmeticFamily.CAPE, capeIds));
+		PlayerOwnerCounts ownerCounts = new PlayerOwnerCounts(Map.of(), this.cosmeticReadRepository.uniqueOwners(CosmeticFamily.CAPE, capeIds));
         return capeIds.stream()
                 .map(capesById::get)
                 .filter(Objects::nonNull)

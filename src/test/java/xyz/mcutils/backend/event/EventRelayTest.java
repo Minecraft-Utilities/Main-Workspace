@@ -8,8 +8,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.dao.DataAccessException;
 import tools.jackson.databind.json.JsonMapper;
 import xyz.mcutils.backend.metric.impl.event.EventStoreMetrics;
+import xyz.mcutils.backend.repository.clickhouse.CosmeticFamily;
 import xyz.mcutils.backend.repository.clickhouse.RelayStateRepository;
 import xyz.mcutils.backend.repository.redis.RankingRepository;
 import xyz.mcutils.backend.repository.redis.RankingRepository.Ranking;
@@ -299,6 +302,106 @@ class EventRelayTest {
         assertEquals(expected, snapshot());
     }
 
+	@ParameterizedTest
+	@ValueSource(strings = {"player_history_read", "cosmetic_read", "event_outbox"})
+	void postgresFailureRollsBackBothModelsAndDeletion(String table) throws Exception {
+		Map<String, List<String>> expected = cleanSnapshot();
+		FIXTURE.reset();
+		append(derivedScenario());
+		FIXTURE.jdbc().execute("""
+				CREATE FUNCTION fail_completion() RETURNS trigger LANGUAGE plpgsql AS $$
+				BEGIN
+					RAISE EXCEPTION 'interrupted completion';
+				END
+				$$
+				""");
+		try {
+			String operation = table.equals("event_outbox") ? "DELETE" : "INSERT";
+			FIXTURE.jdbc().execute("CREATE TRIGGER fail_completion AFTER " + operation + " ON " + table
+					+ " FOR EACH ROW EXECUTE FUNCTION fail_completion()");
+			assertThrows(DataAccessException.class, () -> FIXTURE.relay(7).relay(() -> true));
+			assertEquals(14, outboxSize());
+			assertNoProjections();
+			assertTrue(FIXTURE.rankings().isBuilt());
+		} finally {
+			FIXTURE.jdbc().execute("DROP FUNCTION fail_completion() CASCADE");
+		}
+		FIXTURE.relay(7).relay(() -> true);
+		assertEquals(expected, snapshot());
+		assertEquals(0, outboxSize());
+	}
+
+	@Test
+	void lockLossAfterDeletionBeforeCommitRollsBackTheWholeBatch() throws Exception {
+		Map<String, List<String>> expected = cleanSnapshot();
+		FIXTURE.reset();
+		append(derivedScenario());
+		EventOutboxRepository interrupted = new EventOutboxRepository(
+				FIXTURE.jdbc(), FIXTURE.transactionManager(), JsonMapper.builder().build()) {
+			@Override
+			void deleteBatch(long batch) {
+				super.deleteBatch(batch);
+				FIXTURE.jdbc().queryForList("SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND granted");
+			}
+		};
+		assertThrows(IllegalStateException.class, () -> FIXTURE.relay(7, interrupted, FIXTURE.lock()).relay(() -> true));
+		assertEquals(14, outboxSize());
+		assertNoProjections();
+		FIXTURE.relay(7).relay(() -> true);
+		assertEquals(expected, snapshot());
+	}
+
+	@Test
+	void snapshotCompletesAPartialClaimThenCatchesUpAndSurvivesRestart() throws Exception {
+		Map<String, List<String>> expected = cleanSnapshot();
+		FIXTURE.reset();
+		append(derivedScenario());
+		EventRelay interrupted = FIXTURE.relayFailingAfter(7, crashAfter("skin_totals", 1));
+		assertThrows(IllegalStateException.class, () -> interrupted.relay(() -> true));
+		assertNoProjections();
+		FIXTURE.backfill();
+		assertEquals(1L, FIXTURE.jdbc().queryForObject("SELECT batch FROM event_read_snapshot", Long.class));
+		assertEquals(0, outboxSize());
+		assertEquals(expected, snapshot());
+		FIXTURE.backfill();
+		assertEquals(expected, snapshot());
+	}
+
+	@Test
+	void repeatedProjectionOfAnAcknowledgedBatchLeavesEveryValueUnchanged() throws Exception {
+		append(derivedScenario());
+		long batch = FIXTURE.outbox().claimBatch(7).orElseThrow();
+		List<StoredEvent> events = FIXTURE.outbox().readBatch(batch);
+		RelayBatchBuilder.RelayRows rows = RelayBatchBuilder.build(batch, events,
+				RelayBatchBuilder.OwnerLookup.EMPTY, RelayBatchBuilder.OwnerLookup.EMPTY);
+		FIXTURE.relay(7).relay(() -> true);
+		Map<String, List<String>> expected = readModels();
+
+		FIXTURE.histories().apply(batch, events);
+		FIXTURE.cosmetics().apply(batch, CosmeticFamily.SKIN, rows.skins());
+		FIXTURE.cosmetics().apply(batch, CosmeticFamily.CAPE, rows.capes());
+
+		assertEquals(expected, readModels());
+		assertEquals(0, outboxSize());
+	}
+
+	@Test
+	void interruptedSnapshotNeverPublishesAPartialProjection() {
+		FIXTURE.publish(derivedScenario());
+		FIXTURE.jdbc().execute("TRUNCATE player_history_read, cosmetic_read");
+		FIXTURE.jdbc().execute("ALTER TABLE cosmetic_read ADD CONSTRAINT reject_snapshot CHECK (false)");
+		try {
+			assertThrows(IllegalStateException.class, FIXTURE::backfill);
+			assertNoProjections();
+			assertEquals(0, FIXTURE.jdbc().queryForObject("SELECT count(*) FROM event_read_snapshot", Integer.class));
+		} finally {
+			FIXTURE.jdbc().execute("ALTER TABLE cosmetic_read DROP CONSTRAINT reject_snapshot");
+		}
+		FIXTURE.backfill();
+		assertEquals(3, readModels().get("histories").size());
+		assertEquals(5, readModels().get("cosmetics").size());
+	}
+
     @Test
     void redisRankingsFollowTheRelayedBatches() throws Exception {
         append(derivedScenario());
@@ -366,10 +469,11 @@ class EventRelayTest {
             }
         };
         EventRelay relay = new EventRelay(FIXTURE.outbox(), FIXTURE.relayState(), CLICKHOUSE, 7, 1, 0, EventStoreFixture.LONG_QUERY_TIMEOUT_MILLIS,
-                FIXTURE.lock(), new EventStoreMetrics(new PrometheusRegistry(), Clock.systemUTC()), broken, FIXTURE.rankingRebuilder());
+				FIXTURE.lock(), new EventStoreMetrics(new PrometheusRegistry(), Clock.systemUTC()), broken, FIXTURE.rankingRebuilder(), FIXTURE.histories(), FIXTURE.cosmetics());
 
         assertThrows(IllegalStateException.class, () -> relay.relay(() -> true));
-        assertEquals(14, outboxSize());
+		assertEquals(14, outboxSize());
+		assertNoProjections();
 
         FIXTURE.relay(7).relay(() -> true);
 
@@ -424,7 +528,7 @@ class EventRelayTest {
                 .build();
         EventRelay broken = new EventRelay(FIXTURE.outbox(), new RelayStateRepository(unreachable), unreachable, 10, 1, 0,
                 EventStoreFixture.LONG_QUERY_TIMEOUT_MILLIS, FIXTURE.lock(), new EventStoreMetrics(new PrometheusRegistry(), Clock.systemUTC()),
-                FIXTURE.rankings(), FIXTURE.rankingRebuilder());
+				FIXTURE.rankings(), FIXTURE.rankingRebuilder(), FIXTURE.histories(), FIXTURE.cosmetics());
 
         assertThrows(Exception.class, () -> broken.relay(() -> true));
         append(sampleEvents(3));
@@ -536,9 +640,22 @@ class EventRelayTest {
 
     private static Map<String, List<String>> snapshot() {
         Map<String, List<String>> contents = new LinkedHashMap<>();
-        SNAPSHOT_QUERIES.forEach((table, query) -> contents.put(table, lines(query)));
+		SNAPSHOT_QUERIES.forEach((table, query) -> contents.put(table, lines(query)));
+		contents.putAll(readModels());
         return contents;
     }
+
+	private static Map<String, List<String>> readModels() {
+		return Map.of(
+				"histories", FIXTURE.jdbc().queryForList(
+						"SELECT row_to_json(history)::text FROM player_history_read history ORDER BY pid", String.class),
+				"cosmetics", FIXTURE.jdbc().queryForList(
+						"SELECT row_to_json(cosmetic)::text FROM cosmetic_read cosmetic ORDER BY kind, id", String.class));
+	}
+
+	private static void assertNoProjections() {
+		assertEquals(Map.of("histories", List.of(), "cosmetics", List.of()), readModels());
+	}
 
     private static List<String> lines(String query) {
         return CLICKHOUSE.queryAll(query).stream().map((row) -> row.getString("line")).toList();

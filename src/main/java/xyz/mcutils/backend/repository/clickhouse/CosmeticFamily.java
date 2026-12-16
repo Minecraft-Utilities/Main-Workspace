@@ -1,5 +1,7 @@
 package xyz.mcutils.backend.repository.clickhouse;
 
+import xyz.mcutils.backend.event.EventKind;
+
 /**
  * The two cosmetic families whose ownership is tracked, each with its own set of derived tables. The
  * table names are fixed constants spliced into SQL, never request input.
@@ -19,6 +21,13 @@ public enum CosmeticFamily {
         this.totalsTable = totalsTable;
         this.firstsTable = firstsTable;
     }
+
+	public short code() {
+		return switch (this) {
+			case SKIN -> EventKind.SKIN.code();
+			case CAPE -> EventKind.CAPE.code();
+		};
+	}
 
     public String ownersTable() {
         return this.ownersTable;

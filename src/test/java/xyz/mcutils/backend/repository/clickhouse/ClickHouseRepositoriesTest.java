@@ -4,11 +4,14 @@ import com.clickhouse.client.api.Client;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import xyz.mcutils.backend.event.EventStoreFixture;
-import xyz.mcutils.backend.repository.clickhouse.OwnerRepository.Counts;
-import xyz.mcutils.backend.repository.clickhouse.OwnerRepository.FirstOwner;
+import xyz.mcutils.backend.repository.postgres.CosmeticReadRepository;
+import xyz.mcutils.backend.repository.postgres.CosmeticReadRepository.Counts;
+import xyz.mcutils.backend.repository.postgres.CosmeticReadRepository.FirstOwner;
 import xyz.mcutils.backend.repository.clickhouse.OwnerRepository.Order;
 import xyz.mcutils.backend.repository.clickhouse.OwnerRepository.Owner;
-import xyz.mcutils.backend.repository.clickhouse.PlayerHistoryRepository.Change;
+import xyz.mcutils.backend.event.PlayerHistory;
+import xyz.mcutils.backend.event.PlayerHistory.Entry;
+import xyz.mcutils.backend.model.domain.player.history.UsernameHistory;
 import xyz.mcutils.backend.repository.clickhouse.RelayStateRepository.OwnerPair;
 import xyz.mcutils.backend.repository.clickhouse.RelayStateRepository.StoredPosition;
 import xyz.mcutils.backend.repository.clickhouse.StatsRepository.Rates;
@@ -19,7 +22,6 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -41,60 +43,28 @@ class ClickHouseRepositoriesTest {
         }
     }
 
-    @Test
-    void skinHistoryIsNewestFirstWithThePreviousSkinOfEachEntry() {
-        execute("INSERT INTO events (id, pid, kind, value, at) VALUES "
-                + "(1, 1, 'skin', 5, '2026-01-01 00:00:00.000'), (2, 1, 'skin', 6, '2026-01-02 00:00:00.000'), "
-                + "(3, 1, 'skin', 7, '2026-01-03 00:00:00.000'), (4, 2, 'skin', 99, '2026-01-02 00:00:00.000'), "
-                + "(5, 1, 'cape', 20, '2026-01-02 12:00:00.000')");
-
-        assertEquals(List.of(
-                new Change<>(7L, 6L, at("2026-01-03T00:00:00Z")),
-                new Change<>(6L, 5L, at("2026-01-02T00:00:00Z")),
-                new Change<>(5L, null, at("2026-01-01T00:00:00Z"))), history(new PlayerHistoryRepository(client).skinHistories(List.of(1L)), 1L));
-    }
-
-    @Test
-    void capeHistoryKeepsRemovedCapesAsNull() {
-        execute("INSERT INTO events (id, pid, kind, value, at) VALUES "
-                + "(1, 1, 'cape', 20, '2026-01-01 00:00:00.000'), (2, 1, 'cape', NULL, '2026-01-02 00:00:00.000'), "
-                + "(3, 1, 'cape', 21, '2026-01-03 00:00:00.000'), (4, 1, 'cape', 22, '2026-01-04 00:00:00.000'), "
-                + "(5, 1, 'cape', NULL, '2026-01-05 00:00:00.000')");
-
-        assertEquals(List.of(
-                new Change<>(null, 22L, at("2026-01-05T00:00:00Z")),
-                new Change<>(22L, 21L, at("2026-01-04T00:00:00Z")),
-                new Change<>(21L, null, at("2026-01-03T00:00:00Z")),
-                new Change<>(null, 20L, at("2026-01-02T00:00:00Z")),
-                new Change<>(20L, null, at("2026-01-01T00:00:00Z"))), history(new PlayerHistoryRepository(client).capeHistories(List.of(1L)), 1L));
-    }
-
-    @Test
-    void nameHistoryReturnsNumericLookingNamesAsStrings() {
-        execute("INSERT INTO events (id, pid, kind, value, at) VALUES "
-                + "(1, 1, 'name', '123', '2026-01-01 00:00:00.000'), (2, 1, 'name', '0042', '2026-01-02 00:00:00.000'), "
-                + "(3, 1, 'name', 'Steve', '2026-01-03 00:00:00.000'), (4, 1, 'skin', 5, '2026-01-04 00:00:00.000')");
-
-        assertEquals(List.of(
-                new Change<>("Steve", "0042", at("2026-01-03T00:00:00Z")),
-                new Change<>("0042", "123", at("2026-01-02T00:00:00Z")),
-                new Change<>("123", null, at("2026-01-01T00:00:00Z"))), history(new PlayerHistoryRepository(client).nameHistories(List.of(1L)), 1L));
-    }
-
-    @Test
-    void historyOrdersEventsOfTheSameInstantById() {
-        execute("INSERT INTO events (id, pid, kind, value, at) VALUES "
-                + "(11, 3, 'skin', 8, '2026-01-01 00:00:00.000'), (10, 3, 'skin', 7, '2026-01-01 00:00:00.000')");
-
-        assertEquals(List.of(
-                new Change<>(8L, 7L, at("2026-01-01T00:00:00Z")),
-                new Change<>(7L, null, at("2026-01-01T00:00:00Z"))), history(new PlayerHistoryRepository(client).skinHistories(List.of(3L)), 3L));
-    }
-
-    @Test
-    void historyOfAnUnknownPlayerIsEmpty() {
-        assertEquals(List.of(), history(new PlayerHistoryRepository(client).skinHistories(List.of(404L)), 404L));
-    }
+	@Test
+	void historiesMatchPerKindOrderingAndRetainOnlyFirstSightings() {
+		EventStoreFixture.get().reset();
+		execute("""
+				INSERT INTO events (id, pid, kind, value, at) VALUES
+				(11, 1, 'skin', 8, '2026-01-01 00:00:00.000'), (10, 1, 'skin', 7, '2026-01-01 00:00:00.000'),
+				(12, 1, 'skin', 7, '2026-01-02 00:00:00.000'), (13, 1, 'cape', 20, '2026-01-01 00:00:00.000'),
+				(14, 1, 'cape', NULL, '2026-01-02 00:00:00.000'), (15, 1, 'cape', 20, '2026-01-02 00:00:00.000'),
+				(16, 1, 'name', '123', '2026-01-01 00:00:00.000'), (17, 1, 'name', '0042', '2026-01-01 00:00:00.000'),
+				(18, 1, 'name', 'Steve', '2026-01-02 00:00:00.000'), (19, 2, 'skin', 9, '2026-01-02 00:00:00.000')
+				""");
+		Instant first = Instant.parse("2026-01-01T00:00:00Z");
+		Instant second = Instant.parse("2026-01-02T00:00:00Z");
+		EventStoreFixture.get().backfill();
+		Map<Long, PlayerHistory> histories = EventStoreFixture.get().histories().histories(List.of(1L, 2L, 404L));
+		assertEquals(Set.of(1L, 2L), histories.keySet());
+		assertEquals(List.of(new Entry<>(10, first.toEpochMilli(), 7L), new Entry<>(11, first.toEpochMilli(), 8L)), histories.get(1L).skins());
+		assertEquals(List.of(new Entry<>(13, first.toEpochMilli(), 20L)), histories.get(1L).capes());
+		assertEquals(List.of(new Entry<>(19, second.toEpochMilli(), 9L)), histories.get(2L).skins());
+		assertEquals(List.of(new UsernameHistory("Steve", "0042", second), new UsernameHistory("0042", "123", first),
+				new UsernameHistory("123", null, first)), List.copyOf(histories.get(1L).usernameHistory()));
+	}
 
     @Test
     void ownerPagesWalkFromEitherEndIncludingTheDeepestPage() {
@@ -102,42 +72,40 @@ class ClickHouseRepositoriesTest {
         insertOwners("skin_owners", 2, 4);
         OwnerRepository repository = new OwnerRepository(client);
 
-        assertEquals(List.of(owner(10), owner(9), owner(8)), repository.page(CosmeticFamily.SKIN, 1, Order.NEWEST_FIRST, 0, 3));
-        assertEquals(List.of(owner(7), owner(6), owner(5)), repository.page(CosmeticFamily.SKIN, 1, Order.NEWEST_FIRST, 3, 3));
-        assertEquals(List.of(owner(1)), repository.page(CosmeticFamily.SKIN, 1, Order.NEWEST_FIRST, 9, 3));
-        assertEquals(List.of(owner(2), owner(1)), repository.page(CosmeticFamily.SKIN, 1, Order.NEWEST_FIRST, 8, 5));
-        assertEquals(List.of(), repository.page(CosmeticFamily.SKIN, 1, Order.NEWEST_FIRST, 10, 3));
-        assertEquals(List.of(), repository.page(CosmeticFamily.SKIN, 1, Order.NEWEST_FIRST, 12, 3));
+		assertEquals(List.of(owner(10), owner(9), owner(8)), repository.page(CosmeticFamily.SKIN, 1, 10, Order.NEWEST_FIRST, 0, 3));
+		assertEquals(List.of(owner(7), owner(6), owner(5)), repository.page(CosmeticFamily.SKIN, 1, 10, Order.NEWEST_FIRST, 3, 3));
+		assertEquals(List.of(owner(1)), repository.page(CosmeticFamily.SKIN, 1, 10, Order.NEWEST_FIRST, 9, 3));
+		assertEquals(List.of(owner(2), owner(1)), repository.page(CosmeticFamily.SKIN, 1, 10, Order.NEWEST_FIRST, 8, 5));
+		assertEquals(List.of(), repository.page(CosmeticFamily.SKIN, 1, 10, Order.NEWEST_FIRST, 10, 3));
+		assertEquals(List.of(), repository.page(CosmeticFamily.SKIN, 1, 10, Order.NEWEST_FIRST, 12, 3));
 
-        assertEquals(List.of(owner(1), owner(2), owner(3)), repository.page(CosmeticFamily.SKIN, 1, Order.OLDEST_FIRST, 0, 3));
-        assertEquals(List.of(owner(9), owner(10)), repository.page(CosmeticFamily.SKIN, 1, Order.OLDEST_FIRST, 8, 5));
-        assertEquals(List.of(), repository.page(CosmeticFamily.SKIN, 1, Order.OLDEST_FIRST, 10, 3));
-        assertEquals(List.of(), repository.page(CosmeticFamily.SKIN, 404, Order.NEWEST_FIRST, 0, 3));
-        assertEquals(List.of(), repository.page(CosmeticFamily.SKIN, 404, Order.OLDEST_FIRST, 0, 3));
+		assertEquals(List.of(owner(1), owner(2), owner(3)), repository.page(CosmeticFamily.SKIN, 1, 10, Order.OLDEST_FIRST, 0, 3));
+		assertEquals(List.of(owner(9), owner(10)), repository.page(CosmeticFamily.SKIN, 1, 10, Order.OLDEST_FIRST, 8, 5));
+		assertEquals(List.of(), repository.page(CosmeticFamily.SKIN, 1, 10, Order.OLDEST_FIRST, 10, 3));
+		assertEquals(List.of(), repository.page(CosmeticFamily.SKIN, 404, 0, Order.NEWEST_FIRST, 0, 3));
+		assertEquals(List.of(), repository.page(CosmeticFamily.SKIN, 404, 0, Order.OLDEST_FIRST, 0, 3));
     }
 
-    @Test
-    void ownerCountComesFromTheOwnersTableNotTheTotals() {
-        insertOwners("skin_owners", 1, 4);
-        execute("INSERT INTO skin_totals (id, unique_owners, current_owners) VALUES (1, 2, 2)");
-        OwnerRepository repository = new OwnerRepository(client);
-
-        assertEquals(4, repository.ownerCount(CosmeticFamily.SKIN, 1));
-        assertEquals(0, repository.ownerCount(CosmeticFamily.SKIN, 404));
-        assertEquals(0, repository.ownerCount(CosmeticFamily.CAPE, 1));
-    }
+	@Test
+	void neitherDirectionExposesUncommittedOrdinals() {
+		insertOwners("skin_owners", 1, 4);
+		OwnerRepository repository = new OwnerRepository(client);
+		assertEquals(List.of(owner(1), owner(2)), repository.page(CosmeticFamily.SKIN, 1, 2, Order.OLDEST_FIRST, 0, 5));
+		assertEquals(List.of(owner(2), owner(1)), repository.page(CosmeticFamily.SKIN, 1, 2, Order.NEWEST_FIRST, 0, 5));
+	}
 
     @Test
     void capeOwnersLiveInTheirOwnTable() {
         insertOwners("cape_owners", 1, 3);
         OwnerRepository repository = new OwnerRepository(client);
 
-        assertEquals(List.of(owner(3), owner(2)), repository.page(CosmeticFamily.CAPE, 1, Order.NEWEST_FIRST, 0, 2));
-        assertEquals(List.of(), repository.page(CosmeticFamily.SKIN, 1, Order.NEWEST_FIRST, 0, 2));
+		assertEquals(List.of(owner(3), owner(2)), repository.page(CosmeticFamily.CAPE, 1, 3, Order.NEWEST_FIRST, 0, 2));
+		assertEquals(List.of(), repository.page(CosmeticFamily.SKIN, 1, 10, Order.NEWEST_FIRST, 0, 2));
     }
 
     @Test
     void ownerCountsSumUnmergedPartsAndFirstOwnerComesFromFirsts() {
+		EventStoreFixture.get().reset();
         execute("SYSTEM STOP MERGES skin_totals");
         try {
             execute("INSERT INTO skin_totals (id, unique_owners, current_owners) VALUES (5, 3, 2)");
@@ -145,15 +113,14 @@ class ClickHouseRepositoriesTest {
             execute("INSERT INTO skin_totals (id, unique_owners, current_owners) VALUES (6, 9, 9)");
             execute("INSERT INTO cape_totals (id, unique_owners, current_owners) VALUES (5, 100, 100)");
             execute("INSERT INTO skin_firsts (id, pid, at) VALUES (5, 77, '2026-01-01 00:00:00.250')");
-            OwnerRepository repository = new OwnerRepository(client);
-
-            assertEquals(3, client.queryAll("SELECT count() AS parts FROM system.parts WHERE table = 'skin_totals' AND active").getFirst().getLong("parts"));
-            assertEquals(new Counts(4, 1), repository.counts(CosmeticFamily.SKIN, 5));
-            assertEquals(new Counts(100, 100), repository.counts(CosmeticFamily.CAPE, 5));
-            assertEquals(new Counts(0, 0), repository.counts(CosmeticFamily.SKIN, 404));
-            assertEquals(Optional.of(new FirstOwner(77, Instant.parse("2026-01-01T00:00:00.250Z"))), repository.firstOwner(CosmeticFamily.SKIN, 5));
-            assertEquals(Optional.empty(), repository.firstOwner(CosmeticFamily.SKIN, 404));
-            assertEquals(Optional.empty(), repository.firstOwner(CosmeticFamily.CAPE, 5));
+			assertEquals(3, client.queryAll("SELECT count() AS parts FROM system.parts WHERE table = 'skin_totals' AND active").getFirst().getLong("parts"));
+			EventStoreFixture.get().backfill();
+			CosmeticReadRepository repository = EventStoreFixture.get().cosmetics();
+			FirstOwner first = new FirstOwner(77, Instant.parse("2026-01-01T00:00:00.250Z"));
+			assertEquals(new Counts(4, 1, Optional.of(first)), repository.counts(CosmeticFamily.SKIN, 5));
+			assertEquals(new Counts(100, 100, Optional.empty()), repository.counts(CosmeticFamily.CAPE, 5));
+			assertEquals(new Counts(0, 0, Optional.empty()), repository.counts(CosmeticFamily.SKIN, 404));
+			assertEquals(Map.of(5L, 4L, 6L, 9L), repository.uniqueOwners(CosmeticFamily.SKIN, List.of(5L, 6L, 404L)));
         } finally {
             execute("SYSTEM START MERGES skin_totals");
         }
@@ -252,43 +219,8 @@ class ClickHouseRepositoriesTest {
         insertOwners("skin_owners", 2, 3);
         OwnerRepository repository = new OwnerRepository(client);
 
-        assertEquals(List.of(owner(7)), repository.page(CosmeticFamily.SKIN, 1, Order.NEWEST_FIRST, 0, 1));
-        assertEquals(List.of(owner(3)), repository.page(CosmeticFamily.SKIN, 2, Order.NEWEST_FIRST, 0, 1));
-    }
-
-    @Test
-    void bulkHistoriesKeepEachPlayersEventsApart() {
-        execute("INSERT INTO events (id, pid, kind, value, at) VALUES "
-                + "(1, 1, 'skin', 5, '2026-01-01 00:00:00.000'), (2, 1, 'skin', 6, '2026-01-02 00:00:00.000'), "
-                + "(3, 2, 'skin', 9, '2026-01-01 00:00:00.000'), (4, 2, 'cape', 30, '2026-01-01 00:00:00.000'), "
-                + "(5, 3, 'skin', 1, '2026-01-01 00:00:00.000')");
-
-        Map<Long, List<Change<Long>>> skins = new PlayerHistoryRepository(client).skinHistories(List.of(1L, 2L, 404L));
-
-        assertEquals(Map.of(
-                1L, List.of(new Change<>(6L, 5L, at("2026-01-02T00:00:00Z")), new Change<>(5L, null, at("2026-01-01T00:00:00Z"))),
-                2L, List.of(new Change<>(9L, null, at("2026-01-01T00:00:00Z")))), skins);
-    }
-
-    @Test
-    void historyReadsDoNotDependOnTheDefaultLocale() {
-        execute("INSERT INTO events (id, pid, kind, value, at) VALUES (1, 1, 'skin', 5, '2026-01-01 00:00:00.000')");
-        Locale previous = Locale.getDefault();
-        Locale.setDefault(Locale.forLanguageTag("tr"));
-        try {
-            assertEquals(List.of(new Change<>(5L, null, at("2026-01-01T00:00:00Z"))),
-                    history(new PlayerHistoryRepository(client).skinHistories(List.of(1L)), 1L));
-        } finally {
-            Locale.setDefault(previous);
-        }
-    }
-
-    private static <T> List<Change<T>> history(Map<Long, List<Change<T>>> histories, long pid) {
-        return histories.getOrDefault(pid, List.of());
-    }
-
-    private static Instant at(String instant) {
-        return Instant.parse(instant);
+		assertEquals(List.of(owner(7)), repository.page(CosmeticFamily.SKIN, 1, 7, Order.NEWEST_FIRST, 0, 1));
+		assertEquals(List.of(owner(3)), repository.page(CosmeticFamily.SKIN, 2, 3, Order.NEWEST_FIRST, 0, 1));
     }
 
     private static Owner owner(long ordinal) {

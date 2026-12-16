@@ -68,7 +68,7 @@ class OwnerPagesTest {
 
     @Test
     void oldestFirstListsOwnersInDiscoveryOrderWithTheirUuidAndUsername() {
-        Pagination.Page<SkinOwnerEntry> page = this.ownerPages.page(CosmeticFamily.SKIN, this.skinId, 1, "oldest", SkinOwnerEntry::new);
+		Pagination.Page<SkinOwnerEntry> page = skinPage(this.skinId, 1, "oldest");
 
         assertEquals(OWNERS, page.getTotalItems());
         assertEquals(3, page.getTotalPages());
@@ -81,7 +81,7 @@ class OwnerPagesTest {
 
     @Test
     void newestFirstCountsDownFromTheLastOwner() {
-        Pagination.Page<SkinOwnerEntry> page = this.ownerPages.page(CosmeticFamily.SKIN, this.skinId, 1, "newest", SkinOwnerEntry::new);
+		Pagination.Page<SkinOwnerEntry> page = skinPage(this.skinId, 1, "newest");
 
         assertEquals("Owner59", page.getItems().getFirst().username());
         assertEquals(START.plusSeconds(59), page.getItems().getFirst().firstSeen());
@@ -90,8 +90,8 @@ class OwnerPagesTest {
 
     @Test
     void theLastPageIsShortInBothDirections() {
-        Pagination.Page<SkinOwnerEntry> newest = this.ownerPages.page(CosmeticFamily.SKIN, this.skinId, 3, "newest", SkinOwnerEntry::new);
-        Pagination.Page<SkinOwnerEntry> oldest = this.ownerPages.page(CosmeticFamily.SKIN, this.skinId, 3, "oldest", SkinOwnerEntry::new);
+		Pagination.Page<SkinOwnerEntry> newest = skinPage(this.skinId, 3, "newest");
+		Pagination.Page<SkinOwnerEntry> oldest = skinPage(this.skinId, 3, "oldest");
 
         assertEquals(List.of("Owner11", "Owner10", "Owner9", "Owner8", "Owner7", "Owner6", "Owner5", "Owner4", "Owner3", "Owner2", "Owner1", "Owner0"),
                 newest.getItems().stream().map(SkinOwnerEntry::username).toList());
@@ -102,7 +102,9 @@ class OwnerPagesTest {
 
     @Test
     void capeOwnersOnlyIncludeThePlayersThatHadTheCape() {
-        Pagination.Page<CapeOwnerEntry> page = this.ownerPages.page(CosmeticFamily.CAPE, this.capeId, 1, "newest", CapeOwnerEntry::new);
+		long uniqueOwners = fixture.cosmetics().counts(CosmeticFamily.CAPE, this.capeId).uniqueOwners();
+		Pagination.Page<CapeOwnerEntry> page = this.ownerPages.page(CosmeticFamily.CAPE, this.capeId,
+				uniqueOwners, 1, "newest", CapeOwnerEntry::new);
 
         assertEquals(OWNERS / 2, page.getTotalItems());
         assertEquals("Owner58", page.getItems().getFirst().username());
@@ -112,12 +114,12 @@ class OwnerPagesTest {
 
     @Test
     void anUnknownSortIsRejected() {
-        assertThrows(BadRequestException.class, () -> this.ownerPages.page(CosmeticFamily.SKIN, this.skinId, 1, "sideways", SkinOwnerEntry::new));
+		assertThrows(BadRequestException.class, () -> skinPage(this.skinId, 1, "sideways"));
     }
 
     @Test
     void aCosmeticNobodyOwnsHasAnEmptyPage() {
-        Pagination.Page<SkinOwnerEntry> page = this.ownerPages.page(CosmeticFamily.SKIN, this.skinId + 99, 1, "newest", SkinOwnerEntry::new);
+		Pagination.Page<SkinOwnerEntry> page = skinPage(this.skinId + 99, 1, "newest");
 
         assertEquals(0, page.getTotalItems());
         assertTrue(page.getItems().isEmpty());
@@ -127,11 +129,16 @@ class OwnerPagesTest {
     void ownersWhoseAccountIsGoneAreLeftOut() {
         fixture.jdbc().update("DELETE FROM players WHERE pid = ?", this.pids.getFirst());
 
-        Pagination.Page<SkinOwnerEntry> page = this.ownerPages.page(CosmeticFamily.SKIN, this.skinId, 1, "oldest", SkinOwnerEntry::new);
+		Pagination.Page<SkinOwnerEntry> page = skinPage(this.skinId, 1, "oldest");
 
         assertEquals(23, page.getItems().size());
         assertEquals("Owner1", page.getItems().getFirst().username());
     }
+
+	private Pagination.Page<SkinOwnerEntry> skinPage(long id, int page, String sort) {
+		long uniqueOwners = fixture.cosmetics().counts(CosmeticFamily.SKIN, id).uniqueOwners();
+		return ownerPages.page(CosmeticFamily.SKIN, id, uniqueOwners, page, sort, SkinOwnerEntry::new);
+	}
 
     private static UUID uuidOf(long pid) {
         return JpaRepositories.of(fixture.dataSource()).get(PlayerIdRepository.class).findByPids(List.of(pid)).get(pid).uuid();

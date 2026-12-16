@@ -20,6 +20,8 @@ import xyz.mcutils.backend.common.clickhouse.ClickHouseMigrator;
 import xyz.mcutils.backend.metric.impl.event.EventStoreMetrics;
 import xyz.mcutils.backend.repository.clickhouse.RankingSourceRepository;
 import xyz.mcutils.backend.repository.clickhouse.RelayStateRepository;
+import xyz.mcutils.backend.repository.postgres.PlayerHistoryRepository;
+import xyz.mcutils.backend.repository.postgres.CosmeticReadRepository;
 import xyz.mcutils.backend.repository.redis.RankingRepository;
 
 import java.sql.SQLException;
@@ -141,6 +143,19 @@ public final class EventStoreFixture {
         return this.transactionManager;
     }
 
+	public CosmeticReadRepository cosmetics() {
+		return new CosmeticReadRepository(jdbc);
+	}
+
+	public PlayerHistoryRepository histories() {
+		return new PlayerHistoryRepository(jdbc, JsonMapper.builder().build());
+	}
+
+	public void backfill() {
+		new EventReadBackfill(jdbc, client, JsonMapper.builder().build(), lock(), relay(1000),
+				LONG_QUERY_TIMEOUT_MILLIS).afterSingletonsInstantiated();
+	}
+
     public EventOutboxRepository outbox() {
         return this.outbox;
     }
@@ -182,7 +197,7 @@ public final class EventStoreFixture {
 
     public EventRelay relay(int batchSize, EventOutboxRepository repository, RelayLock lock) {
         return new EventRelay(repository, this.relayState, this.client, batchSize, 1, 0, LONG_QUERY_TIMEOUT_MILLIS, lock,
-                new EventStoreMetrics(new PrometheusRegistry(), Clock.systemUTC()), this.rankings, this.rankingRebuilder);
+				new EventStoreMetrics(new PrometheusRegistry(), Clock.systemUTC()), this.rankings, this.rankingRebuilder, histories(), cosmetics());
     }
 
     /**
@@ -190,7 +205,7 @@ public final class EventStoreFixture {
      */
     public EventRelay relayFailingAfter(int batchSize, Consumer<String> afterInsert) {
         return new EventRelay(this.outbox, this.relayState, this.client, batchSize, 1, 0, LONG_QUERY_TIMEOUT_MILLIS, lock(),
-                new EventStoreMetrics(new PrometheusRegistry(), Clock.systemUTC()), this.rankings, this.rankingRebuilder) {
+				new EventStoreMetrics(new PrometheusRegistry(), Clock.systemUTC()), this.rankings, this.rankingRebuilder, histories(), cosmetics()) {
             @Override
             void send(long batch, String table, List<String> columns, xyz.mcutils.backend.common.clickhouse.RowBinaryWriter body) {
                 super.send(batch, table, columns, body);
@@ -216,7 +231,7 @@ public final class EventStoreFixture {
      */
     public void reset() {
         flushRedis();
-        this.jdbc.execute("TRUNCATE players, refresh_hot, event_outbox, skins, capes RESTART IDENTITY CASCADE");
+		this.jdbc.execute("TRUNCATE players, refresh_hot, event_outbox, player_history_read, cosmetic_read, event_read_snapshot, skins, capes RESTART IDENTITY CASCADE");
         this.jdbc.execute("ALTER SEQUENCE event_relay_batch_seq RESTART");
         for (String table : CLICKHOUSE_TABLES) {
             try {

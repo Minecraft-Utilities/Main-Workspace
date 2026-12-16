@@ -46,10 +46,11 @@ public class OwnerPages {
      * @param sort {@code newest} or {@code oldest}
      * @throws BadRequestException if the sort is unknown
      */
-    public <T> Pagination.Page<T> page(CosmeticFamily family, long id, int page, String sort, EntryFactory<T> entryFactory) {
+	public <T> Pagination.Page<T> page(CosmeticFamily family, long id, long uniqueOwners, int page, String sort,
+			EntryFactory<T> entryFactory) {
         Pagination<T> pagination = new Pagination<T>()
                 .setItemsPerPage(OWNERS_PER_PAGE)
-                .setTotalItems(this.ownerRepository.ownerCount(family, id));
+				.setTotalItems(uniqueOwners);
         if (pagination.isEmpty()) {
             return pagination.empty();
         }
@@ -59,7 +60,7 @@ public class OwnerPages {
                 case "oldest" -> Order.OLDEST_FIRST;
                 default -> throw new BadRequestException("Invalid sort '%s'".formatted(sort));
             };
-            List<Owner> owners = this.ownerRepository.page(family, id, order, callback.skip(), callback.limit());
+			List<Owner> owners = this.ownerRepository.page(family, id, uniqueOwners, order, callback.skip(), callback.limit());
             Map<Long, PlayerIdentity> players = this.playerIdRepository.findByPids(owners.stream().map(Owner::pid).toList());
             return owners.stream()
                     .filter((owner) -> players.containsKey(owner.pid()))

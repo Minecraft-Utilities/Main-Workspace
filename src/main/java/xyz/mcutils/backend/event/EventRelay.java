@@ -20,6 +20,8 @@ import xyz.mcutils.backend.repository.clickhouse.CosmeticFamily;
 import xyz.mcutils.backend.repository.clickhouse.RelayStateRepository;
 import xyz.mcutils.backend.repository.clickhouse.RelayStateRepository.OwnerPair;
 import xyz.mcutils.backend.repository.clickhouse.RelayStateRepository.StoredPosition;
+import xyz.mcutils.backend.repository.postgres.PlayerHistoryRepository;
+import xyz.mcutils.backend.repository.postgres.CosmeticReadRepository;
 import xyz.mcutils.backend.repository.redis.RankingRepository;
 import xyz.mcutils.backend.repository.redis.RankingRepository.ApplyOutcome;
 
@@ -39,8 +41,8 @@ import java.util.function.BooleanSupplier;
  * token derived from its number, so a batch that was inserted but not yet deleted is dropped by
  * ClickHouse when the retry sends the same rows again. The derived tables are computed by
  * {@link RelayBatchBuilder} and written in the same batch. Once a batch is in ClickHouse its ranking
- * deltas go to Redis, and only then is the batch deleted, so a failure in either store replays it. The
- * Redis side is made idempotent by a per-batch marker.
+ * deltas go to Redis under a per-batch marker. Both read models commit with the outbox deletion
+ * in Postgres. Failure before that commit leaves the same claim available for replay.
  *
  * <p>Only one relay may run at a time, enforced by {@link RelayLock}.
  */
@@ -69,6 +71,8 @@ public class EventRelay {
     private final EventStoreMetrics metrics;
     private final RankingRepository rankings;
     private final RankingRebuilder rankingRebuilder;
+	private final PlayerHistoryRepository histories;
+	private final CosmeticReadRepository cosmetics;
     private volatile boolean positionChecked;
 
     @Autowired
@@ -83,7 +87,9 @@ public class EventRelay {
             RelayLock lock,
             EventStoreMetrics metrics,
             RankingRepository rankings,
-            RankingRebuilder rankingRebuilder
+			RankingRebuilder rankingRebuilder,
+			PlayerHistoryRepository histories,
+			CosmeticReadRepository cosmetics
     ) {
         this.outbox = outbox;
         this.state = state;
@@ -95,7 +101,9 @@ public class EventRelay {
         this.lock = lock;
         this.metrics = metrics;
         this.rankings = rankings;
-        this.rankingRebuilder = rankingRebuilder;
+		this.rankingRebuilder = rankingRebuilder;
+		this.histories = histories;
+		this.cosmetics = cosmetics;
     }
 
     /**
@@ -119,8 +127,24 @@ public class EventRelay {
         }
     }
 
+	long snapshotBoundary(Connection connection) throws SQLException {
+		// Summing tables cannot filter a partial batch back out. Finish the exact claim
+		// before taking the maximum batch and advancing the Postgres sequences.
+		OptionalLong pending = outbox.claimedBatch();
+		if (pending.isPresent()) {
+			relayBatch(connection, pending.getAsLong());
+		}
+		return verifyStoredPosition().maxBatch();
+	}
+
+	void catchUp() throws SQLException {
+		lock.runLocked(connection -> relayBatches(connection, () -> true));
+	}
+
     private boolean relayBatches(Connection lockConnection, BooleanSupplier running) throws SQLException {
-        verifyStoredPosition();
+		if (!positionChecked) {
+			verifyStoredPosition();
+		}
         boolean relayed = false;
         while (running.getAsBoolean()) {
             OptionalLong claimed = this.outbox.claimBatch(this.batchSize);
@@ -143,13 +167,30 @@ public class EventRelay {
                 lookup(CosmeticFamily.SKIN, batch, skinPairs(events)),
                 lookup(CosmeticFamily.CAPE, batch, capePairs(events)));
         insert(lockConnection, batch, events, rows);
-        updateRankings(lockConnection, batch, rows);
-        this.outbox.deleteBatch(batch);
+		requireLock(lockConnection, batch);
+		updateRankings(lockConnection, batch, rows);
+		this.outbox.commitBatch(() -> {
+			this.histories.apply(batch, events);
+			this.cosmetics.apply(batch, CosmeticFamily.SKIN, rows.skins());
+			this.cosmetics.apply(batch, CosmeticFamily.CAPE, rows.capes());
+			this.outbox.deleteBatch(batch);
+			requireLock(lockConnection, batch);
+		});
         double seconds = (System.nanoTime() - start) / 1_000_000_000.0;
         this.metrics.recordBatch(events.size(), seconds);
         LOGGER.debug("Relayed batch {} with {} events in {} s", batch, events.size(), seconds);
         return events.size();
     }
+
+	private void requireLock(Connection connection, long batch) {
+		try {
+			if (!lock.isHeld(connection)) {
+				throw new IllegalStateException("Lost the relay lock during batch " + batch);
+			}
+		} catch (SQLException exception) {
+			throw new IllegalStateException("Cannot verify the relay lock during batch " + batch, exception);
+		}
+	}
 
     /**
      * Applies the batch to the Redis rankings. When Redis has no sentinel the batch is not applied and
@@ -171,10 +212,7 @@ public class EventRelay {
      * and a reused event id would be stored twice. Runs once per process, because only a restore
      * can put the counters behind and a restore restarts the app.
      */
-    private void verifyStoredPosition() {
-        if (this.positionChecked) {
-            return;
-        }
+	private StoredPosition verifyStoredPosition() {
         StoredPosition position = this.state.storedPosition();
         int advanced = this.outbox.advanceSequencesPast(position.maxEventId(), position.maxBatch());
         if (advanced > 0) {
@@ -182,6 +220,7 @@ public class EventRelay {
                     position.maxEventId(), position.maxBatch(), advanced);
         }
         this.positionChecked = true;
+		return position;
     }
 
     private OwnerLookup lookup(CosmeticFamily family, long batch, Set<OwnerPair> pairs) {
@@ -310,9 +349,7 @@ public class EventRelay {
             for (T row : rows) {
                 rowWriter.accept(writer, row);
             }
-            if (!EventRelay.this.lock.isHeld(this.lockConnection)) {
-                throw new IllegalStateException("Lost the relay lock before inserting batch " + this.batch + " into " + table);
-            }
+			requireLock(this.lockConnection, this.batch);
             send(this.batch, table, columns, writer);
         }
 

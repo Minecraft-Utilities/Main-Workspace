@@ -23,13 +23,13 @@ public class EventOutboxRepository {
     static final int DEPTH_CAP = 1_000_000;
 
     private final JdbcTemplate jdbc;
-    private final TransactionTemplate claimTransaction;
+	private final TransactionTemplate batchTransaction;
     private final JsonMapper jsonMapper;
 
     public EventOutboxRepository(JdbcTemplate jdbc, PlatformTransactionManager transactionManager, JsonMapper jsonMapper) {
         this.jdbc = jdbc;
-        this.claimTransaction = new TransactionTemplate(transactionManager);
-        this.claimTransaction.setPropagationBehavior(TransactionTemplate.PROPAGATION_REQUIRES_NEW);
+		this.batchTransaction = new TransactionTemplate(transactionManager);
+		this.batchTransaction.setPropagationBehavior(TransactionTemplate.PROPAGATION_REQUIRES_NEW);
         this.jsonMapper = jsonMapper;
     }
 
@@ -62,7 +62,7 @@ public class EventOutboxRepository {
      * @return the batch number, or empty when there is nothing to relay
      */
     public OptionalLong claimBatch(int size) {
-        Long batch = this.claimTransaction.execute((status) -> {
+		Long batch = this.batchTransaction.execute((status) -> {
             OptionalLong claimed = claimedBatch();
             if (claimed.isPresent()) {
                 return claimed.getAsLong();
@@ -157,9 +157,19 @@ public class EventOutboxRepository {
         }, batch);
     }
 
-    public void deleteBatch(long batch) {
-        this.jdbc.update("DELETE FROM event_outbox WHERE batch = ?", batch);
-    }
+	/**
+	 * Claims must survive a failed delivery. Only the projection writes and the final
+	 * acknowledgement share this second transaction.
+	 */
+	void commitBatch(Runnable completion) {
+		batchTransaction.executeWithoutResult(status -> completion.run());
+	}
+
+	void deleteBatch(long batch) {
+		if (jdbc.update("DELETE FROM event_outbox WHERE batch = ?", batch) == 0) {
+			throw new IllegalStateException("Missing outbox claim for batch " + batch);
+		}
+	}
 
     private String encode(EventPayload payload) {
         try {

@@ -11,7 +11,7 @@ import xyz.mcutils.backend.exception.ExceptionControllerAdvice;
 import xyz.mcutils.backend.leaderboard.impl.cape.top.TopCapesLeaderboard;
 import xyz.mcutils.backend.model.persistence.postgres.PlayerRow;
 import xyz.mcutils.backend.model.persistence.postgres.SkinRow;
-import xyz.mcutils.backend.repository.clickhouse.OwnerRepository;
+import xyz.mcutils.backend.repository.postgres.CosmeticReadRepository;
 import xyz.mcutils.backend.repository.postgres.CapeRepository;
 import xyz.mcutils.backend.repository.postgres.PlayerIdRepository;
 import xyz.mcutils.backend.repository.postgres.PlayerRepository;
@@ -42,7 +42,7 @@ class CapeControllerTest {
         PlayerRow capeless = new PlayerRow(UUID.randomUUID(), PLAYER, false, mock(SkinRow.class), null, Instant.EPOCH);
         when(playerService.getPlayer(PLAYER)).thenReturn(capeless);
         CapeService capeService = new CapeService(mock(StorageService.class), playerService, mock(CapeRepository.class),
-                mock(PlayerRepository.class), mock(OwnerRepository.class), mock(PlayerIdRepository.class), mock(OwnerPages.class),
+				mock(PlayerRepository.class), mock(CosmeticReadRepository.class), mock(PlayerIdRepository.class), mock(OwnerPages.class),
                 mock(TopCapesLeaderboard.class), null, mock(PlatformTransactionManager.class), new CacheProperties(false), false);
         this.mockMvc = MockMvcBuilders.standaloneSetup(new CapeController(capeService))
                 .setControllerAdvice(new ExceptionControllerAdvice())

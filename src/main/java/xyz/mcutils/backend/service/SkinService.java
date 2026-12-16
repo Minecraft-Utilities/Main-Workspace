@@ -28,7 +28,7 @@ import xyz.mcutils.backend.model.persistence.postgres.PlayerRow;
 import xyz.mcutils.backend.model.persistence.postgres.SkinRow;
 import xyz.mcutils.backend.model.token.mojang.SkinTextureToken;
 import xyz.mcutils.backend.repository.clickhouse.CosmeticFamily;
-import xyz.mcutils.backend.repository.clickhouse.OwnerRepository;
+import xyz.mcutils.backend.repository.postgres.CosmeticReadRepository;
 import xyz.mcutils.backend.repository.postgres.PlayerRepository;
 import xyz.mcutils.backend.repository.postgres.PlayerIdRepository;
 import xyz.mcutils.backend.repository.postgres.SkinRepository;
@@ -51,7 +51,7 @@ public class SkinService {
     public static SkinService INSTANCE;
 
     private final SkinRepository skinRepository;
-    private final OwnerRepository ownerRepository;
+	private final CosmeticReadRepository cosmeticReadRepository;
     private final PlayerRepository playerRepository;
     private final PlayerIdRepository playerIdRepository;
     private final OwnerPages ownerPages;
@@ -83,7 +83,7 @@ public class SkinService {
     @Value("${mc-utils.renderer.skin.limits.max_size}")
     private int maxPartSize;
 
-    public SkinService(SkinRepository skinRepository, OwnerRepository ownerRepository, PlayerRepository playerRepository, PlayerIdRepository playerIdRepository,
+	public SkinService(SkinRepository skinRepository, CosmeticReadRepository cosmeticReadRepository, PlayerRepository playerRepository, PlayerIdRepository playerIdRepository,
                        OwnerPages ownerPages, StorageService storageService, WebRequest webRequest,
                        PlatformTransactionManager transactionManager,
                        @Lazy LegacySkinCheckService legacySkinCheckService, CacheProperties cacheProperties,
@@ -92,7 +92,7 @@ public class SkinService {
         this.renderedSkinCache = buildCache(cacheProperties.limit(256L * 1024 * 1024), 6, TimeUnit.HOURS);
         this.processedTextureCache = buildCache(cacheProperties.limit(64L * 1024 * 1024), 24, TimeUnit.HOURS);
         this.skinRepository = skinRepository;
-        this.ownerRepository = ownerRepository;
+		this.cosmeticReadRepository = cosmeticReadRepository;
         this.playerRepository = playerRepository;
         this.playerIdRepository = playerIdRepository;
         this.ownerPages = ownerPages;
@@ -124,10 +124,10 @@ public class SkinService {
 
     public Skin getSkin(String query) {
         SkinRow skinRow = this.getSkinByQuery(query);
-        OwnerRepository.Counts counts = this.ownerRepository.counts(CosmeticFamily.SKIN, skinRow.getId());
+		CosmeticReadRepository.Counts counts = this.cosmeticReadRepository.counts(CosmeticFamily.SKIN, skinRow.getId());
         Skin skin = Skin.fromRow(skinRow, counts.uniqueOwners());
 
-        this.ownerRepository.firstOwner(CosmeticFamily.SKIN, skinRow.getId())
+		counts.firstOwner()
                 .map((firstOwner) -> this.playerIdRepository.findByPids(List.of(firstOwner.pid())).get(firstOwner.pid()))
                 .ifPresent((player) -> skin.setFirstSeenUsing(player.username()));
 
@@ -148,7 +148,8 @@ public class SkinService {
      */
     public Pagination.Page<SkinOwnerEntry> getPaginatedOwners(String query, int page, String sort) {
         SkinRow skin = this.getSkinByQuery(query);
-        return this.ownerPages.page(CosmeticFamily.SKIN, skin.getId(), page, sort, SkinOwnerEntry::new);
+		long uniqueOwners = this.cosmeticReadRepository.counts(CosmeticFamily.SKIN, skin.getId()).uniqueOwners();
+		return this.ownerPages.page(CosmeticFamily.SKIN, skin.getId(), uniqueOwners, page, sort, SkinOwnerEntry::new);
     }
 
     /**
@@ -277,7 +278,7 @@ public class SkinService {
                     .map(Leaderboard.Ranked::id)
                     .toList();
             Map<Long, SkinRow> byId = this.getSkinRows(ids);
-            PlayerOwnerCounts ownerCounts = new PlayerOwnerCounts(this.ownerRepository.uniqueOwners(CosmeticFamily.SKIN, ids), Map.of());
+			PlayerOwnerCounts ownerCounts = new PlayerOwnerCounts(this.cosmeticReadRepository.uniqueOwners(CosmeticFamily.SKIN, ids), Map.of());
             return ids.stream()
                     .map(byId::get)
                     .filter(Objects::nonNull)

@@ -49,26 +49,36 @@ public class NameResolveService {
     }
 
     /**
+     * Outcome of one {@link #resolve} call: how many names needed a Mojang lookup because they
+     * were not tracked yet, and how many of those turned out to be claimed.
+     */
+    public record Resolution(int requests, int hits) {}
+
+    /**
      * Returns only once every chunk of {@code names} has been looked up, so a caller advancing a
      * cursor never moves past a name that was not checked.
      */
-    public void resolve(List<String> names, NameSweepChecksMetric.Source source, int length, AdaptiveRateLimiter rateLimiter, JobContext context) {
+    public Resolution resolve(List<String> names, NameSweepChecksMetric.Source source, int length, AdaptiveRateLimiter rateLimiter, JobContext context) {
         List<String> untracked = this.nameSweepRepository.selectUntracked(names);
 
+        int hits = 0;
         List<List<String>> pending = new ArrayList<>();
         for (int offset = 0; offset < untracked.size(); offset += CHUNK_SIZE) {
             pending.add(List.copyOf(untracked.subList(offset, Math.min(offset + CHUNK_SIZE, untracked.size()))));
         }
 
         while (!pending.isEmpty() && context.isRunning()) {
-            List<Future<Boolean>> futures = new ArrayList<>();
+            List<Future<Integer>> futures = new ArrayList<>();
             for (List<String> chunk : pending) {
                 futures.add(Main.EXECUTOR.submit(() -> resolveChunk(source, length, chunk, rateLimiter)));
             }
             List<List<String>> failed = new ArrayList<>();
             for (int i = 0; i < futures.size(); i++) {
-                if (!awaitSucceeded(futures.get(i))) {
+                int chunkHits = awaitHits(futures.get(i));
+                if (chunkHits < 0) {
                     failed.add(pending.get(i));
+                } else {
+                    hits += chunkHits;
                 }
             }
             pending = failed;
@@ -77,21 +87,25 @@ public class NameResolveService {
                 context.sleep(FAILURE_BACKOFF);
             }
         }
+        return new Resolution(untracked.size(), hits);
     }
 
-    private boolean awaitSucceeded(Future<Boolean> future) {
+    /**
+     * Returns the chunk's hit count, or -1 when the chunk has to be retried.
+     */
+    private int awaitHits(Future<Integer> future) {
         try {
             return future.get();
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
-            return false;
+            return -1;
         } catch (Exception exception) {
             log.warn("Name sweep chunk failed: {}", exception.getCause() == null ? exception.toString() : exception.getCause().toString());
-            return false;
+            return -1;
         }
     }
 
-    private boolean resolveChunk(NameSweepChecksMetric.Source source, int length, List<String> chunk, AdaptiveRateLimiter rateLimiter) {
+    private int resolveChunk(NameSweepChecksMetric.Source source, int length, List<String> chunk, AdaptiveRateLimiter rateLimiter) {
         try {
             List<MojangUsernameToUuidToken> tokens = this.mojangService.getUuidsFromUsernames(chunk, rateLimiter);
 
@@ -110,9 +124,9 @@ public class NameResolveService {
             record(source, length, NameSweepChecksMetric.Outcome.ALREADY_TRACKED, existing.size());
             record(source, length, NameSweepChecksMetric.Outcome.NEW_PLAYER, enqueued);
             record(source, length, NameSweepChecksMetric.Outcome.ALREADY_QUEUED, newPlayers.size() - enqueued);
-            return true;
+            return resolved.size();
         } catch (RateLimitException exception) {
-            return false;
+            return -1;
         }
     }
 

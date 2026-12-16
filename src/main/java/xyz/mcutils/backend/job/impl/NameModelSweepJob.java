@@ -38,6 +38,7 @@ import java.util.stream.Collectors;
 @Slf4j
 public class NameModelSweepJob implements JobProvider {
     private static final int BATCH_SIZE = 1000;
+    private static final int BATCHES_PER_STATS_LOG = 100;
     private static final Duration FAILURE_BACKOFF = Duration.ofMinutes(1);
 
     private final NameModelRepository nameModelRepository;
@@ -141,6 +142,10 @@ public class NameModelSweepJob implements JobProvider {
         private NameRanking.Cursor cursor;
         private long consumed;
         private int passes;
+        private int batchesSinceLog;
+        private long requestsSinceLog;
+        private long hitsSinceLog;
+        private long walkedSinceLog;
 
         LengthSweep(int length) {
             this.length = length;
@@ -168,10 +173,11 @@ public class NameModelSweepJob implements JobProvider {
 
             int limit = (int) Math.min(BATCH_SIZE, candidatesPerLength - this.consumed);
             NameRanking.Page page = this.ranking.next(this.cursor, limit);
-            nameResolveService.resolve(page.names(), NameSweepChecksMetric.Source.MODEL, this.length, rateLimiter, context);
+            NameResolveService.Resolution resolution = nameResolveService.resolve(page.names(), NameSweepChecksMetric.Source.MODEL, this.length, rateLimiter, context);
             if (!context.isRunning()) {
                 return;
             }
+            logStats(page, resolution);
 
             this.cursor = page.next();
             this.consumed += page.names().size();
@@ -182,6 +188,28 @@ public class NameModelSweepJob implements JobProvider {
                 log.info("Name model sweep for length {} finished pass {}", this.length, this.passes);
             }
             nameModelRepository.saveProgress(this.length, new NameModelRepository.Progress(this.cursor, this.consumed, this.passes));
+        }
+
+        /**
+         * Logs the hit rate and cost band the sweep has reached, so a falling yield shows how far
+         * down the ranking the length has gone.
+         */
+        private void logStats(NameRanking.Page page, NameResolveService.Resolution resolution) {
+            this.batchesSinceLog++;
+            this.requestsSinceLog += resolution.requests();
+            this.hitsSinceLog += resolution.hits();
+            this.walkedSinceLog += page.names().size();
+            if (this.batchesSinceLog < BATCHES_PER_STATS_LOG) {
+                return;
+            }
+            log.info("Name model sweep length {}: {} hits / {} requests ({}/1k) over {} candidates, cost band {}, {}/{} consumed",
+                    this.length, this.hitsSinceLog, this.requestsSinceLog,
+                    String.format("%.1f", this.requestsSinceLog == 0 ? 0.0 : 1000.0 * this.hitsSinceLog / this.requestsSinceLog),
+                    this.walkedSinceLog, page.next().cost(), this.consumed + page.names().size(), candidatesPerLength);
+            this.batchesSinceLog = 0;
+            this.requestsSinceLog = 0;
+            this.hitsSinceLog = 0;
+            this.walkedSinceLog = 0;
         }
 
         private void load() {
