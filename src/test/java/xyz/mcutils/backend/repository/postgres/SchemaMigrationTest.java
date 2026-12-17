@@ -176,10 +176,11 @@ class SchemaMigrationTest {
     @Test
     void preEventStoreTablesAreDroppedAndCoreRowsSurvive() {
         for (String table : List.of("player_skin_adoptions", "player_cape_adoptions", "skin_current_owners",
-                "username_change_events", "player_name_change_counts", "player_refresh_state", "skin_trending",
+                "username_change_events", "player_refresh_state", "skin_trending",
                 "counter_deltas", "player_view_events", "player_monthly_views_old")) {
             assertFalse(tableExists(table), table);
         }
+        assertTrue(tableExists("player_name_change_counts"));
         assertFalse(jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'owner_counter')", Boolean.class));
         assertFalse(jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM pg_class WHERE relname = 'username_change_events_seq')", Boolean.class));
         assertFalse(columnExists("skins", "first_seen_using_player_id"));

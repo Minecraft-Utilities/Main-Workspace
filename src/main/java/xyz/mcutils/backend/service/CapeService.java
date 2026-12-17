@@ -30,7 +30,7 @@ import xyz.mcutils.backend.model.persistence.postgres.CapeRow;
 import xyz.mcutils.backend.model.token.mojang.CapeTextureToken;
 import xyz.mcutils.backend.common.OwnerPages;
 import xyz.mcutils.backend.model.domain.cape.CapeOwnerEntry;
-import xyz.mcutils.backend.repository.clickhouse.CosmeticFamily;
+import xyz.mcutils.backend.repository.postgres.CosmeticFamily;
 import xyz.mcutils.backend.repository.postgres.CosmeticReadRepository;
 import xyz.mcutils.backend.repository.postgres.CapeRepository;
 import xyz.mcutils.backend.repository.postgres.PlayerIdRepository;

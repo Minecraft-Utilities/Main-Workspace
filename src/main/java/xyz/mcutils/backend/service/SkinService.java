@@ -27,7 +27,7 @@ import xyz.mcutils.backend.model.domain.skin.SkinOwnerEntry;
 import xyz.mcutils.backend.model.persistence.postgres.PlayerRow;
 import xyz.mcutils.backend.model.persistence.postgres.SkinRow;
 import xyz.mcutils.backend.model.token.mojang.SkinTextureToken;
-import xyz.mcutils.backend.repository.clickhouse.CosmeticFamily;
+import xyz.mcutils.backend.repository.postgres.CosmeticFamily;
 import xyz.mcutils.backend.repository.postgres.CosmeticReadRepository;
 import xyz.mcutils.backend.repository.postgres.PlayerRepository;
 import xyz.mcutils.backend.repository.postgres.PlayerIdRepository;

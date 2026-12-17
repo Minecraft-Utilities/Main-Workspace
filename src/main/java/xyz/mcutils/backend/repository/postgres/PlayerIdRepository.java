@@ -13,7 +13,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
- * Translates between {@code pid}, the internal key every other table and ClickHouse use, and the
+ * Translates between {@code pid}, the internal key every other table uses, and the
  * UUID and username the API speaks. A page of ranked or event rows needs one primary-key lookup of
  * at most a page of players.
  */

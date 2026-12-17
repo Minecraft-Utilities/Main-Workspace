@@ -1,7 +1,7 @@
 package xyz.mcutils.backend.service;
 
 import org.junit.jupiter.api.Test;
-import xyz.mcutils.backend.repository.clickhouse.StatsRepository;
+import xyz.mcutils.backend.repository.postgres.StatsRepository;
 
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicLong;
@@ -46,10 +46,10 @@ class StatisticsMemoTest {
     }
 
     @Test
-    void gaugesKeepTheLastValueWhenClickHouseFails() {
+    void gaugesKeepTheLastValueWhenPostgresFails() {
         when(this.statsRepository.snapshot())
                 .thenReturn(snapshot(7, 0, 0, 0))
-                .thenThrow(new IllegalStateException("clickhouse down"));
+                .thenThrow(new IllegalStateException("postgres down"));
 
         assertEquals(7, this.service.trackedPlayers());
         this.nanos.addAndGet(Duration.ofSeconds(20).toNanos());
@@ -58,14 +58,14 @@ class StatisticsMemoTest {
 
     @Test
     void gaugesAreNaNBeforeTheFirstSuccessfulRead() {
-        when(this.statsRepository.snapshot()).thenThrow(new IllegalStateException("clickhouse down"));
+        when(this.statsRepository.snapshot()).thenThrow(new IllegalStateException("postgres down"));
 
         assertTrue(Double.isNaN(this.service.trackedPlayers()));
     }
 
     @Test
     void theStatisticsEndpointStillFailsWhenNothingIsMemoized() {
-        when(this.statsRepository.snapshot()).thenThrow(new IllegalStateException("clickhouse down"));
+        when(this.statsRepository.snapshot()).thenThrow(new IllegalStateException("postgres down"));
 
         assertThrows(IllegalStateException.class, this.service::getStatistics);
     }

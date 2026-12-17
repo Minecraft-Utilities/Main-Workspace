@@ -100,22 +100,6 @@ mc-utils:
       max-total-connections: 250
       max-connections-per-route: 250
 
-  clickhouse:
-    url: "http://127.0.0.1:8123"
-    database: "mcutils"
-    username: "mcutils"
-    password: "mcutils"
-    connect-timeout-ms: 2500
-    socket-timeout-ms: 10000
-    long-query-timeout-ms: 120000
-    max-connections: 50
-
-  event-relay:
-    batch-size: 50000
-    # Every drain writes a part per ClickHouse table, so wait for this many events or for the oldest to be this old
-    min-batch-size: 5000
-    max-age-seconds: 20
-
   # Redis - This is used for caching
   redis:
     host: "127.0.0.1"
@@ -285,8 +269,6 @@ mc-utils:
     mojang-status:
       enabled: true
     name-model-sweep:
-      enabled: true
-    event-relay:
       enabled: true
     monthly-views-expiry:
       enabled: true

@@ -12,11 +12,6 @@ import xyz.mcutils.backend.Main;
 import xyz.mcutils.backend.common.CoalescingLoader;
 import xyz.mcutils.backend.common.Tuple;
 import xyz.mcutils.backend.common.UUIDUtils;
-import xyz.mcutils.backend.event.EventOutboxRepository;
-import xyz.mcutils.backend.event.EventPayload.CapePayload;
-import xyz.mcutils.backend.event.EventPayload.NamePayload;
-import xyz.mcutils.backend.event.EventPayload.SkinPayload;
-import xyz.mcutils.backend.event.OutboxEvent;
 import xyz.mcutils.backend.event.PlayerHistory;
 import xyz.mcutils.backend.event.PlayerHistory.Entry;
 import xyz.mcutils.backend.exception.impl.NotFoundException;
@@ -35,12 +30,13 @@ import xyz.mcutils.backend.model.token.mojang.CapeTextureToken;
 import xyz.mcutils.backend.model.token.mojang.MojangProfileToken;
 import xyz.mcutils.backend.model.token.mojang.MojangUsernameToUuidToken;
 import xyz.mcutils.backend.model.token.mojang.SkinTextureToken;
-import xyz.mcutils.backend.repository.clickhouse.CosmeticFamily;
+import xyz.mcutils.backend.repository.postgres.CosmeticFamily;
 import xyz.mcutils.backend.repository.postgres.CosmeticReadRepository;
 import xyz.mcutils.backend.repository.postgres.PlayerHistoryRepository;
 import xyz.mcutils.backend.repository.postgres.PlayerIdRepository;
 import xyz.mcutils.backend.repository.postgres.PlayerIdRepository.PlayerIdentity;
 import xyz.mcutils.backend.repository.postgres.PlayerCreateRepository;
+import xyz.mcutils.backend.repository.postgres.PlayerFirstSeenRepository;
 import xyz.mcutils.backend.repository.postgres.PlayerRefreshRepository;
 import xyz.mcutils.backend.repository.postgres.PlayerRefreshRepository.DuePlayer;
 import xyz.mcutils.backend.repository.postgres.RefreshHotRepository;
@@ -96,14 +92,13 @@ public class PlayerService {
     private final PlayerRefreshRepository playerRefreshRepository;
     private final RefreshHotRepository refreshHotRepository;
     private final PlayerCreateRepository playerCreateRepository;
-    private final EventOutboxRepository eventOutboxRepository;
+    private final PlayerFirstSeenRepository playerFirstSeenRepository;
     private final SubmittedUuidsLeaderboard submittedUuidsLeaderboard;
     private final PlayerIdRepository playerIdRepository;
     private final PlayerSubmissionRepository playerSubmissionRepository;
     private final PreviousUsernameCheckRepository previousUsernameCheckRepository;
     private final RecentNameChangeRepository recentNameChangeRepository;
     private final RefreshPrior refreshPrior;
-    private final RefreshCheckLog refreshCheckLog;
     private final PlayerService self;
     private final AdaptiveRateLimiter lookupRateLimiter;
     private final AdaptiveRateLimiter onDemandRefreshRateLimiter;
@@ -118,12 +113,12 @@ public class PlayerService {
                          PlayerRefreshRepository playerRefreshRepository, RefreshHotRepository refreshHotRepository,
                          SubmittedUuidsLeaderboard submittedUuidsLeaderboard,
                          PlayerCreateRepository playerCreateRepository,
-                         EventOutboxRepository eventOutboxRepository,
+                         PlayerFirstSeenRepository playerFirstSeenRepository,
                          PlayerIdRepository playerIdRepository,
                          PlayerSubmissionRepository playerSubmissionRepository,
                          PreviousUsernameCheckRepository previousUsernameCheckRepository,
                          RecentNameChangeRepository recentNameChangeRepository,
-                         RefreshPrior refreshPrior, RefreshCheckLog refreshCheckLog,
+                         RefreshPrior refreshPrior,
                          @Lazy PlayerService self,
                          @Value("${mc-utils.player-refresh.concurrent-persists:64}") int concurrentPersists,
                          @Value("${mc-utils.player-lookup.requests-per-second:240}") double lookupRequestsPerSecond,
@@ -138,13 +133,12 @@ public class PlayerService {
         this.refreshHotRepository = refreshHotRepository;
         this.submittedUuidsLeaderboard = submittedUuidsLeaderboard;
         this.playerCreateRepository = playerCreateRepository;
-        this.eventOutboxRepository = eventOutboxRepository;
+        this.playerFirstSeenRepository = playerFirstSeenRepository;
         this.playerIdRepository = playerIdRepository;
         this.playerSubmissionRepository = playerSubmissionRepository;
         this.previousUsernameCheckRepository = previousUsernameCheckRepository;
         this.recentNameChangeRepository = recentNameChangeRepository;
         this.refreshPrior = refreshPrior;
-        this.refreshCheckLog = refreshCheckLog;
         this.self = self;
         this.persistSemaphore = new Semaphore(concurrentPersists);
         this.lookupRateLimiter = new AdaptiveRateLimiter("player-lookup", lookupRequestsPerSecond);
@@ -312,7 +306,6 @@ public class PlayerService {
                 if (duePlayer.hot()) {
                     unchanged.add(scheduleRefresh(duePlayer, duePlayer.skinId(), duePlayer.capeTextureId() != null, false, now));
                 }
-                this.refreshCheckLog.record(duePlayer, false, now);
                 return true;
             }
             RecentUsernameChange usernameChange;
@@ -445,14 +438,13 @@ public class PlayerService {
         MojangProfileToken token = prepared.token();
         long pid = playerRow.getPid();
         int changeCount = 0;
-        List<OutboxEvent> events = new ArrayList<>(3);
 
         if (playerRow.isLegacyAccount() != token.isLegacy()) {
             playerRow.setLegacyAccount(token.isLegacy());
         }
 
         if (prepared.newSkin() != null && !playerRow.getSkin().getTextureId().equals(prepared.newSkin().getTextureId())) {
-            events.add(new OutboxEvent(pid, new SkinPayload(prepared.newSkin().getId(), playerRow.getSkin().getId()), now));
+            this.playerFirstSeenRepository.onSkinChanged(pid, playerRow.getSkin().getId(), prepared.newSkin().getId(), now);
             playerRow.setSkin(prepared.newSkin());
             changeCount++;
             MetricService.getMetric(PlayerChangesDetectedMetric.class).record(PlayerChangesDetectedMetric.SKIN);
@@ -464,9 +456,9 @@ public class PlayerService {
             String currentCapeTextureId = currentCape != null ? currentCape.getTextureId() : null;
             String targetCapeTextureId = targetCape != null ? targetCape.getTextureId() : null;
             if (!Objects.equals(currentCapeTextureId, targetCapeTextureId)) {
-                events.add(new OutboxEvent(pid, new CapePayload(
-                        targetCape != null ? targetCape.getId() : null,
-                        currentCape != null ? currentCape.getId() : null), now));
+                this.playerFirstSeenRepository.onCapeChanged(pid,
+                        currentCape != null ? currentCape.getId() : null,
+                        targetCape != null ? targetCape.getId() : null, now);
                 playerRow.setCape(targetCape);
                 changeCount++;
                 MetricService.getMetric(PlayerChangesDetectedMetric.class).record(PlayerChangesDetectedMetric.CAPE);
@@ -477,7 +469,7 @@ public class PlayerService {
         String previousUsername = playerRow.getUsername();
         if (!previousUsername.equals(token.getName())) {
             playerRow.setUsername(token.getName());
-            events.add(new OutboxEvent(pid, new NamePayload(token.getName(), false), now));
+            this.playerFirstSeenRepository.onNameChanged(pid, token.getName(), now);
             usernameChange = new RecentUsernameChange(playerRow.getUuid(), token.getName(), previousUsername, now);
             changeCount++;
             MetricService.getMetric(PlayerChangesDetectedMetric.class).record(PlayerChangesDetectedMetric.USERNAME);
@@ -485,13 +477,11 @@ public class PlayerService {
 
         boolean hadChanges = changeCount > 0;
         ScheduleUpdate schedule = scheduleRefresh(prepared.player(), playerRow.getSkin().getId(), playerRow.getCape() != null, hadChanges, now);
-        this.refreshCheckLog.record(prepared.player(), hadChanges, now);
         if (hadChanges) {
             this.refreshHotRepository.upsertSchedules(List.of(schedule));
         } else if (prepared.player().hot()) {
             this.refreshHotRepository.recordUnchanged(List.of(schedule), now);
         }
-        this.eventOutboxRepository.append(events);
         if (usernameChange != null) {
             this.previousUsernameCheckRepository.upsert(previousUsername, now.plus(PREVIOUS_USERNAME_DELAY));
         }

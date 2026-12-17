@@ -2,10 +2,10 @@ package xyz.mcutils.backend.common;
 
 import org.springframework.stereotype.Component;
 import xyz.mcutils.backend.exception.impl.BadRequestException;
-import xyz.mcutils.backend.repository.clickhouse.CosmeticFamily;
-import xyz.mcutils.backend.repository.clickhouse.OwnerRepository;
-import xyz.mcutils.backend.repository.clickhouse.OwnerRepository.Order;
-import xyz.mcutils.backend.repository.clickhouse.OwnerRepository.Owner;
+import xyz.mcutils.backend.repository.postgres.CosmeticFamily;
+import xyz.mcutils.backend.repository.postgres.OwnerRepository;
+import xyz.mcutils.backend.repository.postgres.OwnerRepository.Order;
+import xyz.mcutils.backend.repository.postgres.OwnerRepository.Owner;
 import xyz.mcutils.backend.repository.postgres.PlayerIdRepository;
 import xyz.mcutils.backend.repository.postgres.PlayerIdRepository.PlayerIdentity;
 
@@ -60,13 +60,13 @@ public class OwnerPages {
                 case "oldest" -> Order.OLDEST_FIRST;
                 default -> throw new BadRequestException("Invalid sort '%s'".formatted(sort));
             };
-			List<Owner> owners = this.ownerRepository.page(family, id, uniqueOwners, order, callback.skip(), callback.limit());
+			List<Owner> owners = this.ownerRepository.page(family, id, order, callback.skip(), callback.limit());
             Map<Long, PlayerIdentity> players = this.playerIdRepository.findByPids(owners.stream().map(Owner::pid).toList());
             return owners.stream()
                     .filter((owner) -> players.containsKey(owner.pid()))
                     .map((owner) -> {
                         PlayerIdentity player = players.get(owner.pid());
-                        return entryFactory.create(player.uuid(), player.username(), owner.at());
+                        return entryFactory.create(player.uuid(), player.username(), owner.firstSeen());
                     })
                     .toList();
         });

@@ -3,15 +3,9 @@ package xyz.mcutils.backend.repository.postgres;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
-import xyz.mcutils.backend.event.EventOutboxRepository;
-import xyz.mcutils.backend.event.EventPayload.CapePayload;
-import xyz.mcutils.backend.event.EventPayload.NamePayload;
-import xyz.mcutils.backend.event.EventPayload.SkinPayload;
-import xyz.mcutils.backend.event.OutboxEvent;
 import xyz.mcutils.backend.model.persistence.postgres.PlayerRow;
 
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -28,18 +22,18 @@ import java.util.UUID;
 public class PlayerCreateRepository {
     private final JdbcClient jdbc;
     private final RefreshHotRepository refreshHotRepository;
-    private final EventOutboxRepository eventOutboxRepository;
+    private final PlayerFirstSeenRepository playerFirstSeenRepository;
 
-    public PlayerCreateRepository(JdbcClient jdbc, RefreshHotRepository refreshHotRepository, EventOutboxRepository eventOutboxRepository) {
+    public PlayerCreateRepository(JdbcClient jdbc, RefreshHotRepository refreshHotRepository, PlayerFirstSeenRepository playerFirstSeenRepository) {
         this.jdbc = jdbc;
         this.refreshHotRepository = refreshHotRepository;
-        this.eventOutboxRepository = eventOutboxRepository;
+        this.playerFirstSeenRepository = playerFirstSeenRepository;
     }
 
     /**
-     * Inserts the players that don't exist yet, with their refresh schedule and creation events.
+     * Inserts the players that don't exist yet, with their refresh schedule and first-seen records.
      * A uuid inserted concurrently by another transaction is skipped here, so exactly one caller
-     * writes the events for it.
+     * records the first-seen data for it.
      *
      * @return the number of players actually inserted
      */
@@ -47,20 +41,11 @@ public class PlayerCreateRepository {
     public int insertAll(List<PlayerRow> players, Instant now) {
         Map<Long, PlayerRow> inserted = insertPlayers(players);
         this.refreshHotRepository.insertNew(List.copyOf(inserted.keySet()), now);
-        this.eventOutboxRepository.append(creationEvents(inserted, now));
+        inserted.forEach((pid, player) -> this.playerFirstSeenRepository.onPlayerCreated(pid,
+                player.getSkin().getId(),
+                player.getCape() != null ? player.getCape().getId() : null,
+                player.getUsername(), now));
         return inserted.size();
-    }
-
-    private static List<OutboxEvent> creationEvents(Map<Long, PlayerRow> insertedByPid, Instant now) {
-        List<OutboxEvent> events = new ArrayList<>(insertedByPid.size() * 3);
-        insertedByPid.forEach((pid, player) -> {
-            events.add(new OutboxEvent(pid, new SkinPayload(player.getSkin().getId(), null), now));
-            if (player.getCape() != null) {
-                events.add(new OutboxEvent(pid, new CapePayload(player.getCape().getId(), null), now));
-            }
-            events.add(new OutboxEvent(pid, new NamePayload(player.getUsername(), true), now));
-        });
-        return events;
     }
 
     private Map<Long, PlayerRow> insertPlayers(List<PlayerRow> rows) {

@@ -14,7 +14,7 @@ import xyz.mcutils.backend.service.MetricService;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 /**
- * Boots the whole application against real Postgres and ClickHouse containers. Wiring mistakes such as an
+ * Boots the whole application against a real Postgres container. Wiring mistakes such as an
  * ambiguous bean only surface when the full context starts, which no slice test does.
  * <p>
  * Redis is never contacted while the context starts, and the job runner is replaced so no background job
@@ -38,7 +38,6 @@ class ApplicationContextTest {
         registry.add("spring.datasource.url", () -> fixture.dataSource().getUrl());
         registry.add("spring.datasource.username", () -> fixture.dataSource().getUser());
         registry.add("spring.datasource.password", () -> fixture.dataSource().getPassword());
-        registry.add("mc-utils.clickhouse.url", fixture::clickhouseUrl);
         registry.add("mc-utils.player-views.ip-salt", () -> "context-test-salt");
     }
 

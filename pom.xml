@@ -257,13 +257,6 @@
             <scope>compile</scope>
         </dependency>
 
-        <dependency>
-            <groupId>com.clickhouse</groupId>
-            <artifactId>client-v2</artifactId>
-            <version>0.11.3</version>
-            <scope>compile</scope>
-        </dependency>
-
         <!-- Tests -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

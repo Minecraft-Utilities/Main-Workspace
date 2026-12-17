@@ -14,7 +14,7 @@ import java.util.UUID;
 @NoArgsConstructor
 public class PlayerRow {
     /**
-     * Internal key that every other table and ClickHouse reference. It never leaves the backend; the API speaks {@link #uuid}.
+     * Internal key that every other table references. It never leaves the backend; the API speaks {@link #uuid}.
      */
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

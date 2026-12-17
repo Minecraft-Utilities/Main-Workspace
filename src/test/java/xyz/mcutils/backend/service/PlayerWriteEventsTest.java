@@ -21,14 +21,15 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.json.JsonMapper;
 import xyz.mcutils.backend.common.Tuple;
-import xyz.mcutils.backend.event.EventOutboxRepository;
 import xyz.mcutils.backend.model.persistence.postgres.CapeRow;
 import xyz.mcutils.backend.model.persistence.postgres.PlayerRow;
 import xyz.mcutils.backend.model.persistence.postgres.SkinRow;
 import xyz.mcutils.backend.model.token.mojang.CapeTextureToken;
 import xyz.mcutils.backend.model.token.mojang.MojangProfileToken;
 import xyz.mcutils.backend.model.token.mojang.SkinTextureToken;
+import xyz.mcutils.backend.repository.postgres.CosmeticFamily;
 import xyz.mcutils.backend.repository.postgres.PlayerCreateRepository;
+import xyz.mcutils.backend.repository.postgres.PlayerFirstSeenRepository;
 import xyz.mcutils.backend.repository.postgres.PlayerRefreshRepository.DuePlayer;
 import xyz.mcutils.backend.repository.postgres.PlayerRepository;
 import xyz.mcutils.backend.repository.postgres.JpaRepositories;
@@ -61,22 +62,19 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 /**
- * What the player writers put in {@code event_outbox}, against the real migrated schema. The services run behind
- * real transaction proxies, so the outbox's mandatory-transaction rule and the rollbacks are the production ones.
+ * What the player writers record in the first-seen, name and stats tables, against the real migrated schema. The services run behind
+ * real transaction proxies, so the mandatory-transaction rule and the rollbacks are the production ones.
  */
 @Testcontainers
 class PlayerWriteEventsTest {
     private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18-alpine");
     private static final Instant NOW = Instant.parse("2026-06-01T12:00:00Z");
     private static final Instant LAST_UPDATED = Instant.parse("2026-01-01T00:00:00Z");
-    private static final int SKIN_KIND = 1;
-    private static final int CAPE_KIND = 2;
-    private static final int NAME_KIND = 3;
 
     private static JdbcTemplate jdbc;
     private static DataSourceTransactionManager transactionManager;
     private static RefreshHotRepository refreshHotRepository;
-    private static EventOutboxRepository eventOutboxRepository;
+    private static PlayerFirstSeenRepository playerFirstSeenRepository;
     private static PlayerCreateRepository playerCreateRepository;
     private static long originalSkinId;
     private static long otherSkinId;
@@ -107,8 +105,8 @@ class PlayerWriteEventsTest {
         transactionManager = new DataSourceTransactionManager(dataSource);
         JdbcClient client = JdbcClient.create(dataSource);
         refreshHotRepository = new RefreshHotRepository(client, JpaRepositories.of(dataSource).get(RefreshHotRowRepository.class));
-        eventOutboxRepository = transactional(new EventOutboxRepository(jdbc, transactionManager, JsonMapper.builder().build()));
-        playerCreateRepository = transactional(new PlayerCreateRepository(client, refreshHotRepository, eventOutboxRepository));
+        playerFirstSeenRepository = new PlayerFirstSeenRepository(jdbc);
+        playerCreateRepository = transactional(new PlayerCreateRepository(client, refreshHotRepository, playerFirstSeenRepository));
 
         originalSkinId = insertTexture("skins", "01");
         otherSkinId = insertTexture("skins", "02");
@@ -131,7 +129,7 @@ class PlayerWriteEventsTest {
 
     @BeforeEach
     void reset() {
-        jdbc.execute("TRUNCATE players, refresh_hot, event_outbox RESTART IDENTITY CASCADE");
+        jdbc.execute("TRUNCATE players, refresh_hot, player_name_log, skin_equip_log, player_skin_first, player_cape_first, cosmetic_read RESTART IDENTITY CASCADE");
         this.playerRepository = mock(PlayerRepository.class);
         this.skinService = mock(SkinService.class);
         this.capeService = mock(CapeService.class);
@@ -140,43 +138,44 @@ class PlayerWriteEventsTest {
     }
 
     @Test
-    void creatingAPlayerWithACapeWritesSkinCapeAndInitialNameEvents() {
+    void creatingAPlayerWithACapeRecordsSkinCapeAndFirstName() {
         PlayerRow player = newPlayer("Steve", originalSkinId, originalCapeId);
 
         assertEquals(1, playerCreateRepository.insertAll(List.of(player), NOW));
 
         long pid = pidOf(player);
-        assertEquals(List.of(
-                event(pid, SKIN_KIND, "{\"skinId\": %d, \"previousSkinId\": null}".formatted(originalSkinId)),
-                event(pid, CAPE_KIND, "{\"capeId\": %d, \"previousCapeId\": null}".formatted(originalCapeId)),
-                event(pid, NAME_KIND, "{\"name\": \"Steve\", \"initial\": true}")), outbox());
+        assertEquals(List.of(new NameEntry(pid, "Steve")), nameLog());
+        assertEquals(List.of(new OwnedEntry(pid, originalSkinId)), skinEquips());
+        assertEquals(List.of(new OwnedEntry(pid, originalCapeId)), capeFirsts());
+        assertEquals(1, currentOwners(CosmeticFamily.CAPE, originalCapeId));
     }
 
     @Test
-    void creatingAPlayerWithoutACapeWritesNoCapeEvent() {
+    void creatingAPlayerWithoutACapeRecordsNoCape() {
         PlayerRow player = newPlayer("Alex", originalSkinId, null);
 
         playerCreateRepository.insertAll(List.of(player), NOW);
 
         long pid = pidOf(player);
-        assertEquals(List.of(
-                event(pid, SKIN_KIND, "{\"skinId\": %d, \"previousSkinId\": null}".formatted(originalSkinId)),
-                event(pid, NAME_KIND, "{\"name\": \"Alex\", \"initial\": true}")), outbox());
+        assertEquals(List.of(new NameEntry(pid, "Alex")), nameLog());
+        assertEquals(List.of(new OwnedEntry(pid, originalSkinId)), skinEquips());
+        assertTrue(capeFirsts().isEmpty());
     }
 
     @Test
-    void creatingAnExistingPlayerAgainWritesNoEvents() {
+    void creatingAnExistingPlayerAgainRecordsNothing() {
         PlayerRow player = newPlayer("Steve", originalSkinId, originalCapeId);
         playerCreateRepository.insertAll(List.of(player), NOW);
-        jdbc.update("DELETE FROM event_outbox");
+        clearChangeLogs();
 
         assertEquals(0, playerCreateRepository.insertAll(List.of(player), NOW));
 
-        assertTrue(outbox().isEmpty());
+        assertTrue(nameLog().isEmpty());
+        assertTrue(skinEquips().isEmpty());
     }
 
     @Test
-    void concurrentCreatesOfOneUuidGiveOnePlayerAndOneEventSet() throws Exception {
+    void concurrentCreatesOfOneUuidGiveOnePlayerAndOneFirstSeenSet() throws Exception {
         UUID uuid = UUID.randomUUID();
         int threads = 8;
         CountDownLatch start = new CountDownLatch(1);
@@ -200,55 +199,60 @@ class PlayerWriteEventsTest {
         assertEquals(1, insertedTotal.get());
         assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM players WHERE uuid = ?", Integer.class, uuid));
         assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM refresh_hot", Integer.class));
-        assertEquals(List.of(SKIN_KIND, CAPE_KIND, NAME_KIND), outbox().stream().map(OutboxRow::kind).toList());
+        assertEquals(1, nameLog().size());
+        assertEquals(1, skinEquips().size());
+        assertEquals(1, capeFirsts().size());
     }
 
     @Test
-    void aRefreshThatChangesSkinCapeAndNameWritesOneEventForEach() {
+    void aRefreshThatChangesSkinCapeAndNameRecordsEachChange() {
         PlayerRow player = existingPlayer("OldName", originalSkinId, originalCapeId);
         stubTextures(otherSkinId, otherCapeId);
 
         assertTrue(refresh(player, "NewName", "other-skin", "other-cape"));
 
         long pid = player.getPid();
-        assertEquals(List.of(
-                event(pid, SKIN_KIND, "{\"skinId\": %d, \"previousSkinId\": %d}".formatted(otherSkinId, originalSkinId)),
-                event(pid, CAPE_KIND, "{\"capeId\": %d, \"previousCapeId\": %d}".formatted(otherCapeId, originalCapeId)),
-                event(pid, NAME_KIND, "{\"name\": \"NewName\", \"initial\": false}")), outbox());
+        assertEquals(List.of(new NameEntry(pid, "NewName")), nameLog());
+        assertEquals(List.of(new OwnedEntry(pid, otherSkinId)), skinEquips());
+        assertEquals(List.of(new OwnedEntry(pid, otherCapeId)), capeFirsts());
+        assertEquals(0, currentOwners(CosmeticFamily.SKIN, originalSkinId));
+        assertEquals(0, currentOwners(CosmeticFamily.CAPE, originalCapeId));
     }
 
     @Test
-    void removingTheCapeWritesACapeEventWithANullCapeId() {
+    void removingTheCapeLowersItsOwnerCountWithoutRecordingAFirstSeen() {
         PlayerRow player = existingPlayer("Steve", originalSkinId, originalCapeId);
 
         assertTrue(refresh(player, "Steve", "skin", null));
 
-        assertEquals(List.of(
-                event(player.getPid(), CAPE_KIND, "{\"capeId\": null, \"previousCapeId\": %d}".formatted(originalCapeId))), outbox());
+        assertEquals(0, currentOwners(CosmeticFamily.CAPE, originalCapeId));
+        assertTrue(capeFirsts().isEmpty());
     }
 
     @Test
-    void gainingACapeWritesACapeEventWithANullPreviousCapeId() {
+    void gainingACapeRecordsTheCapeAsFirstSeen() {
         PlayerRow player = existingPlayer("Steve", originalSkinId, null);
         stubTextures(originalSkinId, otherCapeId);
 
         assertTrue(refresh(player, "Steve", "skin", "other-cape"));
 
-        assertEquals(List.of(
-                event(player.getPid(), CAPE_KIND, "{\"capeId\": %d, \"previousCapeId\": null}".formatted(otherCapeId))), outbox());
+        assertEquals(List.of(new OwnedEntry(player.getPid(), otherCapeId)), capeFirsts());
+        assertEquals(1, currentOwners(CosmeticFamily.CAPE, otherCapeId));
     }
 
     @Test
-    void anUnchangedRefreshWritesNoEvents() {
+    void anUnchangedRefreshRecordsNothing() {
         PlayerRow player = existingPlayer("Steve", originalSkinId, originalCapeId);
 
         assertTrue(refresh(player, "Steve", "skin", "cape"));
 
-        assertTrue(outbox().isEmpty());
+        assertTrue(nameLog().isEmpty());
+        assertTrue(skinEquips().isEmpty());
+        assertTrue(capeFirsts().isEmpty());
     }
 
     @Test
-    void aRolledBackUpdateLeavesNoEvents() {
+    void aRolledBackUpdateLeavesNoRecords() {
         PlayerRow player = existingPlayer("OldName", originalSkinId, originalCapeId);
         stubTextures(otherSkinId, otherCapeId);
         // Runs after the events are appended, so a missing rollback would leave them behind.
@@ -256,7 +260,9 @@ class PlayerWriteEventsTest {
 
         assertFalse(refresh(player, "NewName", "other-skin", "other-cape"));
 
-        assertTrue(outbox().isEmpty());
+        assertTrue(nameLog().isEmpty());
+        assertTrue(skinEquips().isEmpty());
+        assertTrue(capeFirsts().isEmpty());
     }
 
     private PlayerService playerService() {
@@ -268,8 +274,8 @@ class PlayerWriteEventsTest {
         RefreshPrior refreshPrior = mock(RefreshPrior.class);
         when(refreshPrior.multiplier(anyLong(), anyBoolean())).thenReturn(1.0);
         return new PlayerService(null, this.skinService, this.capeService, this.playerRepository, null, null, null,
-                refreshHotRepository, null, playerCreateRepository, eventOutboxRepository, null, null,
-                this.previousUsernameCheckRepository, mock(RecentNameChangeRepository.class), refreshPrior, mock(RefreshCheckLog.class), self, 64, 240, 240);
+                refreshHotRepository, null, playerCreateRepository, playerFirstSeenRepository, null, null,
+                this.previousUsernameCheckRepository, mock(RecentNameChangeRepository.class), refreshPrior, self, 64, 240, 240);
     }
 
     private void stubTextures(long skinId, long capeId) {
@@ -298,7 +304,7 @@ class PlayerWriteEventsTest {
         PlayerRow player = newPlayer(username, skinId, capeId);
         playerCreateRepository.insertAll(List.of(player), NOW);
         ReflectionTestUtils.setField(player, "pid", pidOf(player));
-        jdbc.update("DELETE FROM event_outbox");
+        clearChangeLogs();
         return player;
     }
 
@@ -331,21 +337,35 @@ class PlayerWriteEventsTest {
         return jdbc.queryForObject("INSERT INTO " + table + " " + values + " RETURNING id", Long.class, hexByte);
     }
 
-    private static List<OutboxRow> outbox() {
-        return jdbc.query("SELECT pid, kind, payload::text AS payload FROM event_outbox ORDER BY id",
-                (rows, rowNumber) -> new OutboxRow(rows.getLong("pid"), rows.getInt("kind"), normalized(rows.getString("payload"))));
+    private static void clearChangeLogs() {
+        jdbc.update("DELETE FROM player_name_log");
+        jdbc.update("DELETE FROM skin_equip_log");
+        jdbc.update("DELETE FROM player_skin_first");
+        jdbc.update("DELETE FROM player_cape_first");
     }
 
-    private static OutboxRow event(long pid, int kind, String payload) {
-        return new OutboxRow(pid, kind, normalized(payload));
+    private static List<NameEntry> nameLog() {
+        return jdbc.query("SELECT pid, name FROM player_name_log ORDER BY id",
+                (rows, rowNumber) -> new NameEntry(rows.getLong("pid"), rows.getString("name")));
     }
 
-    // jsonb prints keys in its own order and spacing, so both sides go through the same canonical form.
-    private static String normalized(String json) {
-        return jdbc.queryForObject("SELECT ?::jsonb::text", String.class, json);
+    private static List<OwnedEntry> skinEquips() {
+        return jdbc.query("SELECT pid, skin_id AS id FROM skin_equip_log ORDER BY at, skin_id",
+                (rows, rowNumber) -> new OwnedEntry(rows.getLong("pid"), rows.getLong("id")));
     }
 
-    private record OutboxRow(long pid, int kind, String payload) {}
+    private static List<OwnedEntry> capeFirsts() {
+        return jdbc.query("SELECT pid, cape_id AS id FROM player_cape_first ORDER BY pid, cape_id",
+                (rows, rowNumber) -> new OwnedEntry(rows.getLong("pid"), rows.getLong("id")));
+    }
+
+    private static long currentOwners(CosmeticFamily family, long id) {
+        return jdbc.queryForObject("SELECT current_owners FROM cosmetic_read WHERE kind = ? AND id = ?", Long.class, family.code(), id);
+    }
+
+    private record NameEntry(long pid, String name) {}
+
+    private record OwnedEntry(long pid, long id) {}
 
     @SuppressWarnings("unchecked")
     private static <T> T transactional(T target) {

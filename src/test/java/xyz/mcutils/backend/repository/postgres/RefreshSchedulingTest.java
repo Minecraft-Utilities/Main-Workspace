@@ -12,9 +12,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
-import tools.jackson.databind.json.JsonMapper;
 import xyz.mcutils.backend.common.PlayerRefreshSchedule;
-import xyz.mcutils.backend.event.EventOutboxRepository;
 import xyz.mcutils.backend.model.persistence.postgres.PlayerRow;
 import xyz.mcutils.backend.model.persistence.postgres.SkinRow;
 import xyz.mcutils.backend.repository.postgres.PlayerRefreshRepository.DuePlayer;
@@ -82,8 +80,7 @@ class RefreshSchedulingTest {
         hot = new RefreshHotRepository(client, jpa.get(RefreshHotRowRepository.class));
         sweep = new RefreshSweepRepository(client, jpa.get(RefreshSweepCheckpointRepository.class));
         refresh = new PlayerRefreshRepository(client, hot, sweep, 0.1, 0.7);
-        EventOutboxRepository outbox = new EventOutboxRepository(jdbc, transactionManager, JsonMapper.builder().build());
-        create = new PlayerCreateRepository(client, hot, outbox);
+        create = new PlayerCreateRepository(client, hot, new PlayerFirstSeenRepository(jdbc));
         skinId = jdbc.queryForObject(
                 "INSERT INTO skins (texture_id, model, legacy, first_seen) "
                         + "VALUES (decode(repeat('ab', 32), 'hex'), 'DEFAULT', false, now()) RETURNING id",

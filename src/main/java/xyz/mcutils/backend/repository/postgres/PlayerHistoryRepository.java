@@ -2,74 +2,77 @@ package xyz.mcutils.backend.repository.postgres;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
-import tools.jackson.core.type.TypeReference;
-import tools.jackson.databind.json.JsonMapper;
 import xyz.mcutils.backend.event.PlayerHistory;
 import xyz.mcutils.backend.event.PlayerHistory.Entry;
-import xyz.mcutils.backend.event.StoredEvent;
 
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
 /**
- * A player's first cosmetic sightings and complete name sequence share one batch watermark.
+ * Reads a player's cosmetic first sightings and name log from the first-seen tables.
  */
 @Repository
 public class PlayerHistoryRepository {
-	private static final TypeReference<List<Entry<Long>>> COSMETICS = new TypeReference<>() {};
-	private static final TypeReference<List<Entry<String>>> NAMES = new TypeReference<>() {};
+	private static final String SKIN_FIRSTS = """
+			SELECT pid, skin_id AS cosmetic_id, first_at FROM player_skin_first
+			WHERE pid = ANY(?::bigint[]) ORDER BY first_at, skin_id
+			""";
+	private static final String CAPE_FIRSTS = """
+			SELECT pid, cape_id AS cosmetic_id, first_at FROM player_cape_first
+			WHERE pid = ANY(?::bigint[]) ORDER BY first_at, cape_id
+			""";
+	private static final String NAME_LOG = """
+			SELECT pid, name, at FROM player_name_log
+			WHERE pid = ANY(?::bigint[]) ORDER BY at, id
+			""";
 
 	private final JdbcTemplate jdbc;
-	private final JsonMapper mapper;
 
-	public PlayerHistoryRepository(JdbcTemplate jdbc, JsonMapper mapper) {
+	public PlayerHistoryRepository(JdbcTemplate jdbc) {
 		this.jdbc = jdbc;
-		this.mapper = mapper;
 	}
 
 	/**
-	 * A player waiting for the first relay batch has no history yet.
+	 * A player with no rows in any table has no history, so the result omits nothing the caller
+	 * needs: callers default a missing pid to {@link PlayerHistory#EMPTY}.
 	 */
 	public Map<Long, PlayerHistory> histories(Collection<Long> pids) {
 		Map<Long, PlayerHistory> histories = new HashMap<>();
-		if (!pids.isEmpty()) {
-			jdbc.query("SELECT pid, skins, capes, names FROM player_history_read WHERE pid = ANY(?::bigint[])",
-					result -> {
-						histories.put(result.getLong("pid"), new PlayerHistory(
-								mapper.readValue(result.getString("skins"), COSMETICS),
-								mapper.readValue(result.getString("capes"), COSMETICS),
-								mapper.readValue(result.getString("names"), NAMES)));
-					}, pids.stream().mapToLong(Long::longValue).toArray());
+		if (pids.isEmpty()) {
+			return histories;
+		}
+		long[] pidArray = pids.stream().mapToLong(Long::longValue).toArray();
+		Map<Long, List<Entry<Long>>> skins = cosmeticFirsts(SKIN_FIRSTS, pidArray);
+		Map<Long, List<Entry<Long>>> capes = cosmeticFirsts(CAPE_FIRSTS, pidArray);
+		Map<Long, List<Entry<String>>> names = nameLog(pidArray);
+		for (Long pid : pids) {
+			histories.put(pid, new PlayerHistory(
+					skins.getOrDefault(pid, List.of()),
+					capes.getOrDefault(pid, List.of()),
+					names.getOrDefault(pid, List.of())));
 		}
 		return histories;
 	}
 
-	/**
-	 * The relay serializes writers. A replay may see its own events in the stored history,
-	 * so the batch guard must reject the entire merged row.
-	 */
-	public void apply(long batch, List<StoredEvent> events) {
-		Map<Long, PlayerHistory.Builder> changes = new HashMap<>();
-		for (StoredEvent event : events) {
-			changes.computeIfAbsent(event.pid(), ignored -> new PlayerHistory.Builder()).add(event);
-		}
-		Map<Long, PlayerHistory> previous = histories(changes.keySet());
-		jdbc.batchUpdate("""
-				INSERT INTO player_history_read (pid, skins, capes, names, batch)
-				VALUES (?, ?::jsonb, ?::jsonb, ?::jsonb, ?)
-				ON CONFLICT (pid) DO UPDATE SET skins = excluded.skins, capes = excluded.capes,
-					names = excluded.names, batch = excluded.batch
-				WHERE player_history_read.batch < excluded.batch
-				""", changes.entrySet(), 1000, (statement, change) -> {
-			long pid = change.getKey();
-			PlayerHistory history = change.getValue().merge(previous.getOrDefault(pid, PlayerHistory.EMPTY));
-			statement.setLong(1, pid);
-			statement.setString(2, mapper.writeValueAsString(history.skins()));
-			statement.setString(3, mapper.writeValueAsString(history.capes()));
-			statement.setString(4, mapper.writeValueAsString(history.names()));
-			statement.setLong(5, batch);
-		});
+	private Map<Long, List<Entry<Long>>> cosmeticFirsts(String sql, long[] pids) {
+		Map<Long, List<Entry<Long>>> firsts = new HashMap<>();
+		jdbc.query(sql, result -> {
+			firsts.computeIfAbsent(result.getLong("pid"), (ignored) -> new ArrayList<>()).add(new Entry<>(
+					result.getObject("first_at", OffsetDateTime.class).toInstant(), result.getLong("cosmetic_id")));
+		}, pids);
+		return firsts;
+	}
+
+	private Map<Long, List<Entry<String>>> nameLog(long[] pids) {
+		Map<Long, List<Entry<String>>> names = new HashMap<>();
+		jdbc.query(NAME_LOG, result -> {
+			names.computeIfAbsent(result.getLong("pid"), (ignored) -> new ArrayList<>()).add(new Entry<>(
+					result.getObject("at", OffsetDateTime.class).toInstant(), result.getString("name")));
+		}, pids);
+		return names;
 	}
 }

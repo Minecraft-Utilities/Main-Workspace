@@ -9,32 +9,23 @@ import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Repository;
 import xyz.mcutils.backend.config.RedisConfig;
-import xyz.mcutils.backend.event.RankingDeltas;
 import xyz.mcutils.backend.leaderboard.Leaderboard.Ranked;
 
-import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
 /**
- * The rankings the event relay maintains as Redis sorted sets: unique owners per skin and cape, name
- * changes per player, and the newest first-seen skins. Every script touches only the keys it is given,
- * which is what Dragonfly requires.
- *
- * <p>A sentinel key marks the rankings as built from ClickHouse. While it is missing, deltas are not
- * applied, because adding to a half-empty ranking would produce wrong values that the rebuild then has to
- * overwrite anyway.
+ * The rankings served as Redis sorted sets. They are rebuilt in full from Postgres and swapped in together,
+ * so a reader sees either the previous rankings or the new ones. Every script touches only the keys it is
+ * given, which is what Dragonfly requires.
  */
 @Repository
 public class RankingRepository {
-    public static final String BUILT_KEY = "ranking:built";
-    public static final String APPLIED_KEY_PREFIX = "ranking:applied:";
-    public static final int LATEST_SKINS_LIMIT = 10_000;
-    public static final Duration APPLIED_MARKER_TTL = Duration.ofDays(1);
+    public static final int LIMIT = 10_000;
 
-    private static final RedisScript<Long> APPLY_SCRIPT = script("redis/apply-ranking-deltas.lua");
     private static final RedisScript<Long> PUBLISH_SCRIPT = script("redis/publish-rankings.lua");
     private static final String STAGING_SUFFIX = ":building";
 
@@ -55,9 +46,17 @@ public class RankingRepository {
         CAPES("ranking:capes"),
         NAME_CHANGES("ranking:name-changes"),
         /**
-         * First-seen epoch millis per skin, trimmed to the newest {@link #LATEST_SKINS_LIMIT}.
+         * First-seen epoch millis per skin, trimmed to the newest {@link #LIMIT}.
          */
-        LATEST_SKINS("ranking:latest-skins");
+        LATEST_SKINS("ranking:latest-skins"),
+        /**
+         * Distinct players per skin over the last day, vanilla skins excluded.
+         */
+        TRENDING_24H("ranking:trending-24h"),
+        /**
+         * Distinct players per skin over the last week, vanilla skins excluded.
+         */
+        TRENDING_7D("ranking:trending-7d");
 
         private final String key;
 
@@ -74,66 +73,11 @@ public class RankingRepository {
         }
     }
 
-    public enum ApplyOutcome {
-        APPLIED,
-        /**
-         * The batch's marker was already set, so a replay changed nothing.
-         */
-        DUPLICATE,
-        /**
-         * The sentinel is missing; nothing was applied and the rankings need a rebuild.
-         */
-        NOT_BUILT
-    }
-
-    /**
-     * Applies one relay batch atomically and idempotently: the batch's marker is set by the same script
-     * that applies it, so a replayed batch is a no-op whatever crashed before.
-     */
-    public ApplyOutcome apply(long batch, RankingDeltas deltas) {
-        List<String> arguments = new ArrayList<>();
-        arguments.add(String.valueOf(LATEST_SKINS_LIMIT));
-        arguments.add(String.valueOf(APPLIED_MARKER_TTL.toSeconds()));
-        arguments.add(String.valueOf(deltas.skins().size()));
-        for (RankingDeltas.SkinDelta skin : deltas.skins()) {
-            arguments.add(String.valueOf(skin.id()));
-            arguments.add(String.valueOf(skin.newOwners()));
-            arguments.add(skin.firstSighting() ? "1" : "0");
-        }
-        addPairs(arguments, deltas.capes());
-        addPairs(arguments, deltas.nameChanges());
-        arguments.add(String.valueOf(deltas.latestSkins().size()));
-        for (RankingDeltas.LatestSkin latest : deltas.latestSkins()) {
-            arguments.add(String.valueOf(latest.id()));
-            arguments.add(String.valueOf(latest.firstSeenEpochMillis()));
-        }
-        Long result = this.redis.execute(APPLY_SCRIPT, List.of(
-                Ranking.SKINS.key(), Ranking.CAPES.key(), Ranking.NAME_CHANGES.key(), Ranking.LATEST_SKINS.key(),
-                BUILT_KEY, APPLIED_KEY_PREFIX + batch), arguments.toArray());
-        if (result == null) {
-            throw new IllegalStateException("Redis returned no result for the ranking script of batch " + batch);
-        }
-        return result > 0 ? ApplyOutcome.APPLIED : result == 0 ? ApplyOutcome.DUPLICATE : ApplyOutcome.NOT_BUILT;
-    }
-
-    private static void addPairs(List<String> arguments, List<RankingDeltas.CountDelta> deltas) {
-        arguments.add(String.valueOf(deltas.size()));
-        for (RankingDeltas.CountDelta delta : deltas) {
-            arguments.add(String.valueOf(delta.id()));
-            arguments.add(String.valueOf(delta.amount()));
-        }
-    }
-
-    public boolean isBuilt() {
-        return Boolean.TRUE.equals(this.redis.hasKey(BUILT_KEY));
-    }
-
     /**
      * Empties the staging keys, so a rebuild abandoned half way never leaks entries into the next one.
      */
     public void discardStaging() {
-        this.redis.delete(List.of(
-                Ranking.SKINS.stagingKey(), Ranking.CAPES.stagingKey(), Ranking.NAME_CHANGES.stagingKey(), Ranking.LATEST_SKINS.stagingKey()));
+        this.redis.delete(Arrays.stream(Ranking.values()).map(Ranking::stagingKey).toList());
     }
 
     public void stage(Ranking ranking, List<Ranked<Long>> entries) {
@@ -147,15 +91,14 @@ public class RankingRepository {
     }
 
     /**
-     * Swaps the staged rankings in and sets the sentinel, all in one step. The marker of {@code batch}
-     * goes in with them, because the staged data was read after that batch reached ClickHouse and a
-     * replay of it must not be added on top.
+     * Swaps every staged ranking in at once. A ranking with nothing staged becomes empty rather than keeping
+     * its previous entries, since the staged set is the complete ranking.
      */
-    public void publishStaged(long batch) {
-        this.redis.execute(PUBLISH_SCRIPT, List.of(
-                Ranking.SKINS.stagingKey(), Ranking.CAPES.stagingKey(), Ranking.NAME_CHANGES.stagingKey(), Ranking.LATEST_SKINS.stagingKey(),
-                Ranking.SKINS.key(), Ranking.CAPES.key(), Ranking.NAME_CHANGES.key(), Ranking.LATEST_SKINS.key(),
-                BUILT_KEY, APPLIED_KEY_PREFIX + batch), String.valueOf(APPLIED_MARKER_TTL.toSeconds()));
+    public void publishStaged() {
+        List<String> keys = new ArrayList<>();
+        Arrays.stream(Ranking.values()).map(Ranking::stagingKey).forEach(keys::add);
+        Arrays.stream(Ranking.values()).map(Ranking::key).forEach(keys::add);
+        this.redis.execute(PUBLISH_SCRIPT, keys);
     }
 
     /**

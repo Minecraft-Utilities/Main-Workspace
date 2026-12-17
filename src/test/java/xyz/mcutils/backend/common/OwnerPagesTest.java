@@ -3,17 +3,16 @@ package xyz.mcutils.backend.common;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Testcontainers;
-import xyz.mcutils.backend.event.EventPayload.CapePayload;
-import xyz.mcutils.backend.event.EventPayload.SkinPayload;
 import xyz.mcutils.backend.event.EventStoreFixture;
-import xyz.mcutils.backend.event.OutboxEvent;
 import xyz.mcutils.backend.exception.impl.BadRequestException;
 import xyz.mcutils.backend.model.domain.cape.CapeOwnerEntry;
 import xyz.mcutils.backend.model.domain.skin.SkinOwnerEntry;
-import xyz.mcutils.backend.repository.clickhouse.CosmeticFamily;
-import xyz.mcutils.backend.repository.clickhouse.OwnerRepository;
+import xyz.mcutils.backend.repository.postgres.CosmeticFamily;
 import xyz.mcutils.backend.repository.postgres.JpaRepositories;
+import xyz.mcutils.backend.repository.postgres.OwnerRepository;
+import xyz.mcutils.backend.repository.postgres.PlayerFirstSeenRepository;
 import xyz.mcutils.backend.repository.postgres.PlayerIdRepository;
 
 import java.time.Instant;
@@ -48,21 +47,25 @@ class OwnerPagesTest {
     @BeforeEach
     void seed() {
         fixture.reset();
+        fixture.jdbc().execute("TRUNCATE player_skin_first, player_cape_first, player_name_log, skin_equip_log");
         this.skinId = fixture.insertSkin("01");
         this.capeId = fixture.insertCape("02");
         this.pids = new ArrayList<>();
-        List<OutboxEvent> events = new ArrayList<>();
+        TransactionTemplate transactions = new TransactionTemplate(fixture.transactionManager());
+        PlayerFirstSeenRepository firstSeen = new PlayerFirstSeenRepository(fixture.jdbc());
         for (int i = 0; i < OWNERS; i++) {
             long pid = fixture.insertPlayer("Owner" + i, this.skinId);
             this.pids.add(pid);
             Instant at = START.plusSeconds(i);
-            events.add(new OutboxEvent(pid, new SkinPayload(this.skinId, null), at));
-            if (i % 2 == 0) {
-                events.add(new OutboxEvent(pid, new CapePayload(this.capeId, null), at));
-            }
+            boolean wearsCape = i % 2 == 0;
+            transactions.executeWithoutResult((status) -> {
+                firstSeen.onSkinChanged(pid, null, this.skinId, at);
+                if (wearsCape) {
+                    firstSeen.onCapeChanged(pid, null, this.capeId, at);
+                }
+            });
         }
-        fixture.publish(events);
-        this.ownerPages = new OwnerPages(new OwnerRepository(fixture.client()),
+        this.ownerPages = new OwnerPages(new OwnerRepository(fixture.jdbc()),
                 JpaRepositories.of(fixture.dataSource()).get(PlayerIdRepository.class));
     }
 

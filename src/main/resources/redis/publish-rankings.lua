@@ -1,14 +1,11 @@
--- KEYS: four staging keys, the four live keys in the same order, built sentinel, applied marker of the batch
--- the rebuild was taken after
--- ARGV: marker ttl seconds
+-- KEYS: the staging key of each ranking, then the live key of each ranking in the same order
 -- Moves the staged rankings into place in one step, so a reader never sees a half-built ranking.
-for index = 1, 4 do
+local count = #KEYS / 2
+for index = 1, count do
 	if redis.call('EXISTS', KEYS[index]) == 1 then
-		redis.call('RENAME', KEYS[index], KEYS[index + 4])
+		redis.call('RENAME', KEYS[index], KEYS[count + index])
 	else
-		redis.call('DEL', KEYS[index + 4])
+		redis.call('DEL', KEYS[count + index])
 	end
 end
-redis.call('SET', KEYS[10], '1', 'EX', tonumber(ARGV[1]))
-redis.call('SET', KEYS[9], '1')
 return 1

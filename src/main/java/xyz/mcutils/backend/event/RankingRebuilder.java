@@ -3,20 +3,32 @@ package xyz.mcutils.backend.event;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
-import xyz.mcutils.backend.repository.clickhouse.RankingSourceRepository;
+import xyz.mcutils.backend.repository.postgres.CosmeticFamily;
+import xyz.mcutils.backend.repository.postgres.RankingSourceRepository;
 import xyz.mcutils.backend.repository.redis.RankingRepository;
 import xyz.mcutils.backend.repository.redis.RankingRepository.Ranking;
 
-import java.sql.SQLException;
+import java.time.Duration;
+import java.time.Instant;
 
 /**
- * Rebuilds the Redis rankings from ClickHouse when Redis has lost them. The data goes into staging keys
- * and is swapped in with the sentinel in one step, so readers see either the old rankings or the new
- * ones and never a partial ranking.
+ * Rebuilds the Redis rankings from Postgres. The data goes into staging keys and is swapped in together, so
+ * readers see either the previous rankings or the new ones and never a partial ranking.
  */
 @Component
 public class RankingRebuilder {
     private static final Logger LOGGER = LoggerFactory.getLogger(RankingRebuilder.class);
+    /**
+     * A skin with a single owner is not ranked.
+     */
+    private static final long SKIN_MINIMUM_OWNERS = 2;
+    private static final long CAPE_MINIMUM_OWNERS = 1;
+    private static final Duration TRENDING_24H_WINDOW = Duration.ofHours(24);
+    private static final Duration TRENDING_7D_WINDOW = Duration.ofDays(7);
+    /**
+     * Equip rows older than the longest trending window are read by nothing, so they are dropped here.
+     */
+    private static final Duration EQUIP_RETENTION = Duration.ofDays(8);
 
     private final RankingSourceRepository source;
     private final RankingRepository rankings;
@@ -27,32 +39,21 @@ public class RankingRebuilder {
     }
 
     /**
-     * Checks that the caller still holds the relay lock.
+     * Rebuilds every ranking from what Postgres holds now. Nothing is published unless every ranking was read
+     * in full, so a failed read leaves the previous rankings in place.
      */
-    @FunctionalInterface
-    public interface LockCheck {
-        boolean isHeld() throws SQLException;
-    }
-
-    /**
-     * Rebuilds all four rankings from what ClickHouse holds now. The caller must have inserted
-     * {@code batch} into ClickHouse and must not have inserted a later one, so the rebuilt rankings
-     * include exactly the batches up to and including it.
-     *
-     * @throws IllegalStateException if the lock was lost, since a rebuild that races a second relay
-     *                               could swap in rankings that miss its batches
-     */
-    public void rebuild(long batch, LockCheck lock) throws SQLException {
+    public void rebuild() {
         long start = System.nanoTime();
+        Instant now = Instant.now();
+        this.source.deleteSkinEquipsBefore(now.minus(EQUIP_RETENTION));
         this.rankings.discardStaging();
-        this.source.streamSkinOwners((chunk) -> this.rankings.stage(Ranking.SKINS, chunk));
-        this.source.streamCapeOwners((chunk) -> this.rankings.stage(Ranking.CAPES, chunk));
+        this.source.streamCosmeticOwners(CosmeticFamily.SKIN, SKIN_MINIMUM_OWNERS, (chunk) -> this.rankings.stage(Ranking.SKINS, chunk));
+        this.source.streamCosmeticOwners(CosmeticFamily.CAPE, CAPE_MINIMUM_OWNERS, (chunk) -> this.rankings.stage(Ranking.CAPES, chunk));
         this.source.streamNameChanges((chunk) -> this.rankings.stage(Ranking.NAME_CHANGES, chunk));
-        this.source.streamLatestSkins(RankingRepository.LATEST_SKINS_LIMIT, (chunk) -> this.rankings.stage(Ranking.LATEST_SKINS, chunk));
-        if (!lock.isHeld()) {
-            throw new IllegalStateException("Lost the relay lock while rebuilding the rankings after batch " + batch);
-        }
-        this.rankings.publishStaged(batch);
-        LOGGER.info("Rebuilt the Redis rankings from ClickHouse in {} s", (System.nanoTime() - start) / 1_000_000_000.0);
+        this.source.streamLatestCosmetics(CosmeticFamily.SKIN, RankingRepository.LIMIT, (chunk) -> this.rankings.stage(Ranking.LATEST_SKINS, chunk));
+        this.source.streamTrendingSkins(now.minus(TRENDING_24H_WINDOW), RankingRepository.LIMIT, (chunk) -> this.rankings.stage(Ranking.TRENDING_24H, chunk));
+        this.source.streamTrendingSkins(now.minus(TRENDING_7D_WINDOW), RankingRepository.LIMIT, (chunk) -> this.rankings.stage(Ranking.TRENDING_7D, chunk));
+        this.rankings.publishStaged();
+        LOGGER.info("Rebuilt the Redis rankings from Postgres in {} s", (System.nanoTime() - start) / 1_000_000_000.0);
     }
 }

@@ -4,13 +4,10 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import xyz.mcutils.backend.config.AppConfig;
-import xyz.mcutils.backend.event.EventPayload.CapePayload;
-import xyz.mcutils.backend.event.EventPayload.NamePayload;
-import xyz.mcutils.backend.event.EventPayload.SkinPayload;
 import xyz.mcutils.backend.event.EventStoreFixture;
-import xyz.mcutils.backend.event.OutboxEvent;
 import xyz.mcutils.backend.model.domain.player.BasicPlayer;
 import xyz.mcutils.backend.model.domain.player.FullPlayer;
 import xyz.mcutils.backend.model.domain.player.history.UsernameHistory;
@@ -18,8 +15,10 @@ import xyz.mcutils.backend.model.domain.skin.Skin;
 import xyz.mcutils.backend.model.persistence.postgres.CapeRow;
 import xyz.mcutils.backend.model.persistence.postgres.PlayerRow;
 import xyz.mcutils.backend.model.persistence.postgres.SkinRow;
-import xyz.mcutils.backend.repository.clickhouse.CosmeticFamily;
+import xyz.mcutils.backend.repository.postgres.CosmeticFamily;
 import xyz.mcutils.backend.repository.postgres.CosmeticReadRepository;
+import xyz.mcutils.backend.repository.postgres.PlayerFirstSeenRepository;
+import xyz.mcutils.backend.repository.postgres.PlayerHistoryRepository;
 import xyz.mcutils.backend.repository.postgres.PlayerRefreshRepository;
 import xyz.mcutils.backend.repository.postgres.PlayerSubmissionRepository;
 
@@ -43,8 +42,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * Player histories and the unique owner counts embedded in player responses, read from events seeded through
- * the real outbox and relay.
+ * Player histories and the unique owner counts embedded in player responses, read from rows seeded through
+ * the real Postgres writers.
  */
 @Testcontainers
 class PlayerHistoryReadTest {
@@ -61,6 +60,8 @@ class PlayerHistoryReadTest {
     private PlayerRefreshRepository refreshRepository;
     private PlayerSubmissionRepository submissionRepository;
     private PlayerService playerService;
+    private TransactionTemplate transactions;
+    private PlayerFirstSeenRepository firstSeen;
     private long firstSkinId;
     private long secondSkinId;
     private long capeId;
@@ -79,6 +80,7 @@ class PlayerHistoryReadTest {
     @BeforeEach
     void seed() {
         fixture.reset();
+        fixture.jdbc().execute("TRUNCATE player_skin_first, player_cape_first, player_name_log, skin_equip_log");
         this.firstSkinId = fixture.insertSkin("01");
         this.secondSkinId = fixture.insertSkin("02");
         this.capeId = fixture.insertCape("03");
@@ -86,19 +88,18 @@ class PlayerHistoryReadTest {
         long bravoPid = fixture.insertPlayer("Bravo", this.firstSkinId);
         long charliePid = fixture.insertPlayer("Charlie", this.secondSkinId);
 
-        fixture.publish(List.of(
-                new OutboxEvent(alphaPid, new SkinPayload(this.firstSkinId, null), FIRST),
-                new OutboxEvent(alphaPid, new CapePayload(this.capeId, null), FIRST),
-                new OutboxEvent(alphaPid, new NamePayload("Alpha", true), FIRST),
-                new OutboxEvent(alphaPid, new SkinPayload(this.secondSkinId, this.firstSkinId), SECOND),
-                new OutboxEvent(alphaPid, new SkinPayload(this.firstSkinId, this.secondSkinId), THIRD),
-                new OutboxEvent(alphaPid, new CapePayload(null, this.capeId), THIRD),
-                new OutboxEvent(alphaPid, new NamePayload("AlphaRenamed", false), FOURTH),
-                new OutboxEvent(bravoPid, new SkinPayload(this.firstSkinId, null), FIRST),
-                new OutboxEvent(bravoPid, new NamePayload("Bravo", true), FIRST),
-                new OutboxEvent(charliePid, new SkinPayload(this.secondSkinId, null), FIRST),
-                new OutboxEvent(charliePid, new CapePayload(this.capeId, null), FIRST),
-                new OutboxEvent(charliePid, new NamePayload("Charlie", true), FIRST)));
+        this.transactions = new TransactionTemplate(fixture.transactionManager());
+        this.firstSeen = new PlayerFirstSeenRepository(fixture.jdbc());
+        this.transactions.executeWithoutResult((status) -> {
+            this.firstSeen.onPlayerCreated(alphaPid, this.firstSkinId, null, "Alpha", FIRST);
+            this.firstSeen.onCapeChanged(alphaPid, null, this.capeId, FIRST);
+            this.firstSeen.onSkinChanged(alphaPid, this.firstSkinId, this.secondSkinId, SECOND);
+            this.firstSeen.onSkinChanged(alphaPid, this.secondSkinId, this.firstSkinId, THIRD);
+            this.firstSeen.onCapeChanged(alphaPid, this.capeId, null, THIRD);
+            this.firstSeen.onNameChanged(alphaPid, "AlphaRenamed", FOURTH);
+            this.firstSeen.onPlayerCreated(bravoPid, this.firstSkinId, null, "Bravo", FIRST);
+            this.firstSeen.onPlayerCreated(charliePid, this.secondSkinId, this.capeId, "Charlie", FIRST);
+        });
 
         this.alpha = player(alphaPid, "AlphaRenamed", this.firstSkinId, null);
         this.bravo = player(bravoPid, "Bravo", this.firstSkinId, null);
@@ -128,8 +129,8 @@ class PlayerHistoryReadTest {
         });
         this.refreshRepository = refreshRepository;
         this.playerService = new PlayerService(null, this.skinService, this.capeService, null,
-				fixture.histories(), this.cosmeticReadRepository, refreshRepository, null, null, null, null,
-                null, this.submissionRepository, null, null, null, null, null, 64, 240, 240);
+				new PlayerHistoryRepository(fixture.jdbc()), this.cosmeticReadRepository, refreshRepository, null, null, null, null,
+                null, this.submissionRepository, null, null, null, null, 64, 240, 240);
     }
 
     @Test
@@ -159,38 +160,18 @@ class PlayerHistoryReadTest {
     }
 
 	@Test
-	void tiedNamesAndLateReEquipsMatchThePerKindResponse() {
-		long pid = this.alpha.getPid();
-		fixture.publish(List.of(
-				new OutboxEvent(pid, new NamePayload("0042", false), FOURTH),
-				new OutboxEvent(pid, new NamePayload("123", false), SECOND),
-				new OutboxEvent(pid, new SkinPayload(this.secondSkinId, this.firstSkinId), FIRST),
-				new OutboxEvent(pid, new CapePayload(this.capeId, null), FOURTH)));
-		FullPlayer full = this.playerService.toFullPlayers(List.of(this.alpha)).getFirst();
-		assertEquals(List.of(this.firstSkinId, this.secondSkinId), full.getSkinHistory().stream().map(Skin::getId).toList());
-		assertEquals(List.of(FIRST, FIRST), full.getSkinHistory().stream().map(Skin::getFirstSeen).toList());
-		assertEquals(List.of(FIRST), full.getCapeHistory().stream().map(cape -> cape.getFirstSeen()).toList());
-		assertEquals(List.of(new UsernameHistory("0042", "AlphaRenamed", FOURTH),
-				new UsernameHistory("AlphaRenamed", "123", FOURTH), new UsernameHistory("123", "Alpha", SECOND),
-				new UsernameHistory("Alpha", null, FIRST)), List.copyOf(full.getUsernameHistory()));
+	void aNameThatComesBackStaysInTheLogAndPointsAtItsPredecessor() {
+		long bravoPid = this.bravo.getPid();
+		this.transactions.executeWithoutResult((status) -> {
+			this.firstSeen.onNameChanged(bravoPid, "BravoTwo", SECOND);
+			this.firstSeen.onNameChanged(bravoPid, "Bravo", THIRD);
+		});
+		FullPlayer full = this.playerService.toFullPlayers(List.of(this.bravo)).getFirst();
+		assertEquals(List.of(
+				new UsernameHistory("Bravo", "BravoTwo", THIRD),
+				new UsernameHistory("BravoTwo", "Bravo", SECOND),
+				new UsernameHistory("Bravo", null, FIRST)), List.copyOf(full.getUsernameHistory()));
 	}
-
-	@Test
-	void snapshotAndCatchUpPreserveTheRelayResponseAndLateNames() {
-		FullPlayer before = this.playerService.toFullPlayers(List.of(this.alpha)).getFirst();
-		fixture.jdbc().execute("TRUNCATE player_history_read");
-		fixture.append(List.of(new OutboxEvent(this.alpha.getPid(), new NamePayload("Late", false), SECOND)));
-		fixture.backfill();
-		fixture.backfill();
-		FullPlayer after = this.playerService.toFullPlayers(List.of(this.alpha)).getFirst();
-		assertEquals(List.copyOf(before.getSkinHistory()), List.copyOf(after.getSkinHistory()));
-		assertEquals(List.copyOf(before.getCapeHistory()), List.copyOf(after.getCapeHistory()));
-		assertEquals(List.of(new UsernameHistory("AlphaRenamed", "Late", FOURTH),
-				new UsernameHistory("Late", "Alpha", SECOND), new UsernameHistory("Alpha", null, FIRST)),
-				List.copyOf(after.getUsernameHistory()));
-		assertEquals(0, fixture.jdbc().queryForObject("SELECT count(*) FROM event_outbox", Integer.class));
-	}
-
     @Test
     void embeddedUniqueOwnersComeFromOneBulkQueryPerFamily() {
         FullPlayer full = this.playerService.toFullPlayers(List.of(this.alpha)).getFirst();

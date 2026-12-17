@@ -6,7 +6,7 @@ import xyz.mcutils.backend.repository.redis.RankingRepository.Ranking;
 import java.util.List;
 
 /**
- * A leaderboard served from a Redis sorted set that the event relay keeps current, so every read is a
+ * A leaderboard served from a Redis sorted set that the rankings refresh rebuilds, so every read is a
  * range over the set and nothing is computed at request time. Entries with equal values are ordered by
  * the member's lexical order, descending, rather than by numeric id.
  */

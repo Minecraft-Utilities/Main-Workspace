@@ -66,7 +66,6 @@ public class MetricService {
         this.registerMetric(new TrackedPlayersMetric(statisticsService));
         this.registerMetric(new AccountsUpdatedMetric());
         this.registerMetric(new PlayerRefreshMetric());
-        this.registerMetric(new RefreshChecksDroppedMetric());
         this.registerMetric(new PlayerChangesDetectedMetric());
         this.registerMetric(new NameChangesMetric(statisticsService));
         this.submissionQueueSizeMetric = new SubmissionQueueSizeMetric(playerSubmitService);

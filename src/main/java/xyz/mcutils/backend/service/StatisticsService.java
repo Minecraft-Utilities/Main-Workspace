@@ -4,7 +4,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import xyz.mcutils.backend.model.dto.response.StatisticsResponse;
-import xyz.mcutils.backend.repository.clickhouse.StatsRepository;
+import xyz.mcutils.backend.repository.postgres.StatsRepository;
 
 import java.time.Duration;
 import java.util.function.LongSupplier;
@@ -12,7 +12,7 @@ import java.util.function.ToLongFunction;
 
 /**
  * Tracked totals and growth rates, memoized so a metrics scrape and the statistics endpoint share one
- * ClickHouse read per {@value #MEMO_SECONDS} seconds.
+ * Postgres read per {@value #MEMO_SECONDS} seconds.
  */
 @Service
 @Slf4j
@@ -42,7 +42,7 @@ public class StatisticsService {
     private record Memo(StatsRepository.Snapshot snapshot, long loadedAtNanos) {}
 
     /**
-     * The tracked-player total for a gauge. Never throws: when ClickHouse is unreachable it keeps the last
+     * The tracked-player total for a gauge. Never throws: when Postgres is unreachable it keeps the last
      * value read, or is NaN before the first read.
      */
     public double trackedPlayers() {
@@ -73,13 +73,13 @@ public class StatisticsService {
     /**
      * Gets the statistics for the app, with growth rates averaged over the last hour.
      *
-     * @throws RuntimeException when ClickHouse cannot be read and no read is memoized
+     * @throws RuntimeException when Postgres cannot be read and no read is memoized
      */
     public StatisticsResponse getStatistics() {
-        Memo current = current();
+        StatsRepository.Snapshot snapshot = current().snapshot();
         return new StatisticsResponse(
-                current.snapshot().totals().players(), current.snapshot().totals().skins(), current.snapshot().totals().capes(),
-                current.snapshot().rates().players(), current.snapshot().rates().skins());
+                snapshot.totals().players(), snapshot.totals().skins(), snapshot.totals().capes(),
+                snapshot.rates().players(), snapshot.rates().skins());
     }
 
     private double gauge(ToLongFunction<StatsRepository.Totals> total) {
