@@ -17,6 +17,7 @@ import lombok.ToString;
 @Getter
 @ToString
 public enum JavaMinecraftVersion {
+    V26_4_1(779, "Unknown"), // 26.4.1
     V26_4(778, "Unknown"), // 26.4
     V26_3(777, "Unknown"), // 26.3
     V26_2(776, "Unknown"), // 26.2
