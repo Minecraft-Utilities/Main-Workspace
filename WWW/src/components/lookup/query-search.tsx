@@ -603,6 +603,7 @@ export default function QuerySearch({
                     onClick={() => selectOption(option)}
                   >
                     <Image
+                      unoptimized
                       src={imageUrl(option.entry.skin.parts.FACE, { size: 64 })}
                       alt=""
                       className="size-8 shrink-0 rounded-md object-cover"

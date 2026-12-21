@@ -1,4 +1,4 @@
-FROM oven/bun:1.4-alpine AS base
+FROM oven/bun:1.5.0-slim AS base
 
 # Set the environment
 ENV NEXT_PUBLIC_APP_ENV=production
@@ -35,10 +35,15 @@ COPY WWW/ ./
 RUN bun run build
 
 # Run the app (standalone output)
-FROM node:alpine3.22 AS runner
+WORKDIR /app/WWW/.next/standalone
+RUN bun ../../prepare-server.mjs && \
+    bun compile --aot-allow-code-from-disk --packages=external --outfile=./server entry.js && \
+    rm entry.js server.js
+
+FROM debian:bookworm-slim AS runner
 WORKDIR /app
 
-RUN apk add --no-cache curl
+RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates && rm -rf /var/lib/apt/lists/*
 
 COPY --from=depends /app/WWW/.next/standalone ./
 COPY --from=depends /app/WWW/.next/static ./.next/static
@@ -51,4 +56,4 @@ EXPOSE 3000
 ENV HOSTNAME="0.0.0.0"
 ENV PORT=3000
 
-CMD ["node", "server.js"]
+CMD ["./server"]

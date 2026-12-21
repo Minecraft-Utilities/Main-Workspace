@@ -20,6 +20,10 @@ import { getSkin } from "./data";
 
 export const revalidate = 300;
 
+export function generateStaticParams() {
+  return [];
+}
+
 export async function generateMetadata(props: PageProps<"/skin/[query]">): Promise<Metadata> {
   const { query: routeQuery } = await props.params;
   if (!isNumericId(routeQuery)) {

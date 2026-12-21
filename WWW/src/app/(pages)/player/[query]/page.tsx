@@ -31,6 +31,10 @@ import { getPlayer } from "./data";
 
 export const revalidate = 300;
 
+export function generateStaticParams() {
+  return [];
+}
+
 export async function generateMetadata(props: PageProps<"/player/[query]">): Promise<Metadata> {
   const { query: routeQuery } = await props.params;
   const { entity: player, error, query } = await getPlayer(routeQuery);

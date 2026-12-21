@@ -74,6 +74,7 @@ export default function NameChanges({
                 className="bg-muted/40 size-[22px] shrink-0 overflow-hidden rounded-sm"
               >
                 <Image
+                  unoptimized
                   src={skinHeadUrl(change.playerId, 64)}
                   alt={change.newUsername}
                   width={22}

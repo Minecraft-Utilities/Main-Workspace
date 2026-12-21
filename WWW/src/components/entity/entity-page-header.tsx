@@ -13,6 +13,7 @@ export default function EntityPageHeader({ title, partUrl }: EntityPageHeaderPro
     <EntityHeader
       media={
         <Image
+          unoptimized
           src={imageUrl(partUrl, { size: 128 })}
           alt={`${title} preview`}
           width={64}

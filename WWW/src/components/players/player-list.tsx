@@ -63,6 +63,7 @@ export function PlayerList({
 
               <SimpleLink href={profileHref} className="flex min-w-0 flex-1 items-center gap-3">
                 <Image
+                  unoptimized
                   src={skinHeadUrl(entry.player.uniqueId, 80)}
                   alt=""
                   width={40}

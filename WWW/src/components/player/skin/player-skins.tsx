@@ -40,6 +40,7 @@ export default function PlayerSkins({ player }: PlayerSkinsProps) {
                 className="bg-stage border-border hover:border-border-strong focus-visible:ring-ring block aspect-square w-full max-w-14 overflow-hidden rounded-md border-2 transition-colors focus-visible:ring-2 focus-visible:outline-none"
               >
                 <Image
+                  unoptimized
                   src={imageUrl(skin.parts.FACE, { size: 96 })}
                   alt={`${player.username}'s ${skinLabel}`}
                   width={48}

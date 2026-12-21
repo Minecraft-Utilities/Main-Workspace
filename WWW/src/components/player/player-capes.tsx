@@ -39,6 +39,7 @@ export default function PlayerCapes({ player }: PlayerCapesProps) {
                 className="bg-stage border-border hover:border-border-strong focus-visible:ring-ring block overflow-hidden rounded-md border-2 transition-colors focus-visible:ring-2 focus-visible:outline-none"
               >
                 <Image
+                  unoptimized
                   src={imageUrl(cape.parts.FRONT, { size: 128 })}
                   alt={`${player.username}'s ${capeLabel}`}
                   width={64 * CAPE_ASPECT_RATIO}

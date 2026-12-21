@@ -15,6 +15,7 @@ export default function PlayerHeroArt({ username }: PlayerHeroArtProps) {
 
   return (
     <Image
+      unoptimized
       src={skinPartUrl(skin.parts.BUST_ISO, undefined, 640)}
       alt={`${username}'s skin`}
       width={320}

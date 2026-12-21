@@ -89,6 +89,7 @@ export default function LandingQuerySearch() {
           >
             {example.head && (
               <Image
+                unoptimized
                 src={skinHeadUrl(example.head, 64, "HEAD_ISO")}
                 alt=""
                 width={20}
