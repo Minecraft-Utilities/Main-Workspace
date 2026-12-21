@@ -9,6 +9,7 @@ const nextConfig: NextConfig = {
     optimizePackageImports: ["lucide-react", "@radix-ui/react-icons", "@radix-ui/react-popper"],
   },
   images: {
+    unoptimized: true,
     remotePatterns: [
       {
         protocol: "https",
