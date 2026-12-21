@@ -20,7 +20,9 @@ COPY *.properties ./
 # Build the jar. Tests need Docker for Testcontainers, which the image build has no access to; they run outside the build.
 RUN mvn package -q -T2C -DskipTests
 
-FROM eclipse-temurin:25-jre-alpine
+FROM eclipse-temurin:25-jdk-alpine
+
+COPY --chmod=755 scripts/mcutils-jfr /usr/local/bin/mcutils-jfr
 
 # Set the working directory
 WORKDIR /home/container

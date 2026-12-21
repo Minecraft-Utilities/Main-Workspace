@@ -46,6 +46,7 @@ import xyz.mcutils.backend.common.AdaptiveRateLimiter;
 import xyz.mcutils.backend.common.Pagination;
 import xyz.mcutils.backend.exception.impl.BadRequestException;
 import xyz.mcutils.backend.leaderboard.Leaderboard;
+import xyz.mcutils.backend.leaderboard.impl.player.PlayerLeaderboard;
 import xyz.mcutils.backend.leaderboard.impl.player.PlayerListEntry;
 import xyz.mcutils.backend.leaderboard.impl.player.submitteduuids.SubmittedUuidsLeaderboard;
 import xyz.mcutils.backend.repository.postgres.PlayerRepository;
@@ -69,8 +70,6 @@ import java.util.stream.Stream;
 @Slf4j
 public class PlayerService {
     private static final int MAX_PLAYER_SEARCH_RESULTS = 5;
-    private static final int PLAYERS_PER_PAGE = 20;
-    private static final int MAX_PAGES = 50;
     /**
      * Mojang holds a released name for 37 days, so only after that can it describe a different account.
      */
@@ -600,18 +599,18 @@ public class PlayerService {
     }
 
     /**
-     * Gets one page of a leaderboard. Only the first {@value MAX_PAGES} pages exist, so
+     * Gets one page of a leaderboard. Only the first {@value PlayerLeaderboard#MAX_PAGES} pages exist, so
      * the reported totals are capped there.
      *
      * @throws BadRequestException when the page is outside the list
      */
     public Pagination.Page<PlayerListEntry> getPlayerList(Leaderboard<Long> leaderboard, int page) {
-        if (page > MAX_PAGES) {
+        if (page > PlayerLeaderboard.MAX_PAGES) {
             throw new BadRequestException("Invalid or unknown page '%s'".formatted(page));
         }
-        long totalItems = leaderboard.count(PLAYERS_PER_PAGE * MAX_PAGES);
+        long totalItems = leaderboard.count(PlayerLeaderboard.MAX_ENTRIES);
         Pagination<PlayerListEntry> pagination = new Pagination<PlayerListEntry>()
-                .setItemsPerPage(PLAYERS_PER_PAGE)
+                .setItemsPerPage(PlayerLeaderboard.PLAYERS_PER_PAGE)
                 .setTotalItems(totalItems);
         return pagination.getPage(page, (callback) -> {
             List<Leaderboard.Ranked<Long>> ranked = leaderboard.page(callback.limit(), callback.skip());

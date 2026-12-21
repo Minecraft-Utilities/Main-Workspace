@@ -64,7 +64,10 @@ public class AdaptiveRateLimiter {
 
     public void speedUp() {
         synchronized (this.rateLock) {
-            this.limiter.setRate(Math.min(this.maxRequestsPerSecond, this.limiter.getRate() + this.maxRequestsPerSecond * RECOVERY_FRACTION));
+            double current = this.limiter.getRate();
+            if (current < this.maxRequestsPerSecond) {
+                this.limiter.setRate(Math.min(this.maxRequestsPerSecond, current + this.maxRequestsPerSecond * RECOVERY_FRACTION));
+            }
         }
     }
 }

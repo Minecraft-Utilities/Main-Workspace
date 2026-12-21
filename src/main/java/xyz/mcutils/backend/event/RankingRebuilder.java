@@ -3,6 +3,8 @@ package xyz.mcutils.backend.event;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.util.StopWatch;
+import xyz.mcutils.backend.leaderboard.impl.player.PlayerLeaderboard;
 import xyz.mcutils.backend.repository.postgres.CosmeticFamily;
 import xyz.mcutils.backend.repository.postgres.RankingSourceRepository;
 import xyz.mcutils.backend.repository.redis.RankingRepository;
@@ -43,17 +45,37 @@ public class RankingRebuilder {
      * in full, so a failed read leaves the previous rankings in place.
      */
     public void rebuild() {
-        long start = System.nanoTime();
+        StopWatch timer = new StopWatch();
+        timer.start("cleanup");
         Instant now = Instant.now();
         this.source.deleteSkinEquipsBefore(now.minus(EQUIP_RETENTION));
         this.rankings.discardStaging();
+        timer.stop();
+        timer.start("skins");
         this.source.streamCosmeticOwners(CosmeticFamily.SKIN, SKIN_MINIMUM_OWNERS, (chunk) -> this.rankings.stage(Ranking.SKINS, chunk));
+        timer.stop();
+        timer.start("capes");
         this.source.streamCosmeticOwners(CosmeticFamily.CAPE, CAPE_MINIMUM_OWNERS, (chunk) -> this.rankings.stage(Ranking.CAPES, chunk));
-        this.source.streamNameChanges((chunk) -> this.rankings.stage(Ranking.NAME_CHANGES, chunk));
+        timer.stop();
+        timer.start("names");
+        this.source.streamNameChanges(PlayerLeaderboard.MAX_ENTRIES, (chunk) -> this.rankings.stage(Ranking.NAME_CHANGES, chunk));
+        timer.stop();
+        timer.start("latest");
         this.source.streamLatestCosmetics(CosmeticFamily.SKIN, RankingRepository.LIMIT, (chunk) -> this.rankings.stage(Ranking.LATEST_SKINS, chunk));
+        timer.stop();
+        timer.start("24h");
         this.source.streamTrendingSkins(now.minus(TRENDING_24H_WINDOW), RankingRepository.LIMIT, (chunk) -> this.rankings.stage(Ranking.TRENDING_24H, chunk));
+        timer.stop();
+        timer.start("7d");
         this.source.streamTrendingSkins(now.minus(TRENDING_7D_WINDOW), RankingRepository.LIMIT, (chunk) -> this.rankings.stage(Ranking.TRENDING_7D, chunk));
+        timer.stop();
+        timer.start("publish");
         this.rankings.publishStaged();
-        LOGGER.info("Rebuilt the Redis rankings from Postgres in {} s", (System.nanoTime() - start) / 1_000_000_000.0);
+        timer.stop();
+        StringBuilder phases = new StringBuilder();
+        for (StopWatch.TaskInfo task : timer.getTaskInfo()) {
+            phases.append(' ').append(task.getTaskName()).append('=').append(task.getTimeMillis()).append("ms");
+        }
+        LOGGER.info("Rebuilt the Redis rankings from Postgres in {} s:{}", timer.getTotalTimeSeconds(), phases);
     }
 }

@@ -61,6 +61,17 @@ class RankingRebuilderTest {
     }
 
     @Test
+    void nameChangeCutoffUsesRedisMemberOrderForTiedScores() {
+        JDBC.update("INSERT INTO player_name_change_counts SELECT pid, 5 FROM generate_series(1000, 1998) pid");
+        JDBC.update("INSERT INTO player_name_change_counts VALUES (9, 4), (80, 4), (9999, 3)");
+
+        REBUILDER.rebuild();
+
+        assertEquals(1000, RANKINGS.count(Ranking.NAME_CHANGES, Integer.MAX_VALUE));
+        assertEquals(List.of(new Ranked<>(9L, 4L)), RANKINGS.page(Ranking.NAME_CHANGES, 20, 999));
+    }
+
+    @Test
     void rebuildRanksTheNewestSkinsFirst() {
         insertCosmetic(CosmeticFamily.SKIN, 1, 2, FIRST_SEEN);
         insertCosmetic(CosmeticFamily.SKIN, 2, 2, FIRST_SEEN.plusSeconds(3600));

@@ -2,7 +2,7 @@ package xyz.mcutils.backend.repository.redis;
 
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.io.ClassPathResource;
-import org.springframework.data.redis.core.DefaultTypedTuple;
+import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.ZSetOperations.TypedTuple;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
@@ -11,6 +11,7 @@ import org.springframework.stereotype.Repository;
 import xyz.mcutils.backend.config.RedisConfig;
 import xyz.mcutils.backend.leaderboard.Leaderboard.Ranked;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashSet;
@@ -81,13 +82,18 @@ public class RankingRepository {
     }
 
     public void stage(Ranking ranking, List<Ranked<Long>> entries) {
-        Set<TypedTuple<String>> tuples = new LinkedHashSet<>();
+        if (entries.isEmpty()) {
+            return;
+        }
+        // The source emits unique numeric members. Encode directly to avoid two tuple sets per batch.
+        byte[][] arguments = new byte[1 + 2 * entries.size()][];
+        arguments[0] = ranking.stagingKey().getBytes(StandardCharsets.UTF_8);
+        int index = 1;
         for (Ranked<Long> entry : entries) {
-            tuples.add(new DefaultTypedTuple<>(String.valueOf(entry.id()), (double) entry.value()));
+            arguments[index++] = Long.toString(entry.value()).getBytes(StandardCharsets.US_ASCII);
+            arguments[index++] = Long.toString(entry.id()).getBytes(StandardCharsets.US_ASCII);
         }
-        if (!tuples.isEmpty()) {
-            this.redis.opsForZSet().add(ranking.stagingKey(), tuples);
-        }
+        this.redis.execute((RedisCallback<Object>) connection -> connection.execute("ZADD", arguments));
     }
 
     /**

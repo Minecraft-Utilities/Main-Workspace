@@ -8,6 +8,7 @@ import xyz.mcutils.backend.repository.redis.RankingRepository.Ranking;
 
 import java.util.List;
 import java.util.Set;
+import java.util.stream.LongStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -18,6 +19,16 @@ class RankingRepositoryTest {
     @BeforeEach
     void emptyRedis() {
         FIXTURE.flushRedis();
+    }
+
+    @Test
+    void fullBatchPreservesLongMemberIdsAndMillisecondScores() {
+        List<Ranked<Long>> rows = LongStream.range(0, 5_000)
+                .mapToObj(index -> new Ranked<>(Long.MAX_VALUE - index, 1_800_000_000_000L - index))
+                .toList();
+        RANKINGS.stage(Ranking.LATEST_SKINS, rows);
+        RANKINGS.publishStaged();
+        assertEquals(rows, RANKINGS.page(Ranking.LATEST_SKINS, rows.size(), 0));
     }
 
     @Test

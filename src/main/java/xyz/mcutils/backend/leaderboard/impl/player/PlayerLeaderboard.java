@@ -10,4 +10,8 @@ import xyz.mcutils.backend.leaderboard.Leaderboard;
  * Without this marker both domains' leaderboards would be injected into the same registry, so each
  * domain declares its own marker and injects that type instead.
  */
-public interface PlayerLeaderboard extends Leaderboard<Long> {}
+public interface PlayerLeaderboard extends Leaderboard<Long> {
+    int PLAYERS_PER_PAGE = 20;
+    int MAX_PAGES = 50;
+    int MAX_ENTRIES = PLAYERS_PER_PAGE * MAX_PAGES;
+}

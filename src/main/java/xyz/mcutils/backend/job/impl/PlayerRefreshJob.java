@@ -34,7 +34,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
-import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -104,16 +103,24 @@ public class PlayerRefreshJob implements Job {
         AtomicInteger persisted = new AtomicInteger();
         Collection<ScheduleUpdate> unchanged = new ConcurrentLinkedQueue<>();
         Set<Long> finishedIds = ConcurrentHashMap.newKeySet();
-        Semaphore inflightFetches = new Semaphore(concurrentFetches);
-        List<Future<?>> futures = new ArrayList<>(playerRows.size());
-
-        for (DuePlayer playerRow : playerRows) {
-            if (!context.isRunning()) {
-                return;
-            }
-            futures.add(refreshExecutor.submit(
-                    () -> refreshPlayer(playerRow, failedIds, failureReasons, persisted, unchanged, finishedIds, inflightFetches, context)
-            ));
+        int workers = Math.min(concurrentFetches, playerRows.size());
+        AtomicInteger next = new AtomicInteger();
+        List<Future<?>> futures = new ArrayList<>(workers);
+        for (int worker = 0; worker < workers; worker++) {
+            futures.add(refreshExecutor.submit(() -> {
+                while (context.isRunning() && !Thread.currentThread().isInterrupted()) {
+                    int index = next.getAndIncrement();
+                    if (index >= playerRows.size()) {
+                        return;
+                    }
+                    DuePlayer player = playerRows.get(index);
+                    PlayerService.PlayerUpdate update = fetchProfile(player, failedIds, failureReasons, context);
+                    if (update != null && this.playerService.persistPlayerRefresh(update, unchanged)) {
+                        finishedIds.add(player.pid());
+                        persisted.incrementAndGet();
+                    }
+                }
+            }));
         }
 
         // Futures from submit() can be interrupted, unlike CompletableFuture ones, so a timed-out chunk stops its workers.
@@ -132,6 +139,7 @@ public class PlayerRefreshJob implements Job {
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
         } finally {
+            next.set(playerRows.size());
             futures.forEach(future -> future.cancel(true));
         }
 
@@ -193,40 +201,6 @@ public class PlayerRefreshJob implements Job {
 
     private static void recordFailure(Map<String, AtomicInteger> failureReasons, String reason) {
         failureReasons.computeIfAbsent(reason, ignored -> new AtomicInteger()).incrementAndGet();
-    }
-
-    private void refreshPlayer(
-            DuePlayer playerRow,
-            List<Long> failedIds,
-            Map<String, AtomicInteger> failureReasons,
-            AtomicInteger persisted,
-            Collection<ScheduleUpdate> unchanged,
-            Set<Long> finishedIds,
-            Semaphore inflightFetches,
-            JobContext context
-    ) {
-        if (!context.isRunning()) {
-            return;
-        }
-        try {
-            inflightFetches.acquire();
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            failedIds.add(playerRow.pid());
-            return;
-        }
-        try {
-            PlayerService.PlayerUpdate update = fetchProfile(playerRow, failedIds, failureReasons, context);
-            if (update == null) {
-                return;
-            }
-            if (this.playerService.persistPlayerRefresh(update, unchanged)) {
-                finishedIds.add(playerRow.pid());
-                persisted.incrementAndGet();
-            }
-        } finally {
-            inflightFetches.release();
-        }
     }
 
     private PlayerService.PlayerUpdate fetchProfile(

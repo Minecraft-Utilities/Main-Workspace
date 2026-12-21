@@ -29,7 +29,11 @@ public class RankingSourceRepository {
 			SELECT id, unique_owners AS value FROM cosmetic_read
 			WHERE kind = ? AND unique_owners >= ?
 			""";
-	private static final String NAME_CHANGES = "SELECT pid AS id, changes AS value FROM player_name_change_counts";
+	// Redis breaks score ties by descending member bytes, including at the last visible page.
+	private static final String NAME_CHANGES = """
+			SELECT pid AS id, changes AS value FROM player_name_change_counts
+			ORDER BY changes DESC, pid::text COLLATE "C" DESC LIMIT ?
+			""";
 	private static final String LATEST_COSMETICS = """
 			SELECT id, floor(extract(epoch FROM first_at) * 1000)::bigint AS value FROM cosmetic_read
 			WHERE kind = ? AND first_at IS NOT NULL
@@ -59,8 +63,8 @@ public class RankingSourceRepository {
 		stream(COSMETIC_OWNERS, sink, family.code(), minimumOwners);
 	}
 
-	public void streamNameChanges(Consumer<List<Ranked<Long>>> sink) {
-		stream(NAME_CHANGES, sink);
+	public void streamNameChanges(int limit, Consumer<List<Ranked<Long>>> sink) {
+		stream(NAME_CHANGES, sink, limit);
 	}
 
 	/**

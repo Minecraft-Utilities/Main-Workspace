@@ -1,0 +1,32 @@
+#!/bin/sh
+set -eu
+
+file=/tmp/mcutils-jfr/backend.jfr
+name=mcutils
+case "${1:-}" in
+    start|status|stop) ;;
+    *) echo "Usage: mcutils-jfr start [duration] | status | stop" >&2; exit 2 ;;
+esac
+
+pid=$(jcmd -l | awk '$2 ~ /(^|\/)Minecraft-Utilities[.]jar$/ {print $1}')
+case "$pid" in
+    ''|*[!0-9]*) echo "Expected one running Minecraft-Utilities.jar JVM" >&2; exit 1 ;;
+esac
+
+case "$1" in
+    start)
+        mkdir -p -m 700 /tmp/mcutils-jfr
+        if [ -e "$file" ] || [ -L "$file" ]; then
+            echo "Copy and remove $file before starting another recording" >&2
+            exit 1
+        fi
+        exec jcmd "$pid" JFR.start name="$name" settings=profile duration="${2:-10m}" maxsize=256m filename="$file"
+        ;;
+    status)
+        if [ -f "$file" ]; then
+            ls -lh "$file"
+        fi
+        exec jcmd "$pid" JFR.check
+        ;;
+    stop) exec jcmd "$pid" JFR.stop name="$name" ;;
+esac

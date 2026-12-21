@@ -33,6 +33,7 @@ data/
 /Minecraft-Utilities.iml
 dashboard.yml
 scripts/*
+!scripts/mcutils-jfr
 !scripts/migrate-event-store/
 # Local benchmarks
 benchmark/
