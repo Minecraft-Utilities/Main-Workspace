@@ -44,6 +44,35 @@ public class CosmeticReadRepository {
 		}, family.code(), id);
 	}
 
+	public record OwnerCounts(Map<Long, Long> skins, Map<Long, Long> capes) {}
+
+	/**
+	 * Owner totals of both cosmetic families in one query.
+	 */
+	public OwnerCounts ownerCounts(Collection<Long> skinIds, Collection<Long> capeIds) {
+		Map<Long, Long> skins = new HashMap<>();
+		Map<Long, Long> capes = new HashMap<>();
+		if (skinIds.isEmpty() && capeIds.isEmpty()) {
+			return new OwnerCounts(skins, capes);
+		}
+		long[] skinArray = skinIds.stream().mapToLong(Long::longValue).toArray();
+		long[] capeArray = capeIds.stream().mapToLong(Long::longValue).toArray();
+		jdbc.query("""
+				SELECT kind, id, unique_owners FROM cosmetic_read WHERE kind = ? AND id = ANY(?::bigint[])
+				UNION ALL
+				SELECT kind, id, unique_owners FROM cosmetic_read WHERE kind = ? AND id = ANY(?::bigint[])
+				""", result -> {
+			long id = result.getLong("id");
+			long owners = result.getLong("unique_owners");
+			if (result.getShort("kind") == CosmeticFamily.SKIN.code()) {
+				skins.put(id, owners);
+			} else {
+				capes.put(id, owners);
+			}
+		}, CosmeticFamily.SKIN.code(), skinArray, CosmeticFamily.CAPE.code(), capeArray);
+		return new OwnerCounts(skins, capes);
+	}
+
 	/**
 	 * Cosmetics without a committed owner count are absent.
 	 */

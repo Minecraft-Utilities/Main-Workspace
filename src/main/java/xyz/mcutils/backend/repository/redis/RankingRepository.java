@@ -14,14 +14,16 @@ import xyz.mcutils.backend.leaderboard.Leaderboard.Ranked;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
- * The rankings served as Redis sorted sets. They are rebuilt in full from Postgres and swapped in together,
- * so a reader sees either the previous rankings or the new ones. Every script touches only the keys it is
- * given, which is what Dragonfly requires.
+ * The rankings served as Redis sorted sets. A full rebuild stages each ranking and swaps it in atomically;
+ * incremental updates write absolute scores to the live sets. Every script touches only the keys it is given,
+ * which is what Dragonfly requires.
  */
 @Repository
 public class RankingRepository {
@@ -29,6 +31,7 @@ public class RankingRepository {
 
     private static final RedisScript<Long> PUBLISH_SCRIPT = script("redis/publish-rankings.lua");
     private static final String STAGING_SUFFIX = ":building";
+    private static final String INITIALIZED_KEY = "ranking:initialized";
 
     private final RedisTemplate<String, String> redis;
 
@@ -101,10 +104,83 @@ public class RankingRepository {
      * its previous entries, since the staged set is the complete ranking.
      */
     public void publishStaged() {
+        publishStaged(List.of(Ranking.values()));
+    }
+
+    /**
+     * Swaps only the listed staged rankings in at once, leaving incrementally maintained rankings untouched.
+     */
+    public void publishStaged(Collection<Ranking> rankings) {
         List<String> keys = new ArrayList<>();
-        Arrays.stream(Ranking.values()).map(Ranking::stagingKey).forEach(keys::add);
-        Arrays.stream(Ranking.values()).map(Ranking::key).forEach(keys::add);
+        rankings.forEach((ranking) -> keys.add(ranking.stagingKey()));
+        rankings.forEach((ranking) -> keys.add(ranking.key()));
         this.redis.execute(PUBLISH_SCRIPT, keys);
+    }
+
+    /**
+     * Writes absolute scores into a live ranking and removes entries that no longer qualify. When
+     * {@code keepNewest} is positive the set is trimmed to that many highest-scored members.
+     */
+    public void applyLive(Ranking ranking, Map<Long, Long> scores, Set<Long> removals, int keepNewest) {
+        if (scores.isEmpty() && removals.isEmpty()) {
+            return;
+        }
+        byte[] key = ranking.key().getBytes(StandardCharsets.UTF_8);
+        byte[][] addArguments = scores.isEmpty() ? null : addArguments(key, scores);
+        byte[][] removeArguments = removals.isEmpty() ? null : removeArguments(key, removals);
+        byte[][] trimArguments = keepNewest > 0 && !scores.isEmpty()
+                ? new byte[][]{key, "0".getBytes(StandardCharsets.US_ASCII),
+                ("-" + (keepNewest + 1)).getBytes(StandardCharsets.US_ASCII)}
+                : null;
+        this.redis.execute((RedisCallback<Object>) connection -> {
+            if (addArguments != null) {
+                connection.execute("ZADD", addArguments);
+            }
+            if (removeArguments != null) {
+                connection.execute("ZREM", removeArguments);
+            }
+            if (trimArguments != null) {
+                connection.execute("ZREMRANGEBYRANK", trimArguments);
+            }
+            return null;
+        });
+    }
+
+    private static byte[][] addArguments(byte[] key, Map<Long, Long> scores) {
+        byte[][] arguments = new byte[1 + 2 * scores.size()][];
+        arguments[0] = key;
+        int index = 1;
+        for (Map.Entry<Long, Long> entry : scores.entrySet()) {
+            arguments[index++] = Long.toString(entry.getValue()).getBytes(StandardCharsets.US_ASCII);
+            arguments[index++] = Long.toString(entry.getKey()).getBytes(StandardCharsets.US_ASCII);
+        }
+        return arguments;
+    }
+
+    private static byte[][] removeArguments(byte[] key, Set<Long> removals) {
+        byte[][] arguments = new byte[1 + removals.size()][];
+        arguments[0] = key;
+        int index = 1;
+        for (Long id : removals) {
+            arguments[index++] = Long.toString(id).getBytes(StandardCharsets.US_ASCII);
+        }
+        return arguments;
+    }
+
+    /**
+     * Whether a full ranking build has finished for the current Redis data. Every live key has to exist on
+     * top of this marker, so losing a key triggers a rebuild instead of leaving a partial ranking.
+     */
+    public boolean isInitialized() {
+        return Boolean.TRUE.equals(this.redis.hasKey(INITIALIZED_KEY));
+    }
+
+    public boolean hasRanking(Ranking ranking) {
+        return Boolean.TRUE.equals(this.redis.hasKey(ranking.key()));
+    }
+
+    public void markInitialized() {
+        this.redis.opsForValue().set(INITIALIZED_KEY, "1");
     }
 
     /**

@@ -69,7 +69,13 @@ public class VanillaCape extends Cape<VanillaCape.Part> {
     private Instant firstSeen;
 
     public VanillaCape(long id, String name, String textureId, long uniqueOwners, Instant firstSeen) {
-        super(textureId, CDN_URL.formatted(textureId), AppConfig.INSTANCE.getWebPublicUrl() + "/capes/%s/texture.png".formatted(id), buildParts(id));
+        this(id, name, textureId, uniqueOwners, firstSeen, buildParts(id));
+    }
+
+    private VanillaCape(long id, String name, String textureId, long uniqueOwners, Instant firstSeen,
+                        Map<String, String> parts) {
+        super(textureId, "https://textures.minecraft.net/texture/" + textureId,
+                AppConfig.INSTANCE.getWebPublicUrl() + "/capes/" + id + "/texture.png", parts);
         this.id = id;
         this.name = name;
         this.uniqueOwners = uniqueOwners;
@@ -81,9 +87,18 @@ public class VanillaCape extends Cape<VanillaCape.Part> {
      */
     public static Map<String, String> buildParts(long capeId) {
         Map<String, String> parts = new HashMap<>();
-        String base = "%s/capes/%s".formatted(AppConfig.INSTANCE.getWebPublicUrl(), capeId);
+        String base = AppConfig.INSTANCE.getWebPublicUrl() + "/capes/" + capeId;
         for (Part p : Part.values()) {
-            parts.put(p.name(), "%s/%s.png".formatted(base, p.name().toLowerCase()));
+            parts.put(p.name(), base + "/" + p.name().toLowerCase(Locale.ROOT) + ".png");
+        }
+        return parts;
+    }
+
+    private static Map<String, String> buildPlayerParts(UUID playerId) {
+        Map<String, String> parts = new HashMap<>();
+        String base = AppConfig.INSTANCE.getWebPublicUrl() + "/capes/" + playerId;
+        for (Part p : Part.values()) {
+            parts.put(p.name(), base + "/" + p.name().toLowerCase(Locale.ROOT) + ".png");
         }
         return parts;
     }
@@ -116,14 +131,15 @@ public class VanillaCape extends Cape<VanillaCape.Part> {
     }
 
     public static VanillaCape fromRowForPlayer(CapeRow capeRow, UUID playerId, long uniqueOwners) {
-        VanillaCape cape = fromRow(capeRow, uniqueOwners);
-        String base = "%s/capes/%s".formatted(AppConfig.INSTANCE.getWebPublicUrl(), playerId);
-        cape.setTextureUrl(base + "/texture.png");
-        Map<String, String> parts = new HashMap<>();
-        for (Part p : Part.values()) {
-            parts.put(p.name(), "%s/%s.png".formatted(base, p.name().toLowerCase()));
-        }
-        cape.setParts(parts);
+        VanillaCape cape = new VanillaCape(
+                capeRow.getId(),
+                capeRow.getName(),
+                capeRow.getTextureId(),
+                uniqueOwners,
+                capeRow.getFirstSeen(),
+                buildPlayerParts(playerId)
+        );
+        cape.setTextureUrl(AppConfig.INSTANCE.getWebPublicUrl() + "/capes/" + playerId + "/texture.png");
         return cape;
     }
 
@@ -131,7 +147,14 @@ public class VanillaCape extends Cape<VanillaCape.Part> {
      * A cape that is only rendered or fetched as a texture, never serialized, so no owner count is read for it.
      */
     public static VanillaCape fromRowForRender(CapeRow capeRow) {
-        return fromRow(capeRow, 0);
+        return new VanillaCape(
+                capeRow.getId(),
+                capeRow.getName(),
+                capeRow.getTextureId(),
+                0,
+                capeRow.getFirstSeen(),
+                Map.of()
+        );
     }
 
     public static VanillaCape fromRow(CapeRow capeRow, long uniqueOwners) {

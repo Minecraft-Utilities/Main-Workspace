@@ -57,6 +57,20 @@ class RankingRepositoryTest {
     }
 
     @Test
+    void liveUpdatesAddRemoveAndTrimWithoutSwapping() {
+        RANKINGS.discardStaging();
+        RANKINGS.stage(Ranking.SKINS, List.of(new Ranked<>(1L, 5L)));
+        RANKINGS.stage(Ranking.LATEST_SKINS, List.of(new Ranked<>(1L, 100L)));
+        RANKINGS.publishStaged();
+
+        RANKINGS.applyLive(Ranking.SKINS, java.util.Map.of(2L, 7L), Set.of(1L), 0);
+        RANKINGS.applyLive(Ranking.LATEST_SKINS, java.util.Map.of(2L, 200L, 3L, 300L), Set.of(1L), 2);
+
+        assertEquals(List.of(new Ranked<>(2L, 7L)), RANKINGS.page(Ranking.SKINS, 10, 0));
+        assertEquals(List.of(new Ranked<>(3L, 300L), new Ranked<>(2L, 200L)), RANKINGS.page(Ranking.LATEST_SKINS, 10, 0));
+    }
+
+    @Test
     void skinIdsWithAtLeastOwnersFiltersByScore() {
         RANKINGS.discardStaging();
         RANKINGS.stage(Ranking.SKINS, List.of(new Ranked<>(1L, 9L), new Ranked<>(2L, 3L), new Ranked<>(3L, 20L)));

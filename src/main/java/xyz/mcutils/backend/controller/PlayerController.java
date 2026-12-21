@@ -86,7 +86,7 @@ public class PlayerController {
 
     @PostMapping(value = "/submit", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<SubmitPlayersResponse> submitPlayers(@Parameter(description = "List of player UUIDs") @Valid @RequestBody SubmitPlayersRequest request) {
-        int enqueued = this.playerSubmitService.submitPlayers(request.uuids(), request.submittedBy());
+        int enqueued = this.playerSubmitService.submitPlayers(request.uuids(), request.submittedBy()).enqueued();
         return ResponseEntity.accepted().body(new SubmitPlayersResponse(enqueued));
     }
 

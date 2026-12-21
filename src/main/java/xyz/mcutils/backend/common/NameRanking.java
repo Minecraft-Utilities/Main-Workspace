@@ -68,11 +68,13 @@ public final class NameRanking {
         int context = START_CONTEXT;
         int total = 0;
         for (int symbol : symbolsOf(name)) {
-            this.tables.costs(context, costs);
+            int state = this.tables.state(context);
+            this.tables.costs(context, state, costs);
             total += costs[symbol];
             context = nextContext(context, symbol);
         }
-        this.tables.costs(context, costs);
+        int state = this.tables.state(context);
+        this.tables.costs(context, state, costs);
         return total + costs[NameModel.END];
     }
 
@@ -129,33 +131,51 @@ public final class NameRanking {
 
         void run(int band, int[] seek) {
             this.seek = seek;
-            descend(0, START_CONTEXT, band, seek != null);
+            int rootState = tables.state(START_CONTEXT);
+            if (band >= tables.minRest(length, rootState) && band <= tables.maxRest(length, rootState)) {
+                descend(0, START_CONTEXT, rootState, band, seek != null);
+            }
         }
 
-        private boolean descend(int position, int context, int budget, boolean seeking) {
-            int state = tables.state(context);
-            int steps = length - position;
-            if (budget < tables.minRest(steps, state) || budget > tables.maxRest(steps, state)) {
-                return false;
-            }
-            int[] stepCosts = this.costs[position];
-            tables.costs(context, stepCosts);
+        private boolean descend(int position, int context, int state, int budget, boolean seeking) {
             if (position == length) {
-                if (budget == stepCosts[NameModel.END] && !seeking) {
+                if (!seeking) {
                     this.out.add(new String(this.name));
                     return this.out.size() >= this.limit;
                 }
                 return false;
             }
-            for (int symbol = seeking ? this.seek[position] : 0; symbol < NameModel.SYMBOLS; symbol++) {
+            int[] stepCosts = this.costs[position];
+            tables.costs(context, state, stepCosts);
+            int childSteps = length - position - 1;
+            short[] minChild = tables.minRestAt(childSteps);
+            short[] maxChild = tables.maxRestAt(childSteps);
+            int context4 = context % C4;
+            int nextBase = (context4 % NameModelTables.C3) * NameModel.CONTEXT_SYMBOLS;
+            int override = tables.childStart[context4];
+            int overrideEnd = tables.childStart[context4 + 1];
+            int firstSymbol = seeking ? this.seek[position] : 0;
+            while (override < overrideEnd && (tables.childSymbol[override] & 0xFF) < firstSymbol) {
+                override++;
+            }
+            for (int symbol = firstSymbol; symbol < NameModel.SYMBOLS; symbol++) {
+                while (override < overrideEnd && (tables.childSymbol[override] & 0xFF) < symbol) {
+                    override++;
+                }
                 int left = budget - stepCosts[symbol];
                 if (left < 0) {
                     continue;
                 }
-                int next = nextContext(context, symbol);
+                int childState = override < overrideEnd && (tables.childSymbol[override] & 0xFF) == symbol
+                        ? C4 + override
+                        : nextBase + symbol;
+                if (left < minChild[childState] || left > maxChild[childState]) {
+                    continue;
+                }
+                int next = context4 * NameModel.CONTEXT_SYMBOLS + symbol;
                 this.name[position] = NameModel.ALPHABET.charAt(symbol);
-                boolean onSeekPath = seeking && symbol == this.seek[position];
-                if (descend(position + 1, next, left, onSeekPath)) {
+                boolean onSeekPath = seeking && symbol == firstSymbol;
+                if (descend(position + 1, next, childState, left, onSeekPath)) {
                     return true;
                 }
             }

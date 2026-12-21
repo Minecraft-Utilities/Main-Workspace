@@ -32,7 +32,7 @@ class RankingRebuilderTest {
     @BeforeEach
     void emptyStores() {
         FIXTURE.flushRedis();
-        JDBC.execute("TRUNCATE cosmetic_read, player_name_log, player_name_change_counts, skin_equip_log, skins RESTART IDENTITY CASCADE");
+        JDBC.execute("TRUNCATE cosmetic_read, cosmetic_rank_dirty, player_name_log, player_name_change_counts, skin_equip_log, skins RESTART IDENTITY CASCADE");
     }
 
     @Test
@@ -120,6 +120,60 @@ class RankingRebuilderTest {
         assertEquals(List.of(), new TopSkinsLeaderboard(RANKINGS).page(10, 0));
         assertEquals(List.of(), new LatestSkinsLeaderboard(RANKINGS).page(10, 0));
         assertEquals(List.of(), RANKINGS.page(Ranking.TRENDING_24H, 10, 0));
+    }
+
+    @Test
+    void refreshAppliesCosmeticChangesIncrementallyWithoutRebuildingTheRest() {
+        insertCosmetic(CosmeticFamily.SKIN, 1, 2, FIRST_SEEN);
+        insertCosmetic(CosmeticFamily.SKIN, 2, 1, FIRST_SEEN);
+        insertCosmetic(CosmeticFamily.CAPE, 10, 1, FIRST_SEEN);
+        REBUILDER.rebuild();
+        assertEquals(List.of(new Ranked<>(1L, 2L)), new TopSkinsLeaderboard(RANKINGS).page(10, 0));
+        assertEquals(List.of(new Ranked<>(2L, FIRST_SEEN.toEpochMilli()), new Ranked<>(1L, FIRST_SEEN.toEpochMilli())),
+                new LatestSkinsLeaderboard(RANKINGS).page(10, 0));
+
+        // Crossing the owner floor down and up, and a new first sighting, all go through the dirty queue.
+        JDBC.update("UPDATE cosmetic_read SET unique_owners = 1 WHERE kind = ? AND id = 1", CosmeticFamily.SKIN.code());
+        JDBC.update("UPDATE cosmetic_read SET unique_owners = 3, first_at = ? WHERE kind = ? AND id = 2",
+                FIRST_SEEN.plusSeconds(60).atOffset(ZoneOffset.UTC), CosmeticFamily.SKIN.code());
+        REBUILDER.refresh();
+
+        assertEquals(List.of(new Ranked<>(2L, 3L)), new TopSkinsLeaderboard(RANKINGS).page(10, 0));
+        assertEquals(List.of(new Ranked<>(2L, FIRST_SEEN.plusSeconds(60).toEpochMilli()), new Ranked<>(1L, FIRST_SEEN.toEpochMilli())),
+                new LatestSkinsLeaderboard(RANKINGS).page(10, 0));
+        assertEquals(0, JDBC.queryForObject("SELECT count(*) FROM cosmetic_rank_dirty", Integer.class));
+    }
+
+    @Test
+    void refreshPublishesTrendingAndNameChangesWhileKeepingIncrementalSkins() {
+        insertCosmetic(CosmeticFamily.SKIN, 1, 2, FIRST_SEEN);
+        insertCosmetic(CosmeticFamily.CAPE, 10, 1, FIRST_SEEN);
+        REBUILDER.rebuild();
+        JDBC.update("INSERT INTO skin_equip_log (skin_id, pid, at) VALUES (3, 1, now() - interval '1 hour'), (3, 2, now() - interval '2 days')");
+        JDBC.update("INSERT INTO cosmetic_read (kind, id, unique_owners, current_owners, first_pid, first_at) VALUES (?, 4, 5, 5, 1, ?)",
+                CosmeticFamily.SKIN.code(), FIRST_SEEN.atOffset(ZoneOffset.UTC));
+        JDBC.update("INSERT INTO player_name_log (pid, name, at) VALUES (100, 'First', ?), (100, 'Second', ?)",
+                FIRST_SEEN.atOffset(ZoneOffset.UTC), FIRST_SEEN.plusSeconds(60).atOffset(ZoneOffset.UTC));
+
+        REBUILDER.refresh();
+
+        assertEquals(List.of(new Ranked<>(4L, 5L), new Ranked<>(1L, 2L)), new TopSkinsLeaderboard(RANKINGS).page(10, 0));
+        assertEquals(List.of(new Ranked<>(3L, 1L)), new Trending24hSkinsLeaderboard(RANKINGS).page(10, 0));
+        assertEquals(List.of(new Ranked<>(3L, 2L)), new Trending7dSkinsLeaderboard(RANKINGS).page(10, 0));
+        assertEquals(List.of(new Ranked<>(100L, 1L)), new NameChangesLeaderboard(RANKINGS).page(10, 0));
+    }
+
+    @Test
+    void refreshRebuildsWhenAnIncrementallyMaintainedRankingIsMissing() {
+        insertCosmetic(CosmeticFamily.SKIN, 1, 2, FIRST_SEEN);
+        insertCosmetic(CosmeticFamily.CAPE, 10, 1, FIRST_SEEN);
+        REBUILDER.rebuild();
+        FIXTURE.redis().delete(Ranking.SKINS.key());
+
+        REBUILDER.refresh();
+
+        assertEquals(List.of(new Ranked<>(1L, 2L)), new TopSkinsLeaderboard(RANKINGS).page(10, 0));
+        assertEquals(List.of(new Ranked<>(10L, 1L)), new TopCapesLeaderboard(RANKINGS).page(10, 0));
     }
 
     private static void insertCosmetic(CosmeticFamily family, long id, long uniqueOwners, Instant firstAt) {

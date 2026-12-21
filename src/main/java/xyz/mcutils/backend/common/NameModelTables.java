@@ -45,12 +45,13 @@ final class NameModelTables {
     // context instead of searching every row.
     private final int[] fifthStart;
     private final int[] fifthRows;
-    private final byte[] fifthOldest;
+    // One bit per oldest symbol present in each fourth-order row, so a fifth-order lookup needs no scan.
+    private final long[] fifthMask;
     // The fifth-order rows are sorted by (oldest symbol, context4), which is also the order of
     // (context4 of the context that precedes it, symbol), so row i is the i-th child override and
     // childStart[context4] .. childStart[context4 + 1] are the overridden children of context4.
-    private final int[] childStart;
-    private final byte[] childSymbol;
+    final int[] childStart;
+    final byte[] childSymbol;
     private volatile short[][] restMin = new short[0][];
     private volatile short[][] restMax = new short[0][];
 
@@ -65,7 +66,7 @@ final class NameModelTables {
         this.fourthRow = denseIndex(fourth);
         this.fifthStart = new int[fourth.rows() + 1];
         this.fifthRows = new int[fifth.rows()];
-        this.fifthOldest = new byte[fifth.rows()];
+        this.fifthMask = new long[fourth.rows()];
         groupFifth();
         this.childStart = new int[C4 + 1];
         this.childSymbol = new byte[fifth.rows()];
@@ -79,30 +80,53 @@ final class NameModelTables {
      * {@code -ln(p)} units, so no logarithm is taken per lookup.
      */
     void costs(int context5, int[] out) {
+        costs(context5, state(context5), out);
+    }
+
+    void costs(int context5, int state, int[] out) {
         int row = this.fourthRow[context5 % C4];
-        stepCosts(context5 % C3, row, row < 0 ? -1 : findFifth(row, context5 / C4), out);
+        stepCosts(context5 % C3, row, state < C4 ? -1 : state - C4, out);
     }
 
     private void stepCosts(int context3, int fourthRow, int fifthRow, int[] out) {
         int base = context3 * OUTPUTS;
+        if (fourthRow < 0) {
+            for (int symbol = 0; symbol < OUTPUTS; symbol++) {
+                out[symbol] = this.baseCost[base + symbol];
+            }
+            return;
+        }
+        int fourthWeight = this.fourth.backoff[fourthRow] & 0xFF;
+        if (fifthRow < 0) {
+            for (int symbol = 0; symbol < OUTPUTS; symbol++) {
+                out[symbol] = this.baseCost[base + symbol] + fourthWeight;
+            }
+            for (int cell = this.fourth.starts[fourthRow]; cell < this.fourth.starts[fourthRow + 1]; cell++) {
+                out[this.fourth.symbols[cell]] = this.fourth.costs[cell] & 0xFF;
+            }
+            return;
+        }
+        int fifthWeight = this.fifth.backoff[fifthRow] & 0xFF;
+        int weight = fourthWeight + fifthWeight;
         for (int symbol = 0; symbol < OUTPUTS; symbol++) {
-            out[symbol] = this.baseCost[base + symbol];
+            out[symbol] = this.baseCost[base + symbol] + weight;
         }
-        if (fourthRow >= 0) {
-            this.fourth.apply(fourthRow, out);
+        for (int cell = this.fourth.starts[fourthRow]; cell < this.fourth.starts[fourthRow + 1]; cell++) {
+            out[this.fourth.symbols[cell]] = (this.fourth.costs[cell] & 0xFF) + fifthWeight;
         }
-        if (fifthRow >= 0) {
-            this.fifth.apply(fifthRow, out);
+        for (int cell = this.fifth.starts[fifthRow]; cell < this.fifth.starts[fifthRow + 1]; cell++) {
+            out[this.fifth.symbols[cell]] = this.fifth.costs[cell] & 0xFF;
         }
     }
 
     private int findFifth(int fourthRow, int oldest) {
-        for (int i = this.fifthStart[fourthRow]; i < this.fifthStart[fourthRow + 1]; i++) {
-            if (this.fifthOldest[i] == oldest) {
-                return this.fifthRows[i];
-            }
+        long mask = this.fifthMask[fourthRow];
+        long bit = 1L << oldest;
+        if ((mask & bit) == 0) {
+            return -1;
         }
-        return -1;
+        int slot = this.fifthStart[fourthRow] + Long.bitCount(mask & (bit - 1));
+        return this.fifthRows[slot];
     }
 
     /**
@@ -131,6 +155,14 @@ final class NameModelTables {
 
     short maxRest(int steps, int state) {
         return this.restMax[steps][state];
+    }
+
+    short[] minRestAt(int steps) {
+        return this.restMin[steps];
+    }
+
+    short[] maxRestAt(int steps) {
+        return this.restMax[steps];
     }
 
     synchronized void prepareRest(int maxSteps) {
@@ -212,7 +244,7 @@ final class NameModelTables {
         for (int row = 0; row < fourthOf.length; row++) {
             int slot = this.fifthStart[fourthOf[row]] + filled[fourthOf[row]]++;
             this.fifthRows[slot] = row;
-            this.fifthOldest[slot] = (byte) (this.fifth.contexts[row] / C4);
+            this.fifthMask[fourthOf[row]] |= 1L << (this.fifth.contexts[row] / C4);
         }
     }
 
@@ -285,16 +317,6 @@ final class NameModelTables {
         int find(int context) {
             int index = Arrays.binarySearch(this.contexts, context);
             return index >= 0 ? index : -1;
-        }
-
-        void apply(int row, int[] out) {
-            int weight = this.backoff[row] & 0xFF;
-            for (int symbol = 0; symbol < OUTPUTS; symbol++) {
-                out[symbol] += weight;
-            }
-            for (int cell = this.starts[row]; cell < this.starts[row + 1]; cell++) {
-                out[this.symbols[cell]] = this.costs[cell] & 0xFF;
-            }
         }
 
         void write(DataOutputStream out) throws IOException {

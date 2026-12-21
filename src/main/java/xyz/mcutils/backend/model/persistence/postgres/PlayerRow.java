@@ -43,6 +43,11 @@ public class PlayerRow {
     private Instant firstSeen;
 
     public PlayerRow(UUID uuid, String username, boolean legacyAccount, SkinRow skin, @Nullable CapeRow cape, Instant firstSeen) {
+        this(0, uuid, username, legacyAccount, skin, cape, firstSeen);
+    }
+
+    public PlayerRow(long pid, UUID uuid, String username, boolean legacyAccount, SkinRow skin, @Nullable CapeRow cape, Instant firstSeen) {
+        this.pid = pid;
         this.uuid = uuid;
         this.username = username;
         this.legacyAccount = legacyAccount;

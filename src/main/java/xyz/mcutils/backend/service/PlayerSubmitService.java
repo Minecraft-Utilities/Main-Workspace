@@ -30,7 +30,15 @@ public class PlayerSubmitService {
         this.playerService = playerService;
     }
 
-    public int submitPlayers(List<String> players, String submittedBy) {
+    /**
+     * Outcome of one submission request, shared by the HTTP endpoint and the background resolvers so
+     * the tracked-player lookup is not repeated.
+     */
+    public record Submission(int enqueued, int alreadyTracked, int alreadyQueued) {
+        public static final Submission EMPTY = new Submission(0, 0, 0);
+    }
+
+    public Submission submitPlayers(List<String> players, String submittedBy) {
         UUID by = (submittedBy != null && !submittedBy.isBlank()) ? UUIDUtils.parseUuid(submittedBy.trim()) : null;
         List<UUID> toEnqueue = players.stream()
                 .filter(id -> id != null && !id.isBlank())
@@ -39,7 +47,7 @@ public class PlayerSubmitService {
                 .distinct()
                 .toList();
         if (toEnqueue.isEmpty()) {
-            return 0;
+            return Submission.EMPTY;
         }
 
         Set<UUID> existingInDb = playerService.getExistingPlayerIds(toEnqueue);
@@ -48,7 +56,7 @@ public class PlayerSubmitService {
         }
         toEnqueue = toEnqueue.stream().filter(uuid -> !existingInDb.contains(uuid)).toList();
         if (toEnqueue.isEmpty()) {
-            return 0;
+            return new Submission(0, existingInDb.size(), 0);
         }
 
         List<RedisQueue.QueueItem> items = toEnqueue.stream()
@@ -58,12 +66,10 @@ public class PlayerSubmitService {
         if (result.alreadyQueued() > 0) {
             MetricService.getMetric(PlayerSubmitOutcomesMetric.class).inc(PlayerSubmitOutcomesMetric.Outcome.ALREADY_QUEUED, result.alreadyQueued());
         }
-        if (result.enqueued() == 0) {
-            return 0;
+        if (result.enqueued() > 0) {
+            MetricService.getMetric(PlayerSubmitOutcomesMetric.class).inc(PlayerSubmitOutcomesMetric.Outcome.ENQUEUED, result.enqueued());
         }
-
-        MetricService.getMetric(PlayerSubmitOutcomesMetric.class).inc(PlayerSubmitOutcomesMetric.Outcome.ENQUEUED, result.enqueued());
-        return result.enqueued();
+        return new Submission(result.enqueued(), existingInDb.size(), result.alreadyQueued());
     }
 
     public long getSubmissionQueueSize() {

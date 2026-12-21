@@ -12,6 +12,7 @@ import xyz.mcutils.backend.model.domain.skin.VanillaSkinTextureIds;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
@@ -47,6 +48,14 @@ public class RankingSourceRepository {
 			ORDER BY value DESC, id LIMIT ?
 			""";
 	private static final String DELETE_EQUIPS_BEFORE = "DELETE FROM skin_equip_log WHERE at < ?";
+	private static final String DIRTY_COSMETICS = """
+			SELECT d.seq, d.kind, d.id, c.unique_owners, c.first_at
+			FROM cosmetic_rank_dirty d
+			LEFT JOIN cosmetic_read c ON c.kind = d.kind AND c.id = d.id
+			ORDER BY d.seq
+			LIMIT ?
+			""";
+	private static final String DELETE_DIRTY_COSMETICS = "DELETE FROM cosmetic_rank_dirty WHERE seq = ANY(?::bigint[])";
 
 	private final JdbcTemplate jdbc;
 
@@ -88,6 +97,39 @@ public class RankingSourceRepository {
 	@Transactional
 	public void deleteSkinEquipsBefore(Instant cutoff) {
 		this.jdbc.update(DELETE_EQUIPS_BEFORE, cutoff.atOffset(ZoneOffset.UTC));
+	}
+
+	/**
+	 * One changed cosmetic together with its current read-model row. A missing row means the cosmetic is no
+	 * longer ranked.
+	 */
+	public record DirtyCosmetic(long seq, short kind, long id, Long uniqueOwners, Instant firstAt) {}
+
+	/**
+	 * The oldest queued cosmetic changes and the current values of their rows, so applying a change is an
+	 * idempotent absolute write rather than a replay of deltas.
+	 */
+	public List<DirtyCosmetic> dirtyCosmetics(int limit) {
+		List<DirtyCosmetic> rows = new ArrayList<>();
+		this.jdbc.query(DIRTY_COSMETICS, (ResultSet row) -> {
+			OffsetDateTime firstAt = row.getObject("first_at", OffsetDateTime.class);
+			rows.add(new DirtyCosmetic(
+					row.getLong("seq"),
+					row.getShort("kind"),
+					row.getLong("id"),
+					row.getObject("unique_owners", Long.class),
+					firstAt == null ? null : firstAt.toInstant()));
+		}, limit);
+		return rows;
+	}
+
+	@Transactional
+	public void deleteDirtyCosmetics(List<Long> seqs) {
+		if (seqs.isEmpty()) {
+			return;
+		}
+		long[] values = seqs.stream().mapToLong(Long::longValue).toArray();
+		this.jdbc.update(DELETE_DIRTY_COSMETICS, new Object[]{values});
 	}
 
 	private void stream(String sql, Consumer<List<Ranked<Long>>> sink, Object... arguments) {

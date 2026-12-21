@@ -17,7 +17,6 @@ import xyz.mcutils.backend.model.token.mojang.MojangUsernameToUuidToken;
 import xyz.mcutils.backend.repository.postgres.PreviousUsernameCheckRepository;
 import xyz.mcutils.backend.service.MetricService;
 import xyz.mcutils.backend.service.MojangService;
-import xyz.mcutils.backend.service.PlayerService;
 import xyz.mcutils.backend.service.PlayerSubmitService;
 
 import java.time.Duration;
@@ -27,7 +26,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Future;
 
@@ -47,20 +45,17 @@ public class PreviousUsernameResolveJob implements Job {
 
     private final PreviousUsernameCheckRepository previousUsernameCheckRepository;
     private final MojangService mojangService;
-    private final PlayerService playerService;
     private final PlayerSubmitService playerSubmitService;
     private final AdaptiveRateLimiter requestRateLimiter;
 
     public PreviousUsernameResolveJob(
             PreviousUsernameCheckRepository previousUsernameCheckRepository,
             MojangService mojangService,
-            PlayerService playerService,
             PlayerSubmitService playerSubmitService,
             @Value("${mc-utils.previous-username.max-requests-per-second:50}") double maxRequestsPerSecond
     ) {
         this.previousUsernameCheckRepository = previousUsernameCheckRepository;
         this.mojangService = mojangService;
-        this.playerService = playerService;
         this.playerSubmitService = playerSubmitService;
         this.requestRateLimiter = new AdaptiveRateLimiter("previous-username-resolve", maxRequestsPerSecond);
     }
@@ -149,11 +144,10 @@ public class PreviousUsernameResolveJob implements Job {
         }
 
         List<UUID> ids = List.copyOf(resolved.values());
-        Set<UUID> existing = ids.isEmpty() ? Set.of() : this.playerService.getExistingPlayerIds(ids);
-        List<UUID> newPlayers = ids.stream().filter(id -> !existing.contains(id)).toList();
-        int enqueued = newPlayers.isEmpty() ? 0 : this.playerSubmitService.submitPlayers(newPlayers.stream().map(UUID::toString).toList(), null);
+        PlayerSubmitService.Submission submission = ids.isEmpty() ? PlayerSubmitService.Submission.EMPTY
+                : this.playerSubmitService.submitPlayers(ids.stream().map(UUID::toString).toList(), null);
         this.previousUsernameCheckRepository.delete(List.copyOf(resolved.keySet()), now);
-        return new Totals(existing.size(), enqueued, newPlayers.size() - enqueued, unclaimed.size(), 0, 0);
+        return new Totals(submission.alreadyTracked(), submission.enqueued(), submission.alreadyQueued(), unclaimed.size(), 0, 0);
     }
 
     private void postpone(List<String> chunk, Instant now) {

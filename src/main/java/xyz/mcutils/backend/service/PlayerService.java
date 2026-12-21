@@ -36,9 +36,12 @@ import xyz.mcutils.backend.repository.postgres.PlayerHistoryRepository;
 import xyz.mcutils.backend.repository.postgres.PlayerIdRepository;
 import xyz.mcutils.backend.repository.postgres.PlayerIdRepository.PlayerIdentity;
 import xyz.mcutils.backend.repository.postgres.PlayerCreateRepository;
+import xyz.mcutils.backend.repository.postgres.PlayerDetailReadRepository;
 import xyz.mcutils.backend.repository.postgres.PlayerFirstSeenRepository;
-import xyz.mcutils.backend.repository.postgres.PlayerRefreshRepository;
+import xyz.mcutils.backend.repository.postgres.PlayerLookupRepository;
 import xyz.mcutils.backend.repository.postgres.PlayerRefreshRepository.DuePlayer;
+import xyz.mcutils.backend.repository.postgres.PlayerRepository;
+import xyz.mcutils.backend.repository.postgres.PlayerSubmissionRepository;
 import xyz.mcutils.backend.repository.postgres.RefreshHotRepository;
 import xyz.mcutils.backend.repository.postgres.RefreshHotRepository.HotState;
 import xyz.mcutils.backend.repository.postgres.RefreshHotRepository.ScheduleUpdate;
@@ -86,9 +89,10 @@ public class PlayerService {
     private final SkinService skinService;
     private final CapeService capeService;
     private final PlayerRepository playerRepository;
+    private final PlayerLookupRepository playerLookupRepository;
     private final PlayerHistoryRepository playerHistoryRepository;
 	private final CosmeticReadRepository cosmeticReadRepository;
-    private final PlayerRefreshRepository playerRefreshRepository;
+    private final PlayerDetailReadRepository playerDetailReadRepository;
     private final RefreshHotRepository refreshHotRepository;
     private final PlayerCreateRepository playerCreateRepository;
     private final PlayerFirstSeenRepository playerFirstSeenRepository;
@@ -107,9 +111,10 @@ public class PlayerService {
     private final CoalescingLoader<String, PlayerRow> playerLoader = new CoalescingLoader<>(Runnable::run);
 
     public PlayerService(MojangService mojangService, SkinService skinService, CapeService capeService,
-                         PlayerRepository playerRepository, PlayerHistoryRepository playerHistoryRepository,
+                         PlayerRepository playerRepository, PlayerLookupRepository playerLookupRepository,
+                         PlayerHistoryRepository playerHistoryRepository,
 						 CosmeticReadRepository cosmeticReadRepository,
-                         PlayerRefreshRepository playerRefreshRepository, RefreshHotRepository refreshHotRepository,
+                         PlayerDetailReadRepository playerDetailReadRepository, RefreshHotRepository refreshHotRepository,
                          SubmittedUuidsLeaderboard submittedUuidsLeaderboard,
                          PlayerCreateRepository playerCreateRepository,
                          PlayerFirstSeenRepository playerFirstSeenRepository,
@@ -126,9 +131,10 @@ public class PlayerService {
         this.skinService = skinService;
         this.capeService = capeService;
         this.playerRepository = playerRepository;
+        this.playerLookupRepository = playerLookupRepository;
         this.playerHistoryRepository = playerHistoryRepository;
 		this.cosmeticReadRepository = cosmeticReadRepository;
-        this.playerRefreshRepository = playerRefreshRepository;
+        this.playerDetailReadRepository = playerDetailReadRepository;
         this.refreshHotRepository = refreshHotRepository;
         this.submittedUuidsLeaderboard = submittedUuidsLeaderboard;
         this.playerCreateRepository = playerCreateRepository;
@@ -153,8 +159,11 @@ public class PlayerService {
         return playerLoader.get(query, () -> {
             boolean isUsername = !UUIDUtils.isUuid(query);
             UUID parsedUuid = isUsername ? null : UUIDUtils.parseUuid(query);
-            Optional<PlayerRow> optionalPlayerRow = isUsername ? this.playerRepository.findByUsernameIgnoreCase(query) : this.playerRepository.findByUuid(parsedUuid);
-            if (optionalPlayerRow.isEmpty()) {
+            Instant now = Instant.now();
+            Optional<PlayerLookupRepository.Lookup> optionalLookup = isUsername
+                    ? this.playerLookupRepository.findByUsernameIgnoreCase(query, now)
+                    : this.playerLookupRepository.findByUuid(parsedUuid, now);
+            if (optionalLookup.isEmpty()) {
                 UUID uuid = parsedUuid;
                 if (isUsername) {
                     MojangUsernameToUuidToken mojangUsernameToUuid = this.mojangService.getUuidFromUsername(query, this.lookupRateLimiter);
@@ -172,9 +181,10 @@ public class PlayerService {
                 return this.self.createPlayer(token);
             }
 
-            PlayerRow playerRow = optionalPlayerRow.get();
+            PlayerLookupRepository.Lookup lookup = optionalLookup.get();
+            PlayerRow playerRow = lookup.player();
             // Only refresh on-demand for viewed players; the background loop owns the long tail.
-            HotState refreshState = this.refreshHotRepository.findViewedAndDue(playerRow.getPid(), Instant.now()).orElse(null);
+            HotState refreshState = lookup.hotState();
             if (refreshState != null && this.refreshesInFlight.add(playerRow.getUuid())) {
                 Main.EXECUTOR.execute(() -> {
                     try {
@@ -499,8 +509,7 @@ public class PlayerService {
     ) {}
 
     /**
-     * Builds the basic form of every player with one bulk owner-count query per cosmetic family for the
-     * whole list.
+     * Builds the basic form of every player with one bulk owner-count query for both cosmetic families.
      */
     public List<BasicPlayer> toBasicPlayers(Collection<PlayerRow> players) {
         PlayerOwnerCounts ownerTotals = ownerTotals(
@@ -527,42 +536,41 @@ public class PlayerService {
 			}
 			history.capes().forEach(entry -> capeIds.add(entry.value()));
 		}
-		PlayerOwnerCounts ownerTotals = ownerTotals(skinIds, capeIds);
-		Map<Long, PlayerRefreshRepository.PlayerStats> statsByPid = this.playerRefreshRepository.loadStats(pids);
-		Map<Long, Long> submittedUuidsByPid = this.playerSubmissionRepository.countFor(pids);
-		Map<Long, SkinRow> skinRows = this.skinService.getSkinRows(skinIds);
-		Map<Long, CapeRow> capeRows = this.capeService.getCapeRows(capeIds);
+        PlayerDetailReadRepository.Cosmetics cosmetics = this.playerDetailReadRepository.cosmetics(skinIds, capeIds);
+		Map<Long, PlayerDetailReadRepository.Profile> profiles = this.playerDetailReadRepository.profiles(pids);
+		PlayerOwnerCounts allOwnerTotals = new PlayerOwnerCounts(cosmetics.skinOwners(), cosmetics.capeOwners());
+		Map<Long, SkinRow> skinRows = cosmetics.skins();
+		Map<Long, CapeRow> capeRows = cosmetics.capes();
 
 		List<FullPlayer> fullPlayers = new ArrayList<>(players.size());
 		for (PlayerRow player : players) {
 			PlayerHistory history = histories.getOrDefault(player.getPid(), PlayerHistory.EMPTY);
 			CapeRow cape = player.getCape();
-			PlayerRefreshRepository.PlayerStats stats = statsByPid.get(player.getPid());
-			if (stats == null) {
+			PlayerDetailReadRepository.Profile profile = profiles.get(player.getPid());
+			if (profile == null) {
 				throw new IllegalStateException("Player %d does not exist".formatted(player.getPid()));
 			}
 			fullPlayers.add(FullPlayer.builder()
 					.uniqueId(player.getUuid())
 					.username(player.getUsername())
-					.skin(Skin.fromRowForPlayer(player.getSkin(), player.getUuid(), ownerTotals.skin(player.getSkin().getId())))
-					.cape(cape != null ? VanillaCape.fromRowForPlayer(cape, player.getUuid(), ownerTotals.cape(cape.getId())) : null)
+					.skin(Skin.fromRowForPlayer(player.getSkin(), player.getUuid(), allOwnerTotals.skin(player.getSkin().getId())))
+					.cape(cape != null ? VanillaCape.fromRowForPlayer(cape, player.getUuid(), allOwnerTotals.cape(cape.getId())) : null)
 					.firstSeen(player.getFirstSeen())
 					.legacyAccount(player.isLegacyAccount())
-					.submittedUuids(submittedUuidsByPid.getOrDefault(player.getPid(), 0L))
-					.monthlyViews(stats.monthlyViews())
-					.skinHistory(skinHistory(history.skins(), skinRows, ownerTotals))
-					.capeHistory(capeHistory(history.capes(), capeRows, ownerTotals))
+					.submittedUuids(profile.submittedUuids())
+					.monthlyViews(profile.monthlyViews())
+					.skinHistory(skinHistory(history.skins(), skinRows, allOwnerTotals))
+					.capeHistory(capeHistory(history.capes(), capeRows, allOwnerTotals))
 					.usernameHistory(history.usernameHistory())
-					.lastUpdated(stats.lastUpdated())
+					.lastUpdated(profile.lastUpdated())
 					.build());
 		}
 		return fullPlayers;
 	}
 
     private PlayerOwnerCounts ownerTotals(Collection<Long> skinIds, Collection<Long> capeIds) {
-        return new PlayerOwnerCounts(
-				this.cosmeticReadRepository.uniqueOwners(CosmeticFamily.SKIN, Set.copyOf(skinIds)),
-				this.cosmeticReadRepository.uniqueOwners(CosmeticFamily.CAPE, Set.copyOf(capeIds)));
+        CosmeticReadRepository.OwnerCounts counts = this.cosmeticReadRepository.ownerCounts(skinIds, capeIds);
+        return new PlayerOwnerCounts(counts.skins(), counts.capes());
     }
 
 	/**

@@ -84,31 +84,44 @@ public class Skin extends Texture implements PartRenderable<Skin, Skin.SkinPart>
     private Map<String, String> parts;
 
     public Skin(long id, String textureId, Model model, long uniqueOwners, boolean legacy, Instant firstSeen) {
-        super(AppConfig.INSTANCE.getWebPublicUrl() + "/skins/%s/texture.png".formatted(id), textureId, CDN_URL.formatted(textureId));
+        this(id, textureId, model, uniqueOwners, legacy, firstSeen, true);
+    }
+
+    private Skin(long id, String textureId, Model model, long uniqueOwners, boolean legacy, Instant firstSeen,
+                 boolean includeParts) {
+        super(AppConfig.INSTANCE.getWebPublicUrl() + "/skins/" + id + "/texture.png", textureId,
+                "https://textures.minecraft.net/texture/" + textureId);
         this.id = id;
         this.model = model;
         this.uniqueOwners = uniqueOwners;
         this.legacy = legacy;
         this.firstSeen = firstSeen;
+        this.parts = includeParts ? buildParts(AppConfig.INSTANCE.getWebPublicUrl(), id) : Map.of();
+    }
 
-        this.parts = new HashMap<>();
+    private static Map<String, String> buildParts(String publicUrl, Object query) {
+        Map<String, String> parts = new HashMap<>();
         for (SkinPart part : SkinPart.values()) {
-            this.parts.put(part.name(), partUrl(id, part));
+            parts.put(part.name(), partUrl(publicUrl, query, part));
         }
+        return parts;
     }
 
     /**
      * Rewrites the texture and rendered part URLs to resolve through the owning player's UUID.
      */
     public void usePlayerUrls(UUID playerId) {
-        setTextureUrl("%s/skins/%s/texture.png".formatted(AppConfig.INSTANCE.getWebPublicUrl(), playerId));
+        String publicUrl = AppConfig.INSTANCE.getWebPublicUrl();
+        setTextureUrl(publicUrl + "/skins/" + playerId + "/texture.png");
+        Map<String, String> playerParts = new HashMap<>();
         for (SkinPart part : SkinPart.values()) {
-            this.parts.put(part.name(), partUrl(playerId, part));
+            playerParts.put(part.name(), partUrl(publicUrl, playerId, part));
         }
+        this.parts = playerParts;
     }
 
-    private static String partUrl(Object query, SkinPart part) {
-        return "%s/skins/%s/%s.png".formatted(AppConfig.INSTANCE.getWebPublicUrl(), query, part.name().toLowerCase());
+    private static String partUrl(String publicUrl, Object query, SkinPart part) {
+        return publicUrl + "/skins/" + query + "/" + part.name().toLowerCase(Locale.ROOT) + ".png";
     }
 
     /**
@@ -187,7 +200,15 @@ public class Skin extends Texture implements PartRenderable<Skin, Skin.SkinPart>
      * A skin that is only rendered or fetched as a texture, never serialized, so no owner count is read for it.
      */
     public static Skin fromRowForRender(SkinRow skinRow) {
-        return fromRow(skinRow, 0);
+        return new Skin(
+                skinRow.getId(),
+                skinRow.getTextureId(),
+                skinRow.getModel(),
+                0,
+                skinRow.isLegacy(),
+                skinRow.getFirstSeen(),
+                false
+        );
     }
 
     public static Skin fromRowForPlayer(SkinRow skinRow, UUID playerId, long uniqueOwners) {

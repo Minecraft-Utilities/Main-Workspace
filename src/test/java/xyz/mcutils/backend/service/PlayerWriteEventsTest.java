@@ -273,7 +273,7 @@ class PlayerWriteEventsTest {
     private PlayerService newPlayerService(PlayerService self) {
         RefreshPrior refreshPrior = mock(RefreshPrior.class);
         when(refreshPrior.multiplier(anyLong(), anyBoolean())).thenReturn(1.0);
-        return new PlayerService(null, this.skinService, this.capeService, this.playerRepository, null, null, null,
+        return new PlayerService(null, this.skinService, this.capeService, this.playerRepository, null, null, null, null,
                 refreshHotRepository, null, playerCreateRepository, playerFirstSeenRepository, null, null,
                 this.previousUsernameCheckRepository, mock(RecentNameChangeRepository.class), refreshPrior, self, 64, 240, 240);
     }

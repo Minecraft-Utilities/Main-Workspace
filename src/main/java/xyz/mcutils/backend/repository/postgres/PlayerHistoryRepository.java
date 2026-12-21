@@ -17,17 +17,16 @@ import java.util.Map;
  */
 @Repository
 public class PlayerHistoryRepository {
-	private static final String SKIN_FIRSTS = """
-			SELECT pid, skin_id AS cosmetic_id, first_at FROM player_skin_first
-			WHERE pid = ANY(?::bigint[]) ORDER BY first_at, skin_id
-			""";
-	private static final String CAPE_FIRSTS = """
-			SELECT pid, cape_id AS cosmetic_id, first_at FROM player_cape_first
-			WHERE pid = ANY(?::bigint[]) ORDER BY first_at, cape_id
-			""";
-	private static final String NAME_LOG = """
-			SELECT pid, name, at FROM player_name_log
-			WHERE pid = ANY(?::bigint[]) ORDER BY at, id
+	private static final String HISTORIES = """
+			SELECT f.pid, 0 AS kind, f.skin_id AS value_id, NULL::text AS name, f.first_at AS at, f.skin_id AS sort_id
+			FROM player_skin_first f WHERE f.pid = ANY(?::bigint[])
+			UNION ALL
+			SELECT f.pid, 1, f.cape_id, NULL::text, f.first_at, f.cape_id
+			FROM player_cape_first f WHERE f.pid = ANY(?::bigint[])
+			UNION ALL
+			SELECT n.pid, 2, NULL::bigint, n.name, n.at, n.id
+			FROM player_name_log n WHERE n.pid = ANY(?::bigint[])
+			ORDER BY pid, kind, at, sort_id
 			""";
 
 	private final JdbcTemplate jdbc;
@@ -46,9 +45,21 @@ public class PlayerHistoryRepository {
 			return histories;
 		}
 		long[] pidArray = pids.stream().mapToLong(Long::longValue).toArray();
-		Map<Long, List<Entry<Long>>> skins = cosmeticFirsts(SKIN_FIRSTS, pidArray);
-		Map<Long, List<Entry<Long>>> capes = cosmeticFirsts(CAPE_FIRSTS, pidArray);
-		Map<Long, List<Entry<String>>> names = nameLog(pidArray);
+		Map<Long, List<Entry<Long>>> skins = new HashMap<>();
+		Map<Long, List<Entry<Long>>> capes = new HashMap<>();
+		Map<Long, List<Entry<String>>> names = new HashMap<>();
+		jdbc.query(HISTORIES, result -> {
+			long pid = result.getLong("pid");
+			int kind = result.getInt("kind");
+			if (kind == 2) {
+				names.computeIfAbsent(pid, (ignored) -> new ArrayList<>()).add(new Entry<>(
+						result.getObject("at", OffsetDateTime.class).toInstant(), result.getString("name")));
+			} else {
+				Entry<Long> entry = new Entry<>(
+						result.getObject("at", OffsetDateTime.class).toInstant(), result.getLong("value_id"));
+				(kind == 0 ? skins : capes).computeIfAbsent(pid, (ignored) -> new ArrayList<>()).add(entry);
+			}
+		}, pidArray, pidArray, pidArray);
 		for (Long pid : pids) {
 			histories.put(pid, new PlayerHistory(
 					skins.getOrDefault(pid, List.of()),
@@ -56,23 +67,5 @@ public class PlayerHistoryRepository {
 					names.getOrDefault(pid, List.of())));
 		}
 		return histories;
-	}
-
-	private Map<Long, List<Entry<Long>>> cosmeticFirsts(String sql, long[] pids) {
-		Map<Long, List<Entry<Long>>> firsts = new HashMap<>();
-		jdbc.query(sql, result -> {
-			firsts.computeIfAbsent(result.getLong("pid"), (ignored) -> new ArrayList<>()).add(new Entry<>(
-					result.getObject("first_at", OffsetDateTime.class).toInstant(), result.getLong("cosmetic_id")));
-		}, pids);
-		return firsts;
-	}
-
-	private Map<Long, List<Entry<String>>> nameLog(long[] pids) {
-		Map<Long, List<Entry<String>>> names = new HashMap<>();
-		jdbc.query(NAME_LOG, result -> {
-			names.computeIfAbsent(result.getLong("pid"), (ignored) -> new ArrayList<>()).add(new Entry<>(
-					result.getObject("at", OffsetDateTime.class).toInstant(), result.getString("name")));
-		}, pids);
-		return names;
 	}
 }

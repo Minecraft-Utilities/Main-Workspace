@@ -117,7 +117,7 @@ public final class EventStoreFixture {
      */
     public void reset() {
         flushRedis();
-        this.jdbc.execute("TRUNCATE players, refresh_hot, cosmetic_read, skins, capes RESTART IDENTITY CASCADE");
+        this.jdbc.execute("TRUNCATE players, refresh_hot, cosmetic_read, cosmetic_rank_dirty, skins, capes RESTART IDENTITY CASCADE");
     }
 
     /**

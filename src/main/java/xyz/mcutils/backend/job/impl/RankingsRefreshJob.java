@@ -11,7 +11,7 @@ import xyz.mcutils.backend.job.JobTrigger;
 import java.time.Duration;
 
 /**
- * Recomputes the Redis rankings and trending lists from Postgres.
+ * Updates the Redis rankings from Postgres, applying the dirty queue and refreshing time-based lists.
  */
 @Component
 public class RankingsRefreshJob implements Job {
@@ -38,7 +38,7 @@ public class RankingsRefreshJob implements Job {
 
     @Override
     public JobResult run(JobContext context) {
-        this.rankingRebuilder.rebuild();
+        this.rankingRebuilder.refresh();
         return JobResult.WORKED;
     }
 }

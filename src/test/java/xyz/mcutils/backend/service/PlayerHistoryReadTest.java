@@ -3,6 +3,7 @@ package xyz.mcutils.backend.service;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -17,9 +18,9 @@ import xyz.mcutils.backend.model.persistence.postgres.PlayerRow;
 import xyz.mcutils.backend.model.persistence.postgres.SkinRow;
 import xyz.mcutils.backend.repository.postgres.CosmeticFamily;
 import xyz.mcutils.backend.repository.postgres.CosmeticReadRepository;
+import xyz.mcutils.backend.repository.postgres.PlayerDetailReadRepository;
 import xyz.mcutils.backend.repository.postgres.PlayerFirstSeenRepository;
 import xyz.mcutils.backend.repository.postgres.PlayerHistoryRepository;
-import xyz.mcutils.backend.repository.postgres.PlayerRefreshRepository;
 import xyz.mcutils.backend.repository.postgres.PlayerSubmissionRepository;
 
 import java.time.Instant;
@@ -57,7 +58,8 @@ class PlayerHistoryReadTest {
 	private CosmeticReadRepository cosmeticReadRepository;
     private SkinService skinService;
     private CapeService capeService;
-    private PlayerRefreshRepository refreshRepository;
+    private PlayerHistoryRepository historyRepository;
+    private PlayerDetailReadRepository detailRepository;
     private PlayerSubmissionRepository submissionRepository;
     private PlayerService playerService;
     private TransactionTemplate transactions;
@@ -108,28 +110,11 @@ class PlayerHistoryReadTest {
 		this.cosmeticReadRepository = spy(fixture.cosmetics());
         this.skinService = mock(SkinService.class);
         this.capeService = mock(CapeService.class);
-        when(this.skinService.getSkinRows(anyCollection())).thenAnswer((invocation) -> {
-            java.util.Collection<Long> ids = invocation.getArgument(0);
-            return Map.of(this.firstSkinId, skinRow(this.firstSkinId, "a"), this.secondSkinId, skinRow(this.secondSkinId, "b"))
-                    .entrySet().stream().filter((entry) -> ids.contains(entry.getKey()))
-                    .collect(java.util.stream.Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
-        });
-        when(this.capeService.getCapeRows(anyCollection())).thenReturn(Map.of(this.capeId, capeRow(this.capeId)));
-
-        PlayerRefreshRepository refreshRepository = mock(PlayerRefreshRepository.class);
-        when(refreshRepository.loadStats(anyCollection())).thenAnswer((invocation) -> {
-            java.util.Collection<Long> pids = invocation.getArgument(0);
-            return pids.stream().collect(java.util.stream.Collectors.toMap(
-                    (pid) -> pid, (pid) -> new PlayerRefreshRepository.PlayerStats(FOURTH, 7)));
-        });
+        this.historyRepository = spy(new PlayerHistoryRepository(fixture.jdbc()));
+        this.detailRepository = spy(new PlayerDetailReadRepository(JdbcClient.create(fixture.dataSource())));
         this.submissionRepository = mock(PlayerSubmissionRepository.class);
-        when(this.submissionRepository.countFor(anyCollection())).thenAnswer((invocation) -> {
-            java.util.Collection<Long> pids = invocation.getArgument(0);
-            return pids.stream().collect(java.util.stream.Collectors.toMap((pid) -> pid, (pid) -> 3L));
-        });
-        this.refreshRepository = refreshRepository;
         this.playerService = new PlayerService(null, this.skinService, this.capeService, null,
-				new PlayerHistoryRepository(fixture.jdbc()), this.cosmeticReadRepository, refreshRepository, null, null, null, null,
+                null, this.historyRepository, this.cosmeticReadRepository, this.detailRepository, null, null, null, null,
                 null, this.submissionRepository, null, null, null, null, 64, 240, 240);
     }
 
@@ -173,15 +158,15 @@ class PlayerHistoryReadTest {
 				new UsernameHistory("Bravo", null, FIRST)), List.copyOf(full.getUsernameHistory()));
 	}
     @Test
-    void embeddedUniqueOwnersComeFromOneBulkQueryPerFamily() {
+    void embeddedUniqueOwnersComeFromOneBulkCosmeticQuery() {
         FullPlayer full = this.playerService.toFullPlayers(List.of(this.alpha)).getFirst();
 
         assertEquals(2, full.getSkin().getUniqueOwners());
         assertEquals(2, List.copyOf(full.getSkinHistory()).get(1).getUniqueOwners());
         assertEquals(2, full.getCapeHistory().iterator().next().getUniqueOwners());
-		verify(this.cosmeticReadRepository, times(1)).uniqueOwners(eq(CosmeticFamily.SKIN), anyCollection());
-		verify(this.cosmeticReadRepository, times(1)).uniqueOwners(eq(CosmeticFamily.CAPE), anyCollection());
-		verify(this.cosmeticReadRepository, never()).counts(any(), org.mockito.ArgumentMatchers.anyLong());
+        verify(this.detailRepository, times(1)).cosmetics(anyCollection(), anyCollection());
+        verify(this.detailRepository, times(1)).profiles(anyCollection());
+        verify(this.cosmeticReadRepository, never()).counts(any(), org.mockito.ArgumentMatchers.anyLong());
     }
 
     @Test
@@ -190,21 +175,22 @@ class PlayerHistoryReadTest {
 
         assertEquals(List.of(2L, 2L, 2L), players.stream().map((player) -> player.getSkin().getUniqueOwners()).toList());
         assertEquals(2, players.get(2).getCape().getUniqueOwners());
-		verify(this.cosmeticReadRepository, times(1)).uniqueOwners(eq(CosmeticFamily.SKIN), anyCollection());
-		verify(this.cosmeticReadRepository, times(1)).uniqueOwners(eq(CosmeticFamily.CAPE), anyCollection());
-		clearInvocations(this.cosmeticReadRepository);
+        verify(this.cosmeticReadRepository, times(1)).ownerCounts(anyCollection(), anyCollection());
+        clearInvocations(this.cosmeticReadRepository, this.historyRepository, this.detailRepository);
 
         this.playerService.toFullPlayers(List.of(this.alpha, this.charlie));
-		verify(this.cosmeticReadRepository, times(1)).uniqueOwners(eq(CosmeticFamily.SKIN), anyCollection());
-		verify(this.cosmeticReadRepository, times(1)).uniqueOwners(eq(CosmeticFamily.CAPE), anyCollection());
+        verify(this.cosmeticReadRepository, never()).ownerCounts(anyCollection(), anyCollection());
+        verify(this.historyRepository, times(1)).histories(anyCollection());
+        verify(this.detailRepository, times(1)).cosmetics(anyCollection(), anyCollection());
+        verify(this.detailRepository, times(1)).profiles(anyCollection());
     }
 
     @Test
     void profileCountersAreReadOncePerListWhateverItsSize() {
         this.playerService.toFullPlayers(List.of(this.alpha, this.bravo, this.charlie));
 
-        verify(this.refreshRepository, times(1)).loadStats(anyCollection());
-        verify(this.submissionRepository, times(1)).countFor(anyCollection());
+        verify(this.detailRepository, times(1)).profiles(anyCollection());
+        verify(this.detailRepository, times(1)).cosmetics(anyCollection(), anyCollection());
     }
 
     private static PlayerRow player(long pid, String username, long skinId, Long capeId) {
