@@ -43,7 +43,7 @@ public class RankingSourceRepository {
 	private static final String TRENDING_SKINS = """
 			SELECT skin_id AS id, count(DISTINCT pid) AS value FROM skin_equip_log
 			WHERE at >= ? AND skin_id NOT IN (
-				SELECT id FROM skins WHERE texture_id IN (SELECT convert_to(texture, 'UTF8') FROM unnest(?::text[]) AS texture))
+				SELECT id FROM skins WHERE texture_id IN (SELECT decode(texture, 'hex') FROM unnest(?::text[]) AS texture))
 			GROUP BY skin_id
 			ORDER BY value DESC, id LIMIT ?
 			""";

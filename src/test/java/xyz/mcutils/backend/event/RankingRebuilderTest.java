@@ -87,7 +87,7 @@ class RankingRebuilderTest {
 
     @Test
     void rebuildCountsDistinctRecentEquippersAndSkipsVanillaSkins() {
-        JDBC.update("INSERT INTO skins (id, texture_id, model, legacy, first_seen) VALUES (5, convert_to(?, 'UTF8'), 'DEFAULT', false, now())",
+        JDBC.update("INSERT INTO skins (id, texture_id, model, legacy, first_seen) VALUES (5, decode(?, 'hex'), 'DEFAULT', false, now())",
                 VanillaSkinTextureIds.ALL.iterator().next());
         JDBC.update("INSERT INTO skin_equip_log (skin_id, pid, at) VALUES "
                 + "(3, 1, now() - interval '2 days'), (3, 2, now() - interval '2 days'), (3, 1, now() - interval '1 hour'), "
